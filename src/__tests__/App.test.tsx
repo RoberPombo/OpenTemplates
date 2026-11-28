@@ -354,6 +354,22 @@ describe("App — paleta de comandos", () => {
     expect(screen.queryByRole("dialog", { name: "Paleta de comandos" })).toBeNull();
   });
 
+  test("usa el atajo personalizado de la paleta y deja de responder al antiguo", async () => {
+    localStorage.setItem(
+      "opentemplates:shortcuts",
+      JSON.stringify({ "palette.open": { key: "p", mod: true, shift: true } }),
+    );
+    const user = userEvent.setup();
+    renderApp();
+    await screen.findByText("view:Primero");
+
+    await user.keyboard("{Control>}k{/Control}");
+    expect(screen.queryByRole("dialog", { name: "Paleta de comandos" })).toBeNull();
+
+    await user.keyboard("{Control>}{Shift>}p{/Shift}{/Control}");
+    expect(await screen.findByRole("dialog", { name: "Paleta de comandos" })).toBeInTheDocument();
+  });
+
   test("el botón discreto de comandos también la abre", async () => {
     const user = userEvent.setup();
     renderApp();

@@ -11,7 +11,8 @@ import { CommandPalette } from "./presentation/components/CommandPalette";
 import { useCommandActions } from "./presentation/context/CommandActions";
 import { buildPaletteCommands } from "./domain/palette/catalog";
 import { resolvePaletteAction } from "./domain/palette/actions";
-import { formatShortcut, resolveShortcut, shortcutFor } from "./domain/palette/keybindings";
+import { effectiveShortcut, formatShortcut, resolveShortcut } from "./domain/palette/keybindings";
+import { useShortcuts } from "./presentation/hooks/useShortcuts";
 import { Button } from "./presentation/components/ui";
 import { useUpdater } from "./presentation/hooks/useUpdater";
 import { useAppContext } from "./presentation/context/AppContext";
@@ -19,8 +20,6 @@ import type { ServerInfo, Workspace } from "./types";
 import type { ChatGateway } from "./domain/repositories/ChatGateway";
 import { sessionProfile, type SessionProfile } from "./domain/chat/sessions";
 import "./styles.css";
-
-const PALETTE_SHORTCUT = shortcutFor("palette.open");
 
 const SettingsDialog = lazy(() =>
   import("./presentation/components/SettingsDialog").then((module) => ({
@@ -96,6 +95,8 @@ function App() {
   } = useWorkspaces();
   const featuresState = useFeatures(boot?.settings.defaultProfileId ?? null);
   const root = useAppContext();
+  const shortcuts = useShortcuts();
+  const paletteShortcut = effectiveShortcut("palette.open", shortcuts.overrides);
   const [creating, setCreating] = useState(false);
   const [creatingFeature, setCreatingFeature] = useState(false);
   const [settings, setSettings] = useState<{
@@ -156,8 +157,9 @@ function App() {
         recentWorkspaceIds,
         hasServer: Boolean(selected && running[selected.id]),
         handlers: entries,
+        shortcuts: shortcuts.overrides,
       }),
-    [selected, workspaces, recentWorkspaceIds, running, entries],
+    [selected, workspaces, recentWorkspaceIds, running, entries, shortcuts.overrides],
   );
 
   const runPaletteAction = useCallback(
@@ -212,13 +214,14 @@ function App() {
           defaultPrevented: event.defaultPrevented,
         },
         { paletteOpen, inComposer, inEditable },
+        shortcuts.bindings,
       );
       if (!action) return;
       if (runPaletteAction(action)) event.preventDefault();
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [paletteOpen, runPaletteAction]);
+  }, [paletteOpen, runPaletteAction, shortcuts.bindings]);
 
   const sharedWith = useMemo(() => {
     if (!selected) return [];
@@ -487,9 +490,9 @@ function App() {
             onClick={() => setPaletteOpen(true)}
           >
             <span>Comandos</span>
-            {PALETTE_SHORTCUT && (
+            {paletteShortcut && (
               <kbd className="command-trigger-key">
-                {formatShortcut(PALETTE_SHORTCUT, navigator.platform || "linux")}
+                {formatShortcut(paletteShortcut, navigator.platform || "linux")}
               </kbd>
             )}
           </Button>
@@ -691,6 +694,10 @@ function App() {
             onReposChanged={setRepos}
             onProfilesChanged={setProfiles}
             onWorktreesRootChanged={setWorktreesRoot}
+            shortcutOverrides={shortcuts.overrides}
+            onAssignShortcut={shortcuts.assign}
+            onResetShortcut={shortcuts.reset}
+            onResetAllShortcuts={shortcuts.resetAll}
             initialSection={settings.section}
             onClose={() => setSettings(null)}
           />

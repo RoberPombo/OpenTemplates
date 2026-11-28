@@ -418,8 +418,16 @@ Implementado (fases 1-4 + wizard básico):
   `Escape` cerrar dock, `Ctrl/Cmd+Alt+←/→` workspace anterior/siguiente,
   ``Ctrl/Cmd+` `` terminal y `Ctrl/Cmd+Shift+D` diff. Los atajos con modificador
   funcionan con foco en el composer y no interceptan Enter/Shift+Enter ni la
-  escritura normal. La página «Atajos» de ajustes lista el set; personalizarlos
-  queda pendiente para no abrir un editor a medias.
+  escritura normal. La página «Atajos» de ajustes usa las combinaciones
+  efectivas (por defecto más los overrides del usuario): «Cambiar» captura la
+  siguiente pulsación, la muestra formateada y permite guardarla; avisa si choca
+  con otra acción y ofrece «Sustituir» (la otra acción se queda sin atajo) o
+  «Cancelar»; rechaza teclas sueltas y combinaciones con solo Shift (salvo
+  Escape) y avisa de los atajos reservados por el sistema. Los overrides viven en
+  `prefKeys.shortcuts` (`opentemplates:shortcuts`) y `useShortcuts` los aplica
+  al momento en `App.tsx`, la paleta y la propia página. Cada fila ofrece
+  «Restaurar» y el bloque «Restaurar todos»; Escape cancela la captura y un
+  botón explícito «Asignar Esc» permite asignarlo.
 - **Temas**: `styles.css` ya no contiene hex ni `rgba()`: todos los colores son
   custom properties semánticas (`--surface-2`, `--text-soft`, `--accent-border`,
   `--warning-soft`, etc.) definidas en `domain/theme/themes.ts`. Hay tres temas
@@ -444,8 +452,6 @@ Pendiente de las fases 5-8:
 - Reparar workspaces `missing` recreando su worktree.
 - Selector de modelo/agentes por workspace como overrides explícitos (hoy se
   editan en el template y se reaplican).
-- Personalización de atajos: la página los lista y el dominio ya resuelve
-  conflictos, pero falta un editor que persista combinaciones por usuario.
 
 ## Estado tras #12: flujo git y pull request
 
