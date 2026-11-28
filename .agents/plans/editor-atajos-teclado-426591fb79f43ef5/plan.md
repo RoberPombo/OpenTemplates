@@ -6,7 +6,7 @@ active_checkout: null
 writer_session: null
 status: in_progress
 created_at: "2026-11-29T00:37:45+01:00"
-updated_at: "2026-11-29T00:44:10+01:00"
+updated_at: "2026-11-29T00:46:31+01:00"
 meta_identity: "/home/alukard/Documentos/OpenConfApp/.git"
 meta_key: "openconfapp-bf6d4dde39633532"
 source_type: intent
@@ -113,8 +113,9 @@ Permitir que cada usuario personalice desde Ajustes → Atajos las combinaciones
   - 2026-11-29, `pnpm build`: 458 módulos transformados, build en 245 ms.
   - 2026-11-29, `cargo test` en `src-tauri`: 130 pasados, 2 ignorados.
   - Diff de código y docs: 13 archivos, +878/-50 (sin contar este plan).
-- checkpoint: fase 1 implementada el 2026-11-29 y puerta de cierre en verde; pendiente de revisión humana.
-- next_action: revisar la fase 1. No commitear ni publicar sin permiso explícito.
+  - 2026-11-29, commits `ffeba81` (plan) y `8c50153` (feature), rama publicada en `origin/feature/editor-atajos` y PR https://github.com/RoberPombo/OpenTemplates/pull/125 abierta contra `develop`.
+- checkpoint: fase 1 implementada, commiteada y publicada en la PR #125 el 2026-11-29; pendiente de revisión humana.
+- next_action: esperar la revisión de la PR #125. No fusionar ni publicar más cambios sin permiso explícito.
 
 ## Tests
 
@@ -148,7 +149,8 @@ Planificar no ejecuta suites, linters, builds ni cobertura.
 
 - revision 1: creado como borrador pendiente de aprobación. Aprobado por el usuario el 2026-11-29 con autorización explícita de la fase 1.
 - revision 1 (fase 1): implementada y entregada para revisión el 2026-11-29, con la puerta de cierre en verde.
+- revision 1 (entrega): commits `ffeba81` y `8c50153`, rama publicada y PR #125 abierta contra `develop`.
 
 ## Next permitted action
 
-Revisar la fase 1. No commitear ni publicar sin permiso explícito.
+Esperar la revisión de la PR #125. No fusionar ni publicar más cambios sin permiso explícito.
