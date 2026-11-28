@@ -13,18 +13,6 @@ export type RepairWorkspaceResult =
   | { repaired: false }
   | { repaired: true; outcome: ConfigOutcome };
 
-export function repairWorkspaceMessage(workspace: Workspace): string {
-  const path = workspace.worktreePath ?? workspace.projectPath;
-  const branch = workspace.branch ?? "(rama guardada)";
-  return [
-    `¿Reparar el workspace «${workspace.name}»?`,
-    `Se recreará el worktree en «${path}».`,
-    `Rama: «${branch}».`,
-    "Si la rama local ya no existe, se recreará desde la base guardada o la rama principal del repo.",
-    "No se borrará nada; si la ruta existe y tiene contenido, la reparación fallará sin tocarla.",
-  ].join("\n");
-}
-
 export class RepairWorkspace {
   private readonly workspaces: WorkspaceGateway;
   private readonly confirm: ConfirmDialog;
@@ -36,11 +24,12 @@ export class RepairWorkspace {
 
   async execute(workspace: Workspace): Promise<RepairWorkspaceResult> {
     if (workspace.mode !== "worktree") {
-      throw new Error(
-        "Solo se pueden reparar workspaces de tipo worktree; los adhoc y principal no se tocan.",
-      );
+      throw new Error("Solo se reparan workspaces worktree; los adhoc y principal no se tocan.");
     }
-    if (!this.confirm.confirm(repairWorkspaceMessage(workspace))) {
+    const path = workspace.worktreePath ?? workspace.projectPath;
+    const branch = workspace.branch ?? "(rama guardada)";
+    const message = `¿Reparar el workspace «${workspace.name}»?\nSe recreará el worktree en «${path}» (rama «${branch}»).\nSi la rama no existe se recrea desde la base guardada o la principal. No se borra nada.`;
+    if (!this.confirm.confirm(message)) {
       return { repaired: false };
     }
     const outcome = await this.workspaces.repair(workspace.id);

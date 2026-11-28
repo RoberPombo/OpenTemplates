@@ -444,10 +444,7 @@ export function WorkspaceView({
 
       {workspace.missing && !server && (
         <div className="callout warning workspace-callout">
-          <p>
-            La carpeta de este workspace ya no existe ({workspace.projectPath}).
-            {workspace.mode === "worktree" ? " Puedes repararlo o eliminar el workspace." : ""}
-          </p>
+          La carpeta de este workspace ya no existe ({workspace.projectPath}).
           {workspace.mode === "worktree" && (
             <Button variant="primary" onClick={onRepair}>
               Reparar

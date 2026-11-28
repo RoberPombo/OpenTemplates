@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, test, vi } from "vitest";
-import { RepairWorkspace, repairWorkspaceMessage } from "../usecases/RepairWorkspace";
+import { RepairWorkspace } from "../usecases/RepairWorkspace";
 import type { WorkspaceGateway } from "../repositories/WorkspaceGateway";
 import type { ConfirmDialog } from "../repositories/Dialogs";
 import type { ConfigOutcome, Workspace } from "../../types";
@@ -49,7 +49,7 @@ describe("RepairWorkspace", () => {
     expect(msg).toContain("¿Reparar el workspace «Feature»?");
     expect(msg).toContain("/wt/feature");
     expect(msg).toContain("feature");
-    expect(msg).toContain("No se borrará nada");
+    expect(msg).toContain("No se borra nada");
     expect(msg).toMatch(/recrear/i);
   });
 
@@ -70,21 +70,5 @@ describe("RepairWorkspace", () => {
     const { repair, useCase } = setup({ workspace: makeWorkspace({ mode: "principal" }) });
     await expect(useCase.execute(makeWorkspace({ mode: "principal" }))).rejects.toThrow(/worktree/);
     expect(repair).not.toHaveBeenCalled();
-  });
-
-  test("mensaje explica la recreación sin borrar", () => {
-    const msg = repairWorkspaceMessage(
-      makeWorkspace({
-        mode: "worktree",
-        name: "W",
-        worktreePath: "/p",
-        projectPath: "/p",
-        branch: "b",
-      }),
-    );
-    expect(msg).toContain("Se recreará el worktree en «/p».");
-    expect(msg).toContain("Rama: «b».");
-    expect(msg).toContain("rama principal");
-    expect(msg).toContain("No se borrará nada");
   });
 });
