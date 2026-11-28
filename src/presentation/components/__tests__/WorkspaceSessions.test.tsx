@@ -68,7 +68,11 @@ describe("WorkspaceSessions", () => {
 
     expect(await screen.findByText("Diseño de API")).toBeInTheDocument();
     expect(screen.getByText("Chat · Demo")).toBeInTheDocument();
-    expect(client.session.list).toHaveBeenCalledWith({ directory: "/tmp/demo", limit: 100 });
+    expect(client.session.list).toHaveBeenCalledWith({
+      directory: "/tmp/demo",
+      limit: 100,
+      archived: false,
+    });
     expect(document.querySelector(".session-row.active")).toHaveTextContent("Chat · Demo");
 
     await user.click(screen.getByRole("button", { name: /^Diseño de API/ }));
@@ -184,6 +188,75 @@ describe("WorkspaceSessions", () => {
     await waitFor(() => expect(sessionFiles.saves).toHaveLength(1));
     await waitFor(() =>
       expect(client.session.export).toHaveBeenCalledWith({ sessionID: "s1", sanitize: true }),
+    );
+  });
+
+  test("archiva con confirmación, quita la fila y no archiva la sesión activa", async () => {
+    const user = userEvent.setup();
+    const { client } = setup({ activeSessionId: "s1" });
+    await screen.findByText("Diseño de API");
+
+    // Sesión no activa: pide confirmación y llama a session.update
+    await user.click(screen.getByRole("button", { name: "Archivar Diseño de API" }));
+    await waitFor(() =>
+      expect(client.session.update).toHaveBeenCalledWith({ sessionID: "s2", archived: true }),
+    );
+    await waitFor(() => expect(screen.queryByText("Diseño de API")).not.toBeInTheDocument());
+
+    // Sesión activa: acción deshabilitada
+    expect(screen.getByRole("button", { name: "Archivar Chat · Demo" })).toBeDisabled();
+  });
+
+  test("no archiva si el usuario cancela la confirmación", async () => {
+    const user = userEvent.setup();
+    const { client } = setup({ activeSessionId: "s1", confirm: false });
+    await screen.findByText("Diseño de API");
+
+    await user.click(screen.getByRole("button", { name: "Archivar Diseño de API" }));
+
+    expect(client.session.update).not.toHaveBeenCalled();
+    expect(screen.getByText("Diseño de API")).toBeInTheDocument();
+  });
+
+  test("modo Archivadas pide archived: true y restaurar llama a session.update", async () => {
+    const user = userEvent.setup();
+    const { client } = setup({
+      sessions: [
+        { id: "s1", title: "Chat · Demo", time: { created: 1, updated: 2 }, cost: 0 },
+        { id: "s9", title: "Antigua", time: { created: 1, updated: 3, archived: 9 }, cost: 0 },
+      ],
+    });
+    await screen.findByText("Chat · Demo");
+
+    await user.click(screen.getByRole("button", { name: "Ver sesiones archivadas" }));
+
+    await waitFor(() =>
+      expect(client.session.list).toHaveBeenCalledWith(expect.objectContaining({ archived: true })),
+    );
+    expect(await screen.findByText("Antigua")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Restaurar Antigua" }));
+    await waitFor(() =>
+      expect(client.session.update).toHaveBeenCalledWith({ sessionID: "s9", archived: false }),
+    );
+  });
+
+  test("recarga la lista con session.archived y session.unarchived", async () => {
+    const { client, hub } = setup();
+    await waitFor(() => expect(client.session.list).toHaveBeenCalled());
+    const before = client.session.list.mock.calls.length;
+
+    await act(async () => {
+      hub.push({ type: "session.archived", data: { sessionID: "s1" } });
+    });
+    await waitFor(() => expect(client.session.list.mock.calls.length).toBeGreaterThan(before));
+
+    const afterArchived = client.session.list.mock.calls.length;
+    await act(async () => {
+      hub.push({ type: "session.unarchived", data: { sessionID: "s1" } });
+    });
+    await waitFor(() =>
+      expect(client.session.list.mock.calls.length).toBeGreaterThan(afterArchived),
     );
   });
 

@@ -11,6 +11,8 @@ export type SessionSummary = {
   updated: number;
   cost: number;
   tokens: { input: number; output: number };
+  /** Archivada en el servidor: solo aparece en el modo «Archivadas». */
+  archived: boolean;
 };
 
 /** Payload del servidor ya estrechado en la frontera (`data/opencodePayloads`). */
@@ -19,7 +21,9 @@ export type RawSessionSummary = {
   title?: string;
   cost?: number;
   tokens?: { input?: number; output?: number };
-  time?: { created?: number; updated?: number };
+  time?: { created?: number; updated?: number; archived?: number };
+  /** Algunos servidores marcan el archivado en nivel superior. */
+  archived?: boolean;
 };
 
 export const UNTITLED_SESSION = "Sesión sin título";
@@ -32,6 +36,7 @@ export function toSessionSummaries(raw: RawSessionSummary[]): SessionSummary[] {
     updated: item.time?.updated ?? item.time?.created ?? 0,
     cost: item.cost ?? 0,
     tokens: { input: item.tokens?.input ?? 0, output: item.tokens?.output ?? 0 },
+    archived: item.archived === true || item.time?.archived !== undefined,
   }));
 }
 
@@ -47,7 +52,7 @@ export function filterSessions(sessions: SessionSummary[], query: string): Sessi
   return sessions.filter((session) => session.title.toLowerCase().includes(needle));
 }
 
-/** Eventos del servidor que pueden cambiar la lista (alta, baja, título o uso). */
+/** Eventos del servidor que pueden cambiar la lista (alta, baja, título, archivado o uso). */
 const SESSION_LIST_EVENTS = new Set([
   "session.created",
   "session.deleted",
@@ -55,6 +60,7 @@ const SESSION_LIST_EVENTS = new Set([
   "session.moved",
   "session.forked",
   "session.archived",
+  "session.unarchived",
   "session.metadata.updated",
 ]);
 

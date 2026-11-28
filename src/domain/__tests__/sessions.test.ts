@@ -23,6 +23,7 @@ function summary(overrides: Partial<SessionSummary> = {}): SessionSummary {
     updated: 1,
     cost: 0,
     tokens: { input: 0, output: 0 },
+    archived: false,
     ...overrides,
   };
 }
@@ -44,6 +45,7 @@ describe("toSessionSummaries", () => {
       updated: 200,
       cost: 0.42,
       tokens: { input: 10, output: 20 },
+      archived: false,
     });
   });
 
@@ -56,12 +58,21 @@ describe("toSessionSummaries", () => {
       updated: 0,
       cost: 0,
       tokens: { input: 0, output: 0 },
+      archived: false,
     });
   });
 
   test("usa created como updated si el servidor no manda updated", () => {
     const [session] = toSessionSummaries([raw({ time: { created: 50 } })]);
     expect(session.updated).toBe(50);
+  });
+
+  test("marca archivada por `time.archived` o por `archived`", () => {
+    expect(
+      toSessionSummaries([raw({ time: { created: 1, updated: 1, archived: 9 } })])[0]?.archived,
+    ).toBe(true);
+    expect(toSessionSummaries([raw({ archived: true })])[0]?.archived).toBe(true);
+    expect(toSessionSummaries([raw()])[0]?.archived).toBe(false);
   });
 });
 
@@ -90,6 +101,8 @@ describe("eventTouchesSessionList", () => {
     expect(eventTouchesSessionList({ type: "session.created" })).toBe(true);
     expect(eventTouchesSessionList({ type: "session.deleted" })).toBe(true);
     expect(eventTouchesSessionList({ type: "session.renamed" })).toBe(true);
+    expect(eventTouchesSessionList({ type: "session.archived" })).toBe(true);
+    expect(eventTouchesSessionList({ type: "session.unarchived" })).toBe(true);
     expect(eventTouchesSessionList({ type: "session.idle" })).toBe(true);
     expect(eventTouchesSessionList({ type: "session.text.delta" })).toBe(false);
   });

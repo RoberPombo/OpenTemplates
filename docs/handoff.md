@@ -178,7 +178,12 @@ Implementado (fases 1-4 + wizard básico):
   lista de sesiones del workspace (`session.list` por `directory`), búsqueda por
   título, cambio de sesión, renombrado en línea (`session.update`) y borrado con
   confirmación (`session.remove`). La lista se refresca al crear, renombrar,
-  borrar y al terminar cada turno (el coste cambia). Verificado contra opencode
+  borrar, archivar/restaurar y al terminar cada turno (el coste cambia).
+  Archivar por sesión con confirmación (`session.update` `archived: true`; no
+  la sesión activa) y modo «Archivadas» (`session.list` `archived: true`) para
+  restaurar (`archived: false`); el listado normal excluye archivadas; la lista
+  se actualiza al momento y con los eventos `session.archived` /
+  `session.unarchived`. Verificado contra opencode
   v2.3.0: `list` devuelve `{data, cursor}` y cada sesión trae `title`, `cost`,
   `tokens` y `time.created/updated`.
 - **Dock de permisos y preguntas**: sobre el composer, sin modal. Carga los
@@ -857,3 +862,60 @@ en app Tauri real/Wayland (sin entorno gráfico); pasos en `docs/seguridad.md`.
 
 **Pendiente Fase 2** (no autorizada): screenshot del elemento, consola del
 preview, HMR/WebSocket por el proxy.
+
+## Estado tras archivar sesiones
+
+- **Objetivo**: archivar y desarchivar sesiones desde el listado, sin borrar
+  nada. No se commitea ni se publica; rama `feature/archivar-sesiones` desde
+  `develop`.
+- **SDK** `@opencode/client` 2.3.2 verificado en
+  `node_modules/@opencode/client/dist/promise/generated/types.d.ts`:
+  `session.update` `SessionUpdateInput.archived?: boolean`
+  (`session.update({ sessionID, archived: true|false })`, `title` opcional,
+  output `void`); `session.list` `SessionListInput.archived?: boolean`
+  (`session.list({ archived })`, `archived` por defecto excluye archivadas);
+  eventos `session.archived` y `session.unarchived` (`data.sessionID`);
+  `SessionInfo.time.archived?: number`. El adaptador reenviaba `input` tal cual;
+  el puerto era más estrecho.
+- **Dominio** `src/domain/chat/sessions.ts`: `SessionSummary.archived`;
+  `RawSessionSummary.archived?` + `time.archived?`; `toSessionSummaries` marca
+  `archived`; `eventTouchesSessionList` añade `session.unarchived`
+  (`session.archived` ya estaba). Sin SDK.
+- **Puerto** `src/domain/repositories/ChatGateway.ts`:
+  `session.list({ ..., archived? })`; `session.update({ sessionID, title?,
+  archived? })` (en `ChatGateway` y `ChatServer`).
+- **Datos** `src/data/OpencodeChatGateway.ts` reenvía `archived`;
+  `src/data/opencodePayloads.ts` `toRawSessionSummaries` conserva `archived`.
+- **Hook** `src/presentation/hooks/useChatSessions.ts`: `archivedView` /
+  `setArchivedView`; `refreshSessions` pide `archived: archivedView`;
+  `archiveSession(id)` / `unarchiveSession(id)` (`session.update`; actualización
+  inmediata del estado local + `refreshSessions`; errores a `sessionsError`);
+  reexportado por `useChat`. **No se archiva la sesión activa**: `archiveSession`
+  no actúa si `id === sessionId`. Los eventos `session.archived` /
+  `session.unarchived` refrescan vía `eventTouchesSessionList` (el consumidor
+  `useChat` ya se suscribe).
+- **Componente** `src/presentation/components/WorkspaceSessions.tsx`:
+  `archivedView` local; toggle «Ver sesiones archivadas» / «Ver sesiones
+  activas» (`aria-pressed`); botón «Archivar» por sesión no activa con
+  confirmación `root.confirm` («¿Archivar la sesión «X»? Podrás restaurarla
+  desde «Archivadas».»); botón deshabilitado en la sesión activa; en modo
+  archivadas botón «Restaurar» y no se muestran importar/nueva; `session.list`
+  con `archived`; inmediata + `refreshSessions`; estado vacío «No hay sesiones
+  archivadas.»; copia en español. La sesión activa no se cierra ni se cambia
+  automáticamente.
+- **Sesión activa (decisión)**: se bloquea archivar la sesión activa (no se
+  cierra ni se cambia de sesión automáticamente); el usuario cambia de sesión y
+  archiva la otra. No se archiva la activa aunque llegue un evento externo
+  (fuera de alcance); solo se refresca la lista.
+- **Confirmación**: sí para archivar; no para restaurar; borrar sigue igual.
+- **Tests**: extendidos `src/domain/__tests__/sessions.test.ts`,
+  `src/tests/opencodePayloads.test.ts`,
+  `src/presentation/hooks/__tests__/useChatSessions.test.tsx`,
+  `src/presentation/components/__tests__/WorkspaceSessions.test.tsx`, y
+  `useChatTransfer.test.tsx`; fake `src/tests/fakes.ts` (`session.list` filtra
+  por `archived`, `session.update` aplica `archived`/`title`).
+- **Docs**: nota en «Historial de sesiones»; `docs/estado-plan-paridad.md`
+  «Qué queda» sin entregas mergeadas ni «Archivar sesiones».
+- **Puerta de cierre**: `pnpm check`, `pnpm build`, `cargo test` en
+  `src-tauri`. **No commiteado ni publicado.**
+- Plan: `.agents/plans/archivar-desarchivar-sesiones-listado-696e26acd19fd0a5/plan.md`.

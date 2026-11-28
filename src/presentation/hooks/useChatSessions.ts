@@ -1,6 +1,7 @@
 /**
  * Sesión de chat de un workspace: id activo, historial de mensajes y lista de
- * sesiones (carga, renombrado, borrado, apertura externa y conversación nueva).
+ * sesiones (carga, renombrado, borrado, archivado/restaurado, apertura externa
+ * y conversación nueva).
  *
  * Toda la persistencia de sesión (`prefKeys.session`) vive aquí. El streaming y
  * el catálogo siguen en `useChat`: este hook solo avisa por callbacks estables,
@@ -68,6 +69,8 @@ export function useChatSessions({
   );
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
+  /** Modo «Archivadas»: pide `archived: true`; el listado normal excluye archivadas. */
+  const [archivedView, setArchivedView] = useState(false);
   const [sessionsError, setSessionsError] = useState<string | null>(null);
   const [sessionsNotice, setSessionsNotice] = useState<string | null>(null);
   /** Sesión cuyos mensajes ya están cargados (puerta de reanudación del objetivo). */
@@ -155,13 +158,14 @@ export function useChatSessions({
       const response = await client.session.list({
         directory: workspace.projectPath,
         limit: 100,
+        archived: archivedView,
       });
       setSessions(sortSessionsByRecent(toSessionSummaries(response.data)));
       setSessionsError(null);
     } catch (err) {
       setSessionsError(errorTextOr(err));
     }
-  }, [client, workspace.projectPath]);
+  }, [client, workspace.projectPath, archivedView]);
 
   useEffect(() => {
     // Carga de la lista de sesiones del workspace (I/O externa). El setState
@@ -208,6 +212,41 @@ export function useChatSessions({
       if (!next) return;
       try {
         await client.session.update({ sessionID: id, title: next });
+        await refreshSessions();
+      } catch (err) {
+        setSessionsError(errorTextOr(err));
+      }
+    },
+    [client, refreshSessions],
+  );
+
+  /**
+   * Archiva una sesión (`session.update` `archived: true`). No archiva la
+   * sesión activa: hay que cerrarla o cambiar de sesión antes. Actualiza la
+   * lista al momento y luego la refresca; el evento `session.archived` también.
+   */
+  const archiveSession = useCallback(
+    async (id: string) => {
+      if (id === sessionId) return;
+      try {
+        await client.session.update({ sessionID: id, archived: true });
+        setSessions((current) => current.filter((session) => session.id !== id));
+        setSessionsError(null);
+        await refreshSessions();
+      } catch (err) {
+        setSessionsError(errorTextOr(err));
+      }
+    },
+    [client, sessionId, refreshSessions],
+  );
+
+  /** Restaura una sesión archivada (`archived: false`); actualiza al momento. */
+  const unarchiveSession = useCallback(
+    async (id: string) => {
+      try {
+        await client.session.update({ sessionID: id, archived: false });
+        setSessions((current) => current.filter((session) => session.id !== id));
+        setSessionsError(null);
         await refreshSessions();
       } catch (err) {
         setSessionsError(errorTextOr(err));
@@ -313,12 +352,16 @@ export function useChatSessions({
     sessionsNotice,
     setSessionsError,
     setSessionsNotice,
+    archivedView,
+    setArchivedView,
     loadedSession,
     reload,
     reloadIncremental,
     refreshSessions,
     selectSession,
     renameSession,
+    archiveSession,
+    unarchiveSession,
     deleteSession,
     newConversation,
   };
