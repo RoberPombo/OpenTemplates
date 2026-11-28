@@ -27,6 +27,7 @@ import { TauriSessionFiles } from "./data/TauriSessionFiles";
 import { createChatGateway } from "./data/OpencodeChatGateway";
 import { createTerminalGateway } from "./data/TerminalGateway";
 import { DeleteWorkspace } from "./domain/usecases/DeleteWorkspace";
+import { RepairWorkspace } from "./domain/usecases/RepairWorkspace";
 import { CreateWorkspace } from "./domain/usecases/CreateWorkspace";
 import { ApplyWorkspaceSettings } from "./domain/usecases/ApplyWorkspaceSettings";
 import { StartFeature } from "./domain/usecases/StartFeature";
@@ -136,6 +137,10 @@ export class CompositionRoot {
 
   provideDeleteWorkspace(): DeleteWorkspace {
     return new DeleteWorkspace(this.workspaces, this.confirm);
+  }
+
+  provideRepairWorkspace(): RepairWorkspace {
+    return new RepairWorkspace(this.workspaces, this.confirm);
   }
 
   provideCreateWorkspace(): CreateWorkspace {

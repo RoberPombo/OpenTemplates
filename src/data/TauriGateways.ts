@@ -117,6 +117,10 @@ export class TauriWorkspaceGateway implements WorkspaceGateway {
     return call(api.worktreeStatus(id));
   }
 
+  repair(id: string): Promise<ConfigOutcome> {
+    return call(api.repairWorkspace(id));
+  }
+
   log(id: string, lines = 200): Promise<string> {
     return call(api.workspaceLog(id, lines));
   }

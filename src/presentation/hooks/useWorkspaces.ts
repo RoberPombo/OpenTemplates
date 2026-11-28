@@ -239,6 +239,25 @@ export function useWorkspaces() {
     [root, workspaces, selectedId, rememberWorkspace],
   );
 
+  const repair = useCallback(
+    async (id: string) => {
+      const workspace = workspaces.find((item) => item.id === id);
+      if (!workspace) return;
+      setNotice(null);
+      try {
+        const result = await root.provideRepairWorkspace().execute(workspace);
+        if (!result.repaired) return;
+        // Re-bootstrap recalcula `missing` y el estado del workspace.
+        await refresh();
+        const warnings = result.outcome.warnings;
+        setNotice(["Workspace reparado.", ...warnings].join(" · "));
+      } catch (error) {
+        setNotice(errorText(error));
+      }
+    },
+    [root, workspaces, refresh],
+  );
+
   const startProfile = useCallback(
     async (workspaceId: string, profileId: string) => {
       const server = await root.workspaces.startProfile(workspaceId, profileId);
@@ -289,6 +308,7 @@ export function useWorkspaces() {
     startProfile,
     stop,
     remove,
+    repair,
     updated,
     created,
     setNotice,

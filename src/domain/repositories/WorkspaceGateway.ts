@@ -30,5 +30,10 @@ export interface WorkspaceGateway {
   stop(id: string): Promise<void>;
   status(): Promise<ServerInfo[]>;
   worktreeStatus(id: string): Promise<WorktreeStatus>;
+  /**
+   * Repara un workspace `worktree` en estado `missing`: recrea su worktree
+   * desde el estado guardado. Confirmación en el caso de uso `RepairWorkspace`.
+   */
+  repair(id: string): Promise<ConfigOutcome>;
   log(id: string, lines?: number): Promise<string>;
 }

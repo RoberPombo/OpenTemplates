@@ -53,6 +53,7 @@ export function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
     plugins: [],
     model: null,
     models: [],
+    baseBranch: null,
     createdAt: 0,
     updatedAt: 0,
     missing: false,

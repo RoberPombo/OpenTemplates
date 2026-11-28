@@ -23,6 +23,7 @@ function fakeGateway(overrides: Partial<WorkspaceGateway> = {}): WorkspaceGatewa
     stop: vi.fn(notImplemented),
     status: vi.fn(notImplemented),
     worktreeStatus: vi.fn(async () => ({ exists: true, dirty: false, branch: "dev", path: "/wt" })),
+    repair: vi.fn(notImplemented),
     log: vi.fn(notImplemented),
     ...overrides,
   } as WorkspaceGateway;

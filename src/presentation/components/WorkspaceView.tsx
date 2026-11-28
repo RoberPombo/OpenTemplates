@@ -37,6 +37,8 @@ type Props = {
   onStart: () => void;
   onStop: () => void;
   onDelete: () => void;
+  /** Reparar un workspace `worktree` en estado `missing`. */
+  onRepair?: () => void;
   onUpdated: (workspace: Workspace, warnings: string[]) => void;
   /** Abre el diálogo de ajustes de la app con el cliente del contexto activo. */
   onOpenSettings?: (client: ChatGateway | null) => void;
@@ -88,6 +90,7 @@ export function WorkspaceView({
   onStart,
   onStop,
   onDelete,
+  onRepair,
   onUpdated,
   onOpenSettings,
   onWorkspaceActivity,
@@ -441,8 +444,15 @@ export function WorkspaceView({
 
       {workspace.missing && !server && (
         <div className="callout warning workspace-callout">
-          La carpeta de este workspace ya no existe ({workspace.projectPath}). Si era un worktree,
-          se puede reparar con <code>git worktree add</code> o eliminar el workspace.
+          <p>
+            La carpeta de este workspace ya no existe ({workspace.projectPath}).
+            {workspace.mode === "worktree" ? " Puedes repararlo o eliminar el workspace." : ""}
+          </p>
+          {workspace.mode === "worktree" && (
+            <Button variant="primary" onClick={onRepair}>
+              Reparar
+            </Button>
+          )}
         </div>
       )}
 
