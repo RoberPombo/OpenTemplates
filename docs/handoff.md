@@ -1027,3 +1027,41 @@ preview, HMR/WebSocket por el proxy.
   (+ `cargo fmt`, `clippy`). Entregado en la rama
   `feature/reparar-workspaces-missing`, PR #122.
 - Plan: `.agents/plans/reparar-workspaces-missing-4c8225cf86d246ed/plan.md`.
+
+## Estado tras GC de contextos
+
+- **Qué**: recolección **manual** de contextos de opencode que ya no usa ningún
+  workspace, desde Ajustes → Sistema → Contextos. La vista previa no toca nada; el
+  borrado solo ocurre tras confirmación explícita. No hay GC automático.
+- **Candidato** (`src-tauri/src/context_gc.rs`): contexto de
+  `<appdata>/contexts/<huella>/` si (1) ningún id de su `context.json.workspaces`
+  existe en `workspaces.json` ni en `features.json`, (2) ningún workspace guardado
+  tiene ese `contextHash` y (3) no hay servidor vivo en `state.servers`. Las features
+  cuentan como dueñas porque el runner las engancha al mismo `context.json`.
+- **Comandos Rust** (registrados en `lib.rs`):
+  - `context_candidates(state) -> Vec<ContextCandidate>`: hash, `root` opcional,
+    `sizeBytes` (recursivo sin seguir symlinks), `updatedAt` y `staleWorkspaces`.
+    Sin efectos secundarios.
+  - `delete_contexts(state, hashes) -> ContextGcOutcome`: por cada huella valida que
+    sea un único componente dentro de `contexts/` (rechaza `/`, `..`, `.`), revalida
+    referencias bajo lock, para un servidor **huérfano** (vivo y sin dueños) antes de
+    borrar y **bloquea** un servidor con dueños. Devuelve `deleted`, `skipped` con
+    motivo, `errors` y `freedBytes`; un fallo no aborta las demás.
+- **Frontend** (Clean Architecture): `ContextsGateway` (candidatos y borrado),
+  `TauriContextsGateway`, caso de uso `CleanupContexts` (confirmación por
+  `ConfirmDialog` con recuento y tamaño; cancelar no llama al gateway),
+  `provideCleanupContexts()` en el CompositionRoot y `ContextsSection` en el chunk
+  lazy de Ajustes. Todos los candidatos vienen marcados; el usuario puede desmarcar,
+  ve el total y tras borrar la lista se recarga con el espacio liberado y los motivos
+  omitidos. Estado vacío: «No hay contextos huérfanos».
+- **Tests**: Rust `context_gc::tests` con directorios temporales para contexto
+  referenciado (no candidato ni borrable, también por `contextHash`), huérfano
+  (candidato, `freedBytes > 0`, carpeta eliminada), servidor vivo activo (bloqueado)
+  y huérfano (se para y luego se borra), más huellas con ruta rechazadas. TS
+  `src/domain/__tests__/CleanupContexts.test.ts` y extensión de
+  `SettingsLibrarySections.test.tsx` (lista, confirmación, cancelación y recarga).
+- **Docs**: `docs/estado-plan-paridad.md` y `docs/modelo-templates-repos.md`
+  actualizados; la suspensión de contextos inactivos sigue pendiente.
+- **Puerta de cierre**: `pnpm check`, `pnpm build`, `cargo test` en `src-tauri`.
+  Entregado en la rama `feature/gc-contextos`, PR #124.
+- Plan: `.agents/plans/gc-contextos-opencode-85babcafeb1dedb0/plan.md`.

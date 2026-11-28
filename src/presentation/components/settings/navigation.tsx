@@ -12,6 +12,7 @@ export type SettingsSectionId =
   | "workspace-profile"
   | "repos"
   | "profiles"
+  | "contexts"
   | "system";
 
 type IconName =
@@ -25,6 +26,7 @@ type IconName =
   | "profile"
   | "repos"
   | "profiles"
+  | "contexts"
   | "system";
 
 const ICONS: Record<IconName, ReactNode> = {
@@ -88,6 +90,13 @@ const ICONS: Record<IconName, ReactNode> = {
       <path d="m3 12 9 5 9-5M3 17l9 5 9-5" />
     </>
   ),
+  contexts: (
+    <>
+      <rect x="3" y="4" width="18" height="6" rx="1.5" />
+      <rect x="3" y="14" width="18" height="6" rx="1.5" />
+      <path d="M7 7h.01M7 17h.01" />
+    </>
+  ),
   system: (
     <>
       <path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h8M16 18h4" />
@@ -130,7 +139,10 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   {
     label: "Sistema",
-    items: [{ id: "system", label: "Rutas y worktrees", icon: "system" }],
+    items: [
+      { id: "contexts", label: "Contextos", icon: "contexts" },
+      { id: "system", label: "Rutas y worktrees", icon: "system" },
+    ],
   },
 ];
 

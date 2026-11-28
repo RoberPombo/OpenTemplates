@@ -3,6 +3,7 @@ import { useAppContext } from "../context/AppContext";
 import { AppearanceSettings } from "./AppearanceSettings";
 import { ShortcutsSettings } from "./ShortcutsSettings";
 import { ProfilesSection, ReposSection, SystemSection } from "./SettingsLibrarySections";
+import { ContextsSection } from "./settings/ContextsSection";
 import { McpsSection } from "./settings/McpsSection";
 import { SkillsSection } from "./settings/SkillsSection";
 import {
@@ -294,6 +295,8 @@ export function SettingsDialog({
                   </p>
                 )}
               </div>
+            ) : activeSection === "contexts" ? (
+              <ContextsSection />
             ) : activeSection === "repos" ? (
               <ReposSection repos={repos} workspaces={workspaces} onReposChanged={onReposChanged} />
             ) : activeSection === "profiles" ? (

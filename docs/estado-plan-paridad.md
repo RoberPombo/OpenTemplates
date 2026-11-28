@@ -1,7 +1,7 @@
 # Estado del plan de paridad con OpenChamber / OpenCode Desktop
 
 Instantánea para retomar el trabajo sin releer las sesiones. Actualizado: 2026-11-28,
-sobre `feature/perfiles-alta-rapida` (desde `origin/develop` en `38dc913`).
+sobre `feature/gc-contextos` (desde `origin/develop` en `c580ab9`).
 
 El análisis de origen está en `docs/analisis-openchamber-opencode-desktop.md` y el
 detalle de cada entrega, en `docs/handoff.md` (secciones «Estado tras #N»).
@@ -46,6 +46,12 @@ migración desde `workspaces/<id>`, 2) perfil por sesión, 3) proyectos y repos,
 4) worktrees e issues, 5) GC y suspensión. El store de contextos por huella y el
 perfil por sesión están entregados: el editor y los overrides ya cuelgan del perfil
 y del contexto, no de `templateId`.
+
+El GC de contextos está entregado como **recolección manual** en Ajustes → Sistema →
+Contextos: vista previa de contextos sin uso (hash, raíz, tamaño y última
+actualización), confirmación explícita y borrado revalidado en Rust, con servidor
+huérfano parado antes y servidor activo bloqueado. No hay GC automático; la
+suspensión de contextos inactivos sigue pendiente.
 
 Fase 1 entregada: huella, `contexts/<huella>`, servidores compartidos por huella,
 refcount al parar/borrar y copia de la DB legada al contexto.

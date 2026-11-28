@@ -27,6 +27,7 @@ import type { GhStatus, PullRequestCheck, PullRequestInfo } from "../domain/work
 import type { ResourcesGateway } from "../domain/repositories/ResourcesGateway";
 import type { ProfileGateway } from "../domain/repositories/ProfileGateway";
 import type { WorkspaceGateway } from "../domain/repositories/WorkspaceGateway";
+import type { ContextsGateway } from "../domain/repositories/ContextsGateway";
 import type { FeatureGateway } from "../domain/repositories/FeatureGateway";
 import type { Feature } from "../domain/features/model";
 import type { GitHubIssue } from "../domain/features/issue";
@@ -38,6 +39,8 @@ import type {
   Bootstrap,
   BootstrapDetection,
   ConfigOutcome,
+  ContextGcCandidate,
+  ContextGcOutcome,
   CreateWorkspaceInput,
   Library,
   McpInfo,
@@ -245,6 +248,16 @@ export class TauriProfileGateway implements ProfileGateway {
 export class TauriModelCatalogGateway implements ModelCatalogGateway {
   list(): Promise<ModelDetails[]> {
     return call(api.listAvailableModels());
+  }
+}
+
+export class TauriContextsGateway implements ContextsGateway {
+  candidates(): Promise<ContextGcCandidate[]> {
+    return call(api.contextCandidates());
+  }
+
+  delete(hashes: string[]): Promise<ContextGcOutcome> {
+    return call(api.deleteContexts(hashes));
   }
 }
 

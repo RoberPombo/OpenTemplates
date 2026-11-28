@@ -5,6 +5,7 @@
  */
 import {
   TauriBootstrapGateway,
+  TauriContextsGateway,
   TauriFeatureGateway,
   TauriLibraryGateway,
   TauriGitGateway,
@@ -36,6 +37,7 @@ import { ApproveDecomposition } from "./domain/usecases/ApproveDecomposition";
 import { LaunchCoordinator } from "./domain/usecases/LaunchCoordinator";
 import { LaunchStep } from "./domain/usecases/LaunchStep";
 import { AdvanceStep } from "./domain/usecases/AdvanceStep";
+import { CleanupContexts } from "./domain/usecases/CleanupContexts";
 import type { BootstrapGateway, SettingsGateway } from "./domain/repositories/SettingsGateway";
 import type { ChatGateway, ChatServer } from "./domain/repositories/ChatGateway";
 import type { ConfirmDialog, FolderPicker } from "./domain/repositories/Dialogs";
@@ -54,12 +56,14 @@ import type { ProfileGateway } from "./domain/repositories/ProfileGateway";
 import type { TerminalGateway } from "./domain/repositories/TerminalGateway";
 import type { UpdateGateway } from "./domain/repositories/UpdateGateway";
 import type { WorkspaceGateway } from "./domain/repositories/WorkspaceGateway";
+import type { ContextsGateway } from "./domain/repositories/ContextsGateway";
 import type { FeatureGateway } from "./domain/repositories/FeatureGateway";
 import type { ServerInfo } from "./types";
 
 export type Ports = {
   bootstrap: BootstrapGateway;
   workspaces: WorkspaceGateway;
+  contexts: ContextsGateway;
   repos: RepoGateway;
   features: FeatureGateway;
   git: GitGateway;
@@ -86,6 +90,7 @@ export class CompositionRoot {
 
   readonly bootstrap: BootstrapGateway;
   readonly workspaces: WorkspaceGateway;
+  readonly contexts: ContextsGateway;
   readonly repos: RepoGateway;
   readonly features: FeatureGateway;
   readonly git: GitGateway;
@@ -108,6 +113,7 @@ export class CompositionRoot {
   constructor(overrides: Partial<Ports> = {}) {
     this.bootstrap = overrides.bootstrap ?? new TauriBootstrapGateway();
     this.workspaces = overrides.workspaces ?? new TauriWorkspaceGateway();
+    this.contexts = overrides.contexts ?? new TauriContextsGateway();
     this.repos = overrides.repos ?? new TauriRepoGateway();
     this.features = overrides.features ?? new TauriFeatureGateway();
     this.git = overrides.git ?? new TauriGitGateway();
@@ -141,6 +147,10 @@ export class CompositionRoot {
 
   provideRepairWorkspace(): RepairWorkspace {
     return new RepairWorkspace(this.workspaces, this.confirm);
+  }
+
+  provideCleanupContexts(): CleanupContexts {
+    return new CleanupContexts(this.contexts, this.confirm);
   }
 
   provideCreateWorkspace(): CreateWorkspace {

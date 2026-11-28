@@ -48,6 +48,32 @@ export type Workspace = {
   missing?: boolean;
 };
 
+/** Contexto de opencode que ya no usa ningún workspace; candidato a GC manual. */
+export type ContextGcCandidate = {
+  hash: string;
+  root: string | null;
+  sizeBytes: number;
+  updatedAt: number;
+  staleWorkspaces: string[];
+};
+
+export type ContextGcSkip = {
+  hash: string;
+  reason: string;
+};
+
+export type ContextGcError = {
+  hash: string;
+  message: string;
+};
+
+export type ContextGcOutcome = {
+  deleted: string[];
+  skipped: ContextGcSkip[];
+  errors: ContextGcError[];
+  freedBytes: number;
+};
+
 export type Repo = {
   id: string;
   name: string;
