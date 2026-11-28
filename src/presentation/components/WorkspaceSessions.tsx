@@ -3,6 +3,12 @@
  * bajo el workspace seleccionado y desaparece al plegarlo. Mantiene su propio
  * historial (se recarga con los eventos del servidor) y reutiliza la
  * transferencia de sesiones del chat (exportar, importar y duplicar).
+ *
+ * Archivar por sesión (`session.update` `archived: true`, con confirmación; no
+ * la sesión activa) y modo «Archivadas» (`session.list` `archived: true`) para
+ * restaurar (`archived: false`); el listado normal excluye archivadas. La
+ * lista se actualiza al momento y con los eventos `session.archived` /
+ * `session.unarchived`.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ServerInfo, Workspace } from "../../types";
@@ -39,6 +45,8 @@ export function WorkspaceSessions({ workspace, server, activeSessionId, onOpenSe
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const sessionsRef = useRef<SessionSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  /** Modo «Archivadas»: pide `archived: true`; el listado normal excluye archivadas. */
+  const [archivedView, setArchivedView] = useState(false);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -55,6 +63,7 @@ export function WorkspaceSessions({ workspace, server, activeSessionId, onOpenSe
       const response = await client.session.list({
         directory: workspace.projectPath,
         limit: 100,
+        archived: archivedView,
       });
       setSessions(sortSessionsByRecent(toSessionSummaries(response.data)));
       setError(null);
@@ -63,7 +72,7 @@ export function WorkspaceSessions({ workspace, server, activeSessionId, onOpenSe
     } finally {
       setLoading(false);
     }
-  }, [client, workspace.projectPath]);
+  }, [client, workspace.projectPath, archivedView]);
 
   useEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect -- carga asíncrona de la lista
@@ -159,6 +168,49 @@ export function WorkspaceSessions({ workspace, server, activeSessionId, onOpenSe
     [activeSessionId, client, createSession, refreshSessions, root],
   );
 
+  /**
+   * Archiva una sesión no activa con confirmación; quita la fila al momento y
+   * refresca. No se puede archivar la sesión abierta.
+   */
+  const archiveSession = useCallback(
+    async (session: SessionSummary) => {
+      if (session.id === activeSessionId) return;
+      if (
+        !root.confirm.confirm(
+          `¿Archivar la sesión «${session.title}»? Podrás restaurarla desde «Archivadas».`,
+        )
+      ) {
+        return;
+      }
+      setError(null);
+      setNotice(null);
+      try {
+        await client.session.update({ sessionID: session.id, archived: true });
+        setSessions((current) => current.filter((item) => item.id !== session.id));
+        await refreshSessions();
+      } catch (err) {
+        setError(errorTextOr(err));
+      }
+    },
+    [activeSessionId, client, refreshSessions, root],
+  );
+
+  /** Restaura una sesión archivada (`archived: false`); quita la fila al momento. */
+  const unarchiveSession = useCallback(
+    async (session: SessionSummary) => {
+      setError(null);
+      setNotice(null);
+      try {
+        await client.session.update({ sessionID: session.id, archived: false });
+        setSessions((current) => current.filter((item) => item.id !== session.id));
+        await refreshSessions();
+      } catch (err) {
+        setError(errorTextOr(err));
+      }
+    },
+    [client, refreshSessions],
+  );
+
   function startRename(session: SessionSummary) {
     setRenamingId(session.id);
     setDraft(session.title);
@@ -182,27 +234,41 @@ export function WorkspaceSessions({ workspace, server, activeSessionId, onOpenSe
   return (
     <section className="workspace-sessions" aria-label={`Sesiones de ${workspace.name}`}>
       <div className="workspace-sessions-head">
-        <span>Sesiones</span>
+        <span>{archivedView ? "Archivadas" : "Sesiones"}</span>
         <span className="workspace-sessions-count">{sessions.length}</span>
         <Button
           variant="icon"
           size="small"
-          title="Importar sesión"
-          aria-label={`Importar sesión en ${workspace.name}`}
-          onClick={() => void importSession()}
+          title={archivedView ? "Ver sesiones activas" : "Ver sesiones archivadas"}
+          aria-label={archivedView ? "Ver sesiones activas" : "Ver sesiones archivadas"}
+          aria-pressed={archivedView}
+          onClick={() => setArchivedView((current) => !current)}
         >
-          ⤒
+          {archivedView ? "↩" : "🗄"}
         </Button>
-        <Button
-          variant="icon"
-          size="small"
-          title="Nueva sesión"
-          aria-label={`Nueva sesión en ${workspace.name}`}
-          disabled={creating}
-          onClick={() => void createSession()}
-        >
-          +
-        </Button>
+        {!archivedView && (
+          <>
+            <Button
+              variant="icon"
+              size="small"
+              title="Importar sesión"
+              aria-label={`Importar sesión en ${workspace.name}`}
+              onClick={() => void importSession()}
+            >
+              ⤒
+            </Button>
+            <Button
+              variant="icon"
+              size="small"
+              title="Nueva sesión"
+              aria-label={`Nueva sesión en ${workspace.name}`}
+              disabled={creating}
+              onClick={() => void createSession()}
+            >
+              +
+            </Button>
+          </>
+        )}
       </div>
 
       {error && <p className="inline-error workspace-sessions-message">{error}</p>}
@@ -249,6 +315,32 @@ export function WorkspaceSessions({ workspace, server, activeSessionId, onOpenSe
               </button>
             )}
             <div className="session-actions">
+              {archivedView ? (
+                <Button
+                  variant="icon"
+                  size="small"
+                  title="Restaurar sesión"
+                  aria-label={`Restaurar ${session.title}`}
+                  onClick={() => void unarchiveSession(session)}
+                >
+                  ↩
+                </Button>
+              ) : (
+                <Button
+                  variant="icon"
+                  size="small"
+                  title={
+                    session.id === activeSessionId
+                      ? "No se puede archivar la sesión activa"
+                      : "Archivar sesión"
+                  }
+                  aria-label={`Archivar ${session.title}`}
+                  disabled={session.id === activeSessionId}
+                  onClick={() => void archiveSession(session)}
+                >
+                  🗄
+                </Button>
+              )}
               <Button
                 variant="icon"
                 size="small"
@@ -283,7 +375,9 @@ export function WorkspaceSessions({ workspace, server, activeSessionId, onOpenSe
       </ul>
 
       {!loading && sessions.length === 0 && (
-        <p className="muted small-text workspace-sessions-empty">Aún no hay sesiones.</p>
+        <p className="muted small-text workspace-sessions-empty">
+          {archivedView ? "No hay sesiones archivadas." : "Aún no hay sesiones."}
+        </p>
       )}
     </section>
   );

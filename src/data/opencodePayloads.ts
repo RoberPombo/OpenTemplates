@@ -345,13 +345,21 @@ export function toRawSessionSummaries(payload: unknown): RawSessionSummary[] {
     const tokens = record(session.tokens);
     const input = count(tokens?.input);
     const output = count(tokens?.output);
+    const archived = session.archived === true || count(time?.archived) !== undefined;
     return [
       {
         id,
         title: text(session.title),
         cost: count(session.cost),
         tokens: input !== undefined || output !== undefined ? { input, output } : undefined,
-        time: time ? { created: count(time.created), updated: count(time.updated) } : undefined,
+        time: time
+          ? {
+              created: count(time.created),
+              updated: count(time.updated),
+              archived: count(time.archived),
+            }
+          : undefined,
+        archived,
       },
     ];
   });

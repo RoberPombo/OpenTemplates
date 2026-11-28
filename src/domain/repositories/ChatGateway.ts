@@ -96,8 +96,15 @@ export interface ChatGateway {
       directory: string;
       limit?: number;
       search?: string;
+      /** `true` lista solo archivadas; `false` (por defecto) excluye archivadas. */
+      archived?: boolean;
     }): Promise<{ data: unknown[] }>;
-    update(input: { sessionID: string; title: string }): Promise<unknown>;
+    update(input: {
+      sessionID: string;
+      title?: string;
+      /** Archivar (`true`) o restaurar (`false`); no cambia la sesión activa. */
+      archived?: boolean;
+    }): Promise<unknown>;
     remove(input: { sessionID: string }): Promise<unknown>;
     create(input: {
       location: ServerLocation;
@@ -235,6 +242,8 @@ export interface ChatServer extends ChatGateway {
       directory: string;
       limit?: number;
       search?: string;
+      /** `true` lista solo archivadas; `false` (por defecto) excluye archivadas. */
+      archived?: boolean;
     }): Promise<{ data: RawSessionSummary[] }>;
     diff(input: {
       sessionID: string;

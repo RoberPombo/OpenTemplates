@@ -218,6 +218,14 @@ export function makeFakeClient(options: FakeClientOptions = {}) {
   let sessionList = (options.sessions ?? []).map((item) => ({
     ...(item as Record<string, unknown>),
   }));
+  const isArchivedSession = (session: unknown): boolean => {
+    if (!session || typeof session !== "object") return false;
+    const record = session as Record<string, unknown>;
+    if (record.archived === true) return true;
+    const time = record.time;
+    if (!time || typeof time !== "object") return false;
+    return (time as Record<string, unknown>).archived !== undefined;
+  };
   // Sesiones creadas por el cliente, con el input original para inspecciones.
   const createdSessions: Array<{ id: string; input?: unknown }> = [];
   let worktrees: Array<{ directory: string }> = [];
@@ -225,13 +233,27 @@ export function makeFakeClient(options: FakeClientOptions = {}) {
 
   const client = {
     session: {
-      list: vi.fn(async () => ({ data: sessionList })),
-      update: vi.fn(async (input: { sessionID: string; title: string }) => {
-        sessionList = sessionList.map((session) =>
-          session.id === input.sessionID
-            ? { ...session, title: input.title, time: { ...(session.time as object), updated: 2 } }
-            : session,
-        );
+      list: vi.fn(async (input?: { archived?: boolean }) => {
+        // El servidor real filtra por `archived`; el fake refleja ese contrato.
+        const archived = input?.archived ?? false;
+        const data = sessionList.filter((session) => isArchivedSession(session) === archived);
+        return { data };
+      }),
+      update: vi.fn(async (input: { sessionID: string; title?: string; archived?: boolean }) => {
+        sessionList = sessionList.map((session) => {
+          if (session.id !== input.sessionID) return session;
+          const time = { ...((session.time as object | undefined) ?? {}) } as Record<
+            string,
+            unknown
+          >;
+          if (input.archived === true) time.archived = 2;
+          if (input.archived === false) delete time.archived;
+          return {
+            ...session,
+            ...(input.title !== undefined ? { title: input.title } : {}),
+            time: { ...time, updated: 2 },
+          };
+        });
       }),
       remove: vi.fn(async (input: { sessionID: string }) => {
         sessionList = sessionList.filter((session) => session.id !== input.sessionID);

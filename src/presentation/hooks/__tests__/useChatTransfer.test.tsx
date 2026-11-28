@@ -19,6 +19,7 @@ const session: SessionSummary = {
   updated: 2,
   cost: 0,
   tokens: { input: 0, output: 0 },
+  archived: false,
 };
 
 const transfer = {

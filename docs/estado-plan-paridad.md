@@ -1,7 +1,7 @@
 # Estado del plan de paridad con OpenChamber / OpenCode Desktop
 
 Instantánea para retomar el trabajo sin releer las sesiones. Actualizado: 2026-11-28,
-sobre `develop` en `517b6b8`.
+sobre `develop` en `04ef603` (+ rama `feature/archivar-sesiones`).
 
 El análisis de origen está en `docs/analisis-openchamber-opencode-desktop.md` y el
 detalle de cada entrega, en `docs/handoff.md` (secciones «Estado tras #N»).
@@ -63,28 +63,18 @@ selector solo muestra los perfiles existentes; falta el alta rápida desde ahí.
 
 ## Qué queda
 
-Dentro del producto actual, por orden de valor:
+Dentro del producto actual, por orden de valor. Entregas ya mergeadas retiradas
+(fusionar la ganadora de una carrera, issues de GitHub con `gh`, selector de
+elemento en preview; **archivar sesiones** implementada en
+`feature/archivar-sesiones`, ver `docs/handoff.md` «Estado tras archivar
+sesiones»).
 
-1. **Fusionar la ganadora de una carrera** (M). `Race.merge` está reservado en el
-   dominio; hoy se elige ganadora y se descartan las perdedoras sin integrar la rama.
-2. **Issues de GitHub con `gh`** (M). Implementado en la rama
-   `feature/issues-gh-alta`: selector de issues abiertos en el alta, `IssueRef`
-   con cuerpo saneado e `ISSUE.md` con el detalle. Falta abrir la PR.
-3. **Selector de elemento en preview** (L). **Fase 1 entregada**: proxy propio
-   loopback (opción D de `docs/preview-viabilidad.md`), inyección de script,
-   modo selección, contexto compacto (selector CSS estable, etiqueta, rol,
-   texto corto, estilos computados curados), `postMessage` validado, prompt a
-   la sesión activa, Escape. Sin cambiar CSP ni capabilities. Multiwebview
-   (opción B) descartada (Wayland + `unstable` + relajar IPC remoto).
-   **Fase 2 pendiente**: screenshot del elemento y consola del preview; HMR/WS
-   por el proxy. Ver `.agents/plans/selector-elemento-preview-bfa8e896cfd3f1de/plan.md`.
-4. **Archivar sesiones** (S). El listado ya excluye archivadas; falta el gesto.
-5. **Reparar workspaces `missing`** (S). Recrear el worktree desde el estado guardado.
-6. **Modelo y agente por sesión** (S). Con el modelo nuevo dejan de ser overrides del
+1. **Reparar workspaces `missing`** (S). Recrear el worktree desde el estado guardado.
+2. **Modelo y agente por sesión** (S). Con el modelo nuevo dejan de ser overrides del
    workspace: se eligen al abrir cada sesión.
-7. **Editor de atajos** (S). El dominio resuelve conflictos; falta persistir
+3. **Editor de atajos** (S). El dominio resuelve conflictos; falta persistir
    combinaciones por usuario.
-8. **Pill de todos** (S). El SDK lo tiene detrás del flag experimental `todo`:
+4. **Pill de todos** (S). El SDK lo tiene detrás del flag experimental `todo`:
    decidir si se activa por workspace antes de construir la UI.
 
 Fuera de alcance a propósito: tareas programadas (#16), acceso remoto y móvil, voz,

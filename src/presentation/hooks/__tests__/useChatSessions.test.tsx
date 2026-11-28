@@ -154,6 +154,85 @@ describe("useChatSessions", () => {
     expect(result.current.messages).toHaveLength(2);
   });
 
+  test("archiva una sesión no activa: session.update archived, lista inmediata y refresh", async () => {
+    const { client, result } = setup({
+      storedSession: "previa",
+      client: {
+        messages: rawMessages,
+        sessions: [
+          { id: "previa", title: "Activa", time: { created: 1, updated: 2 } },
+          { id: "otra", title: "Otra", time: { created: 1, updated: 3 } },
+        ],
+      },
+    });
+    await waitFor(() => expect(result.current.loadedSession).toBe("previa"));
+    await waitFor(() =>
+      expect(result.current.sessions.some((session) => session.id === "otra")).toBe(true),
+    );
+
+    await act(async () => {
+      await result.current.archiveSession("otra");
+    });
+
+    expect(client.session.update).toHaveBeenCalledWith({ sessionID: "otra", archived: true });
+    expect(result.current.sessions.some((session) => session.id === "otra")).toBe(false);
+    // sigue excluyendo archivadas en el listado normal
+    expect(client.session.list).toHaveBeenCalledWith(expect.objectContaining({ archived: false }));
+  });
+
+  test("no archiva la sesión activa", async () => {
+    const { client, result } = setup({
+      storedSession: "previa",
+      client: {
+        messages: rawMessages,
+        sessions: [{ id: "previa", title: "Activa", time: { created: 1, updated: 2 } }],
+      },
+    });
+    await waitFor(() => expect(result.current.loadedSession).toBe("previa"));
+
+    await act(async () => {
+      await result.current.archiveSession("previa");
+    });
+
+    expect(client.session.update).not.toHaveBeenCalledWith(
+      expect.objectContaining({ archived: true }),
+    );
+    expect(result.current.sessionId).toBe("previa");
+    expect(result.current.sessions.some((session) => session.id === "previa")).toBe(true);
+  });
+
+  test("modo Archivadas pide archived: true y restaurar actualiza al momento", async () => {
+    const { client, result } = setup({
+      storedSession: "previa",
+      client: {
+        messages: rawMessages,
+        sessions: [
+          { id: "previa", title: "Activa", time: { created: 1, updated: 2 } },
+          { id: "vieja", title: "Vieja", time: { created: 1, updated: 3, archived: 9 } },
+        ],
+      },
+    });
+    await waitFor(() => expect(result.current.loadedSession).toBe("previa"));
+
+    act(() => {
+      result.current.setArchivedView(true);
+    });
+
+    await waitFor(() =>
+      expect(client.session.list).toHaveBeenCalledWith(expect.objectContaining({ archived: true })),
+    );
+    await waitFor(() =>
+      expect(result.current.sessions.some((session) => session.id === "vieja")).toBe(true),
+    );
+
+    await act(async () => {
+      await result.current.unarchiveSession("vieja");
+    });
+
+    expect(client.session.update).toHaveBeenCalledWith({ sessionID: "vieja", archived: false });
+    expect(result.current.sessions.some((session) => session.id === "vieja")).toBe(false);
+  });
+
   test("borrar la sesión activa limpia el historial y la preferencia", async () => {
     const { client, result, store, key, onSessionReset } = setup({
       storedSession: "previa",
