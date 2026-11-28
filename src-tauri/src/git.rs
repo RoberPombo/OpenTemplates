@@ -149,6 +149,11 @@ pub fn remote_branch_exists(repo: &Path, branch: &str) -> bool {
     )
 }
 
+/// `true` si la referencia (rama, remota, tag o commit-ish) se resuelve en el repo.
+pub fn ref_exists(repo: &Path, reference: &str) -> bool {
+    succeeds(repo, &["rev-parse", "--verify", "--quiet", reference])
+}
+
 pub fn fetch(repo: &Path) -> Result<(), String> {
     if remote_url(repo).is_none() {
         return Ok(());
