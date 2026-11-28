@@ -28,7 +28,11 @@ export class RepairWorkspace {
     }
     const path = workspace.worktreePath ?? workspace.projectPath;
     const branch = workspace.branch ?? "(rama guardada)";
-    const message = `¿Reparar el workspace «${workspace.name}»?\nSe recreará el worktree en «${path}» (rama «${branch}»).\nSi la rama no existe se recrea desde la base guardada o la principal. No se borra nada.`;
+    const message =
+      `¿Reparar el workspace «${workspace.name}»?\n` +
+      `Se recreará el worktree en «${path}» sobre la rama «${branch}».\n` +
+      "Si la rama ya no existe, se recrea desde la base guardada o la rama principal del repo.\n" +
+      "No se borra nada; si la ruta existe y tiene contenido, la reparación fallará sin tocarla.";
     if (!this.confirm.confirm(message)) {
       return { repaired: false };
     }

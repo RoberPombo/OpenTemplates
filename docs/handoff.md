@@ -986,6 +986,13 @@ preview, HMR/WebSocket por el proxy.
   `src/presentation/hooks/__tests__/useWorkspaces.test.tsx` (nuevo),
   `src/presentation/components/__tests__/WorkspaceView.test.tsx`, ajustes
   `fakeGateway`/`makeWorkspace`.
+- **Presupuesto de bundle**: la acción añadía ~1.3 kB al chunk inicial y
+  superaba los 500 kB (`develop` ya estaba al 99.76%). Se sube
+  `DEFAULT_BUDGET_KB` a 510 kB en `scripts/check-bundle-budget.mjs` con margen
+  para features cortas; el código que no haga falta al arrancar debe ir a un
+  chunk lazy antes de seguir subiéndolo (`WorkspaceView`, hoy inicial, es el
+  candidato natural). Inicial actual: 499.94 kB.
 - **Puerta de cierre**: `pnpm check`, `pnpm build`, `cargo test` en `src-tauri`
-  (+ `cargo fmt`, `clippy`). **No commiteado ni publicado.**
+  (+ `cargo fmt`, `clippy`). Entregado en la rama
+  `feature/reparar-workspaces-missing`, PR #122.
 - Plan: `.agents/plans/reparar-workspaces-missing-4c8225cf86d246ed/plan.md`.

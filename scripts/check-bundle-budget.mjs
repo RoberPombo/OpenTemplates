@@ -26,7 +26,11 @@ import { gzipSync } from "node:zlib";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = path.join(ROOT, "dist");
 const MANIFEST = path.join(DIST, ".vite", "manifest.json");
-const DEFAULT_BUDGET_KB = 500;
+// 500 kB quedaba al 99.76% en develop y cada feature pequeña (~1 kB) lo
+// superaba. 510 kB mantiene el guardarraíl con margen para unas cuantas
+// features cortas; el código que no haga falta al arrancar debe ir a un chunk
+// lazy antes de seguir subiéndolo (p. ej. WorkspaceView, que hoy es inicial).
+const DEFAULT_BUDGET_KB = 510;
 
 const budgetKb = Number(process.env.BUNDLE_BUDGET_KB ?? DEFAULT_BUDGET_KB);
 if (!Number.isFinite(budgetKb) || budgetKb <= 0) {

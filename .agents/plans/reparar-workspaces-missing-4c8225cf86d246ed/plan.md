@@ -184,6 +184,7 @@ Allowed phase states: `pending`, `in_progress`, `awaiting_review`, `accepted`, `
   - `cd src-tauri && cargo test`: 123 passed, 2 ignored (3 suites); `cargo fmt --check` ok; `clippy --all-targets` 0 errors, 2 warnings preexistentes (`preview_proxy.rs` `SOURCE_NAME` dead_code, booleano simplificable L882).
   - `pnpm check`: check:layers ok (151 ficheros); typecheck ok; oxlint ok; oxfmt ok; vitest 91 files / 849 tests passed.
   - `pnpm build`: `tsc && vite build` ok (dist generado).
+  - `pnpm check:bundle`: 499.94 kB de 510 kB (presupuesto subido de 500 a 510 kB en `scripts/check-bundle-budget.mjs`; motivo: `develop` al 99.76% y la feature ~1.3 kB; candidato estructural: `WorkspaceView` a lazy en otro cambio).
   - TS nuevos: `src/domain/__tests__/RepairWorkspace.test.ts`, `src/presentation/hooks/__tests__/useWorkspaces.test.tsx`; extendidos `WorkspaceView.test.tsx`, `usecases.test.ts`, `fakes.ts`. 31 tests en subset relevante passed.
   - Docs: `docs/handoff.md` «Estado tras reparar workspaces `missing`»; `docs/estado-plan-paridad.md` punto 1 saldado.
 - checkpoint: Fase implementada, puerta de cierre verde; sin commit ni push. Pendiente revisión humana.
@@ -200,7 +201,7 @@ Planning itself does not run suites, linters, builds or coverage.
 ## History
 
 - revision 1: created as a draft. No approval. No phase authorized.
-- revision 1: explicit human approval ("implementalo"); Phase 1 implemented; closing gate green; `awaiting_review`. No commit, no push.
+- revision 1: explicit human approval ("implementalo"); Phase 1 implemented; closing gate green; `awaiting_review`. Luego commits + PR #122 y ajuste del presupuesto de bundle a 510 kB. Sin merge.
 
 ## Next permitted action
 
