@@ -39,6 +39,8 @@ export type Workspace = {
   plugins: AssetRef[];
   model?: string | null;
   models: string[];
+  /** Base guardada con la que se creó el worktree; para reparar `missing`. */
+  baseBranch?: string | null;
   /** Huella del contexto materializado que sirve el workspace. */
   contextHash?: string | null;
   createdAt: number;

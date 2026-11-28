@@ -826,6 +826,8 @@ pub fn create_workspace(
         .filter(|value| !value.is_empty())
         .map(str::to_string);
     let mut worktree_path: Option<PathBuf> = None;
+    // Base real con la que se crea el worktree; se guarda para poder repararlo.
+    let mut base_branch: Option<String> = None;
     let project_path: PathBuf;
 
     match mode {
@@ -911,6 +913,7 @@ pub fn create_workspace(
             worktree_path = Some(path.clone());
             project_path = path;
             branch = Some(branch_name);
+            base_branch = Some(base);
         }
         WorkspaceMode::Adhoc => {
             let raw = input
@@ -952,6 +955,7 @@ pub fn create_workspace(
         plugins: Vec::new(),
         model: input.model.clone().filter(|model| !model.trim().is_empty()),
         models: Vec::new(),
+        base_branch,
         context_hash: None,
         created_at: now,
         updated_at: now,
@@ -1513,6 +1517,164 @@ pub fn worktree_status(state: State<'_, AppState>, id: String) -> Result<Worktre
         branch: workspace.branch,
         path,
     })
+}
+
+/// Repara un workspace `worktree` en estado `missing`: recrea su worktree
+/// reutilizando el repo (`repoId`), la ruta (`worktreePath`/`projectPath`) y la
+/// rama (`branch`) guardados. Si la rama local ya no existe, la recrea desde
+/// la base guardada (`baseBranch`) o la rama principal del repo. No se borra
+/// nada y no se toca una carpeta existente con contenido. Solo `worktree`;
+/// `adhoc` y `principal` se rechazan.
+#[tauri::command]
+pub fn repair_workspace(state: State<'_, AppState>, id: String) -> Result<ConfigOutcome, String> {
+    repair_workspace_inner(&state, &id)
+}
+
+fn repair_workspace_inner(state: &AppState, id: &str) -> Result<ConfigOutcome, String> {
+    let workspace = state
+        .workspaces
+        .lock()
+        .map_err(|_| "estado bloqueado")?
+        .iter()
+        .find(|workspace| workspace.id == id)
+        .cloned()
+        .ok_or_else(|| format!("Workspace '{id}' no existe"))?;
+
+    if workspace.mode != WorkspaceMode::Worktree {
+        return Err(
+            "Solo se pueden reparar workspaces de tipo worktree; los workspaces adhoc y principal no se tocan.".into(),
+        );
+    }
+
+    // Repo guardado: repoId + registro + carpeta + repositorio git.
+    let repo_id = workspace
+        .repo_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| {
+            "Falta el repositorio (repoId) del workspace; no se puede reparar el worktree."
+                .to_string()
+        })?;
+    let repo = repo_of(state, repo_id)?;
+    let repo_path = PathBuf::from(&repo.path);
+    if !repo_path.is_dir() {
+        return Err(format!(
+            "El repositorio '{}' no existe en disco.",
+            repo.path
+        ));
+    }
+    git::toplevel(&repo_path).map_err(|_| format!("'{}' no es un repositorio git.", repo.path))?;
+
+    // Rama guardada: sin rama no hay nada que montar ni recrear.
+    let branch = workspace
+        .branch
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| {
+            "Falta la rama guardada del workspace; no se puede reparar el worktree.".to_string()
+        })?
+        .to_string();
+
+    // Ruta destino guardada. Nunca tocar una carpeta existente con contenido.
+    let target_raw = workspace
+        .worktree_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| workspace.project_path.trim());
+    if target_raw.is_empty() {
+        return Err("Falta la ruta guardada del worktree; no se puede reparar.".into());
+    }
+    let target_path = expand_tilde(target_raw);
+    if target_path.exists() {
+        return Err(format!(
+            "La ruta '{}' está ocupada; no se tocará. Libérala manualmente antes de reparar.",
+            target_path.display()
+        ));
+    }
+
+    // Limpiar solo una entrada `git worktree` obsoleta en esta ruta (carpeta ya
+    // ausente): sin `--force`, sin tocar rutas existentes ni ramas, ignorando
+    // error si no estaba registrada.
+    let _ = git::worktree_remove(&repo_path, &target_path, false);
+
+    // La rama no puede estar checked out en otro worktree.
+    if let Some(other) = git::branch_in_use(&repo_path, &branch) {
+        return Err(format!(
+            "La rama '{branch}' ya está en uso en '{}'.",
+            other.display()
+        ));
+    }
+
+    if git::local_branch_exists(&repo_path, &branch) {
+        // Rama local presente: montar el worktree sobre ella, sin tocarla.
+        git::worktree_add(&repo_path, &target_path, &branch, "", true)?;
+    } else {
+        // Rama ausente: recrearla desde la base guardada o la rama principal.
+        let base = recreate_base(&repo_path, &repo, workspace.base_branch.as_deref(), &branch)?;
+        git::worktree_add(&repo_path, &target_path, &branch, &base, false)?;
+    }
+
+    // Estado del workspace + contexto materializado.
+    let mut workspace = workspace;
+    let target = target_path.to_string_lossy().to_string();
+    workspace.project_path = target.clone();
+    workspace.worktree_path = Some(target);
+    workspace.missing = false;
+    workspace.updated_at = now_ms();
+    {
+        let mut workspaces = state.workspaces.lock().map_err(|_| "estado bloqueado")?;
+        let slot = workspaces
+            .iter_mut()
+            .find(|item| item.id == id)
+            .ok_or_else(|| format!("Workspace '{id}' no existe"))?;
+        *slot = workspace.clone();
+    }
+
+    let workspace_dir = ensure_workspace_dir(&state.data_dir, &workspace.id);
+    let (refreshed, materialized) = materialize_and_remember(state, &workspace, &workspace_dir)?;
+    state.save()?;
+    Ok(outcome(refreshed, materialized))
+}
+
+/// Base para recrear una rama ausente: base guardada si verifica, si no la
+/// rama principal del repo (`origin/<main>` preferido si hay remoto).
+fn recreate_base(
+    repo_path: &Path,
+    repo: &Repo,
+    saved_base: Option<&str>,
+    branch: &str,
+) -> Result<String, String> {
+    if let Some(saved) = saved_base.map(str::trim).filter(|value| !value.is_empty())
+        && saved != branch
+        && git::ref_exists(repo_path, saved)
+    {
+        return Ok(saved.to_string());
+    }
+
+    let main = repo.main_branch.trim();
+    let main = if main.is_empty() { "main" } else { main };
+    let has_remote = git::remote_url(repo_path).is_some();
+    // Candidatos en orden: origin/<main> (si hay remoto), <main> local, recomputada.
+    let mut candidates: Vec<String> = Vec::new();
+    if has_remote {
+        candidates.push(format!("origin/{main}"));
+    }
+    candidates.push(main.to_string());
+    let recomputed = git::main_branch(repo_path);
+    if recomputed != main {
+        candidates.push(recomputed);
+    }
+    for candidate in &candidates {
+        if git::ref_exists(repo_path, candidate) {
+            return Ok(candidate.clone());
+        }
+    }
+    Err(format!(
+        "No se puede recrear la rama '{branch}': no se encuentra la base guardada ni la rama principal '{main}'."
+    ))
 }
 
 #[tauri::command]
@@ -2236,5 +2398,267 @@ mod tests {
         assert!(!Path::new(&data_dir.join("features/feat-borrar")).exists());
 
         fs::remove_dir_all(&data_dir).ok();
+    }
+
+    // --- Reparación de workspaces `worktree` en estado `missing` ---
+
+    fn run_git(dir: &Path, args: &[&str]) {
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(["-c", "user.name=test", "-c", "user.email=test@example.com"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    fn git_out(dir: &Path, args: &[&str]) -> String {
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout).trim().to_string()
+    }
+
+    /// Repo git temporal + workspace `worktree` cuyo `worktreePath` (`target`)
+    /// aún no existe. Devuelve `(state, repo, target, root)`.
+    fn worktree_repair_state(label: &str, branch: &str) -> (AppState, PathBuf, PathBuf, PathBuf) {
+        let root = temp_dir(label);
+        let repo = root.join("repo");
+        fs::create_dir_all(&repo).unwrap();
+        run_git(&repo, &["init", "-q"]);
+        run_git(&repo, &["config", "user.name", "test"]);
+        run_git(&repo, &["config", "user.email", "test@example.com"]);
+        fs::write(repo.join("readme.md"), "hola\n").unwrap();
+        run_git(&repo, &["add", "."]);
+        run_git(&repo, &["commit", "-q", "-m", "init"]);
+        let canonical_repo = repo.canonicalize().unwrap();
+
+        let data_dir = root.join("data");
+        let state = AppState::load(data_dir);
+        let repo_id = "repo-1".to_string();
+        state.repos.lock().unwrap().push(Repo {
+            id: repo_id.clone(),
+            name: "Repo".into(),
+            path: canonical_repo.to_string_lossy().to_string(),
+            remote: None,
+            provider: "none".into(),
+            main_branch: git::main_branch(&canonical_repo),
+            bootstrap: Vec::new(),
+            created_at: 0,
+            updated_at: 0,
+        });
+
+        let target = root.join("worktrees").join("feature");
+        let target_str = target.to_string_lossy().to_string();
+        state.workspaces.lock().unwrap().push(Workspace {
+            id: "wt1".into(),
+            name: "Feature".into(),
+            repo_id: Some(repo_id),
+            project_path: target_str.clone(),
+            mode: WorkspaceMode::Worktree,
+            branch: Some(branch.to_string()),
+            worktree_path: Some(target_str),
+            base_branch: None,
+            ..Workspace::default()
+        });
+
+        (state, canonical_repo, target, root)
+    }
+
+    #[test]
+    fn repair_worktree_monta_sobre_rama_existente() {
+        let (state, repo, target, root) = worktree_repair_state("repair-existente", "feature");
+        run_git(&repo, &["branch", "feature"]);
+        // Commit adicional en la rama principal: la rama `feature` no debe moverse.
+        fs::write(repo.join("otro.txt"), "x\n").unwrap();
+        run_git(&repo, &["add", "."]);
+        run_git(&repo, &["commit", "-q", "-m", "más"]);
+        let feature_before = git_out(&repo, &["rev-parse", "feature"]);
+        let main_before = git_out(&repo, &["rev-parse", "HEAD"]);
+
+        let outcome = repair_workspace_inner(&state, "wt1").unwrap();
+
+        assert!(target.is_dir(), "el worktree debe recrearse");
+        assert!(target.join("readme.md").is_file());
+        assert!(
+            !target.join("otro.txt").exists(),
+            "montar sobre la rama no la actualiza ni la resetea"
+        );
+        assert_eq!(git::current_branch(&target).as_deref(), Some("feature"));
+        assert_eq!(git_out(&repo, &["rev-parse", "feature"]), feature_before);
+        assert_eq!(
+            git_out(&repo, &["rev-parse", "HEAD"]),
+            main_before,
+            "la rama principal no se toca"
+        );
+        assert_eq!(outcome.workspace.branch.as_deref(), Some("feature"));
+        assert_eq!(
+            outcome.workspace.worktree_path.as_deref(),
+            Some(target.to_string_lossy().as_ref())
+        );
+        assert!(
+            outcome.workspace.context_hash.is_some(),
+            "contextHash actualizado"
+        );
+        assert!(!outcome.workspace.missing);
+        // Persistido en disco.
+        let stored = state.workspaces.lock().unwrap()[0].clone();
+        assert!(stored.context_hash.is_some());
+        assert_eq!(stored.project_path, target.to_string_lossy());
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn repair_worktree_recrea_rama_ausente_desde_la_rama_principal() {
+        let (state, repo, target, root) = worktree_repair_state("repair-ausente", "feature");
+        // No existe la rama `feature`.
+        assert!(!git::local_branch_exists(&repo, "feature"));
+        let main_tip = git_out(&repo, &["rev-parse", "HEAD"]);
+
+        let outcome = repair_workspace_inner(&state, "wt1").unwrap();
+
+        assert!(target.is_dir(), "el worktree debe recrearse");
+        assert!(
+            git::local_branch_exists(&repo, "feature"),
+            "la rama se recrea"
+        );
+        assert_eq!(
+            git_out(&repo, &["rev-parse", "feature"]),
+            main_tip,
+            "la rama se recrea desde la rama principal"
+        );
+        assert_eq!(git::current_branch(&target).as_deref(), Some("feature"));
+        assert!(outcome.workspace.context_hash.is_some());
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn repair_worktree_recrea_rama_ausente_desde_base_guardada() {
+        let (state, repo, target, root) = worktree_repair_state("repair-base", "feature");
+        // Rama base guardada `release`, distinta de la principal.
+        run_git(&repo, &["branch", "release"]);
+        let release_tip = git_out(&repo, &["rev-parse", "release"]);
+        fs::write(repo.join("otro.txt"), "x\n").unwrap();
+        run_git(&repo, &["add", "."]);
+        run_git(&repo, &["commit", "-q", "-m", "más"]);
+        // La rama `feature` no existe; la base guardada sí.
+        state.workspaces.lock().unwrap()[0].base_branch = Some("release".into());
+
+        repair_workspace_inner(&state, "wt1").unwrap();
+
+        assert_eq!(
+            git_out(&repo, &["rev-parse", "feature"]),
+            release_tip,
+            "la rama se recrea desde la base guardada"
+        );
+        assert!(target.is_dir());
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn repair_worktree_falla_si_la_ruta_esta_ocupada_y_no_toca_nada() {
+        let (state, repo, target, root) = worktree_repair_state("repair-ocupada", "feature");
+        // Carpeta existente con contenido en la ruta destino.
+        fs::create_dir_all(&target).unwrap();
+        fs::write(target.join("importante.txt"), "no borrar\n").unwrap();
+
+        let err = repair_workspace_inner(&state, "wt1").unwrap_err();
+
+        assert!(err.contains("ocupada") || err.contains("existe"), "{err}");
+        assert_eq!(
+            fs::read_to_string(target.join("importante.txt")).unwrap(),
+            "no borrar\n",
+            "no se toca una carpeta existente con contenido"
+        );
+        assert!(!target.join("readme.md").exists());
+        assert!(
+            !git::local_branch_exists(&repo, "feature"),
+            "no se crea rama si la ruta está ocupada"
+        );
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn repair_worktree_recrea_con_entrada_git_obsoleta_sin_borrar_rama() {
+        let (state, repo, target, root) = worktree_repair_state("repair-stale", "feature");
+        // Worktree creado por git y luego borrado a mano: entrada obsoleta.
+        run_git(
+            &repo,
+            &[
+                "worktree",
+                "add",
+                "-b",
+                "feature",
+                target.to_string_lossy().as_ref(),
+                "HEAD",
+            ],
+        );
+        fs::remove_dir_all(&target).unwrap();
+        assert!(!target.exists());
+        assert!(git::local_branch_exists(&repo, "feature"));
+
+        let outcome = repair_workspace_inner(&state, "wt1").unwrap();
+
+        assert!(
+            target.is_dir(),
+            "el worktree se recrea sobre la entrada obsoleta"
+        );
+        assert_eq!(git::current_branch(&target).as_deref(), Some("feature"));
+        assert!(
+            git::local_branch_exists(&repo, "feature"),
+            "no se borra la rama"
+        );
+        assert!(outcome.workspace.context_hash.is_some());
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn repair_worktree_rechaza_adhoc_y_principal() {
+        for mode in [WorkspaceMode::Adhoc, WorkspaceMode::Principal] {
+            let (state, _repo, _target, root) = worktree_repair_state("repair-modo", "feature");
+            state.workspaces.lock().unwrap()[0].mode = mode;
+            let err = repair_workspace_inner(&state, "wt1").unwrap_err();
+            assert!(err.contains("worktree"), "{err}");
+            fs::remove_dir_all(&root).ok();
+        }
+    }
+
+    #[test]
+    fn repair_worktree_error_si_el_repo_no_existe() {
+        let (state, _repo, _target, root) = worktree_repair_state("repair-repo", "feature");
+        state.workspaces.lock().unwrap()[0].repo_id = Some("no-existe".into());
+        let err = repair_workspace_inner(&state, "wt1").unwrap_err();
+        assert!(err.contains("no existe"), "{err}");
+
+        // Carpeta del repo borrada del disco.
+        let (state2, repo, _target, root2) = worktree_repair_state("repair-repo-disco", "feature");
+        fs::remove_dir_all(&repo).unwrap();
+        let err2 = repair_workspace_inner(&state2, "wt1").unwrap_err();
+        assert!(err2.contains("no existe"), "{err2}");
+
+        fs::remove_dir_all(&root).ok();
+        fs::remove_dir_all(&root2).ok();
+    }
+
+    #[test]
+    fn repair_worktree_error_si_falta_la_rama() {
+        let (state, _repo, _target, root) = worktree_repair_state("repair-sin-rama", "feature");
+        state.workspaces.lock().unwrap()[0].branch = None;
+        let err = repair_workspace_inner(&state, "wt1").unwrap_err();
+        assert!(err.to_lowercase().contains("rama"), "{err}");
+        fs::remove_dir_all(&root).ok();
     }
 }

@@ -104,6 +104,7 @@ pub fn run() {
             commands::stop_workspace,
             commands::workspace_status,
             commands::worktree_status,
+            commands::repair_workspace,
             commands::workspace_log,
             commands::git_status,
             commands::git_stage,

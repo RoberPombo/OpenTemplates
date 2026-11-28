@@ -67,14 +67,14 @@ Dentro del producto actual, por orden de valor. Entregas ya mergeadas retiradas
 (fusionar la ganadora de una carrera, issues de GitHub con `gh`, selector de
 elemento en preview; **archivar sesiones** implementada en
 `feature/archivar-sesiones`, ver `docs/handoff.md` «Estado tras archivar
-sesiones»).
+sesiones»; **reparar workspaces `missing`** implementado, ver
+`docs/handoff.md` «Estado tras reparar workspaces `missing`»).
 
-1. **Reparar workspaces `missing`** (S). Recrear el worktree desde el estado guardado.
-2. **Modelo y agente por sesión** (S). Con el modelo nuevo dejan de ser overrides del
+1. **Modelo y agente por sesión** (S). Con el modelo nuevo dejan de ser overrides del
    workspace: se eligen al abrir cada sesión.
-3. **Editor de atajos** (S). El dominio resuelve conflictos; falta persistir
+2. **Editor de atajos** (S). El dominio resuelve conflictos; falta persistir
    combinaciones por usuario.
-4. **Pill de todos** (S). El SDK lo tiene detrás del flag experimental `todo`:
+3. **Pill de todos** (S). El SDK lo tiene detrás del flag experimental `todo`:
    decidir si se activa por workspace antes de construir la UI.
 
 Fuera de alcance a propósito: tareas programadas (#16), acceso remoto y móvil, voz,

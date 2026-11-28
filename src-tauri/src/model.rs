@@ -109,6 +109,11 @@ pub struct Workspace {
     /// Modelos que ofrece el selector del chat (congelados del template).
     #[serde(default)]
     pub models: Vec<String>,
+    /// Base guardada con la que se creó el worktree (p. ej. `origin/main` o
+    /// `main`). `None` en workspaces antiguos o no-worktree. Se usa para
+    /// recrear la rama al reparar un worktree `missing`.
+    #[serde(default)]
+    pub base_branch: Option<String>,
     /// Huella del contexto materializado que usa el workspace. `None` hasta que
     /// se materializa por primera vez (workspaces migrados desde el modelo anterior).
     #[serde(default)]

@@ -919,3 +919,80 @@ preview, HMR/WebSocket por el proxy.
 - **Puerta de cierre**: `pnpm check`, `pnpm build`, `cargo test` en
   `src-tauri`. **No commiteado ni publicado.**
 - Plan: `.agents/plans/archivar-desarchivar-sesiones-listado-696e26acd19fd0a5/plan.md`.
+
+## Estado tras reparar workspaces `missing`
+
+- **Qué**: un workspace `mode == worktree` cuya carpeta ya no existe (estado
+  `missing`, `worktree_status.exists == false`, `workspace.missing`) se repara
+  recreando su worktree desde el estado guardado. `docs/estado-plan-paridad.md`
+  punto 1 de «Qué queda» saldado.
+- **Comando Rust**: `repair_workspace(id) -> Result<ConfigOutcome, String>`
+  (`src-tauri/src/commands.rs`, registrado en `lib.rs`; núcleo
+  `repair_workspace_inner`, testeable sin `State`). Reutiliza `repoId`, ruta
+  (`worktreePath`, o `projectPath` si no hay `worktreePath`) y `branch`
+  guardados; perfil/lock no se re-aplica.
+- **Semántica git** (reutiliza `git::worktree_add`, `git::worktree_remove`,
+  `git::branch_in_use`, `git::local_branch_exists`, `git::ref_exists` nuevo,
+  `git::main_branch`, `git::remote_*`):
+  - Rama local `branch` existe: `git worktree add <ruta> <branch>` (montar
+    sobre ella; sin `-B`, `--force` ni reset; no se mueve la rama).
+  - Rama local ausente: `git worktree add -b <branch> <ruta> <base>`; `base` =
+    `baseBranch` guardada si verifica (`git rev-parse --verify`), si no
+    `origin/<main>` (si hay remoto) o `<main>` (`repo.main_branch`, con
+    recomputación `git::main_branch`), igual que `create_workspace`. `base`
+    deja de descartarse al crear worktrees: nuevo campo
+    `Workspace.base_branch` / `baseBranch`, `#[serde(default)]` / `?`, relleno
+    en `create_workspace` con la base real; retrocompatible con
+    `workspaces.json` antiguo.
+  - **Nunca se toca una carpeta existente con contenido**: si la ruta destino
+    existe, error claro sin tocarla. **No se borra nada**: ni `git worktree
+    remove` sobre el destino, ni `git branch -D`, ni borrado de carpetas. Única
+    excepción interna: si la ruta no existe y quedó registrada en
+    `.git/worktrees/*`, limpiar solo esa entrada obsoleta con
+    `git worktree remove <ruta>` sin `--force`, ignorando error (necesario tras
+    `rm -rf`/`mv`; verificado). No `git worktree prune` global.
+  - **No repara `adhoc` ni `principal`.**
+  - Errores claros: ruta ocupada; repo no existe (sin `repoId`, registro
+    ausente, carpeta ausente en disco, o no es repo git); falta la rama (rama
+    guardada vacía, o sin base guardada ni rama principal para recrearla); rama
+    ya checked out en otro worktree; error git de `worktree add`.
+  - **Estado al terminar**: re-materializa contexto
+    (`materialize_workspace`/`materialize_and_remember`); `projectPath` y
+    `worktreePath` al destino, `missing=false`, `updatedAt`, `contextHash`
+    (`context_hash`, vía `remember_context`); `state.save()`. No re-para ni
+    re-arranca servidor opencode. (`missing` es `#[serde(skip)]`, se recalcula
+    en `bootstrap`.) Si `materialize` falla tras recrear el worktree, se
+    devuelve error sin borrar nada ni persistir `contextHash`; reintento seguro.
+- **Frontend** (Clean Architecture): `WorkspaceGateway.repair(id)`; `api.repairWorkspace`;
+  `TauriWorkspaceGateway.repair`; `Workspace.baseBranch`; nuevo caso de uso
+  `RepairWorkspace` (`src/domain/usecases/RepairWorkspace.ts`): solo `worktree`,
+  confirmación por puerto `ConfirmDialog`, mensaje que explica qué se recrea
+  (worktree en la ruta, rama, recreación desde base guardada/rama principal,
+  **no se borra nada**, carpeta con contenido no se toca), rechazado no llama;
+  `CompositionRoot.provideRepairWorkspace`. `useWorkspaces.repair(id)`:
+  confirma, repara, `refresh()`, aviso `notice`, errores como aviso. **No**
+  `window.confirm` en `presentation`. `WorkspaceView`: prop `onRepair`, botón
+  **«Reparar»** en el aviso `workspace.missing`, solo si `mode === "worktree"`
+  (sustituye la sugerencia manual de `git worktree add`); `App` cablea
+  `onRepair`. La confirmación es nativa `window.confirm` vía `ConfirmDialog`.
+- **Tests**: Rust `commands::tests` `repair_worktree_*` (repo git real temp,
+  sin opencode): **ruta ocupada** (no toca contenido, no crea rama), **rama
+  existente** (monta, no mueve rama, no resetea, no toca principal, persiste
+  `contextHash`, `worktreePath`, `projectPath`, `missing=false`), **rama
+  ausente** (recrea desde rama principal y desde `baseBranch`), entrada
+  `.git/worktree` obsoleta (no borra rama), rechaza `adhoc`/`principal`, repo
+  no existe (registro + disco), falta la rama. `git::ref_exists`. TS vitest:
+  `src/domain/__tests__/RepairWorkspace.test.ts`,
+  `src/presentation/hooks/__tests__/useWorkspaces.test.tsx` (nuevo),
+  `src/presentation/components/__tests__/WorkspaceView.test.tsx`, ajustes
+  `fakeGateway`/`makeWorkspace`.
+- **Presupuesto de bundle**: la acción añadía ~1.3 kB al chunk inicial y
+  superaba los 500 kB (`develop` ya estaba al 99.76%). Se sube
+  `DEFAULT_BUDGET_KB` a 510 kB en `scripts/check-bundle-budget.mjs` con margen
+  para features cortas; el código que no haga falta al arrancar debe ir a un
+  chunk lazy antes de seguir subiéndolo (`WorkspaceView`, hoy inicial, es el
+  candidato natural). Inicial actual: 499.94 kB.
+- **Puerta de cierre**: `pnpm check`, `pnpm build`, `cargo test` en `src-tauri`
+  (+ `cargo fmt`, `clippy`). Entregado en la rama
+  `feature/reparar-workspaces-missing`, PR #122.
+- Plan: `.agents/plans/reparar-workspaces-missing-4c8225cf86d246ed/plan.md`.

@@ -102,6 +102,7 @@ export const api = {
   stopWorkspace: (id: string) => invoke<void>("stop_workspace", { id }),
   workspaceStatus: () => invoke<ServerInfo[]>("workspace_status"),
   worktreeStatus: (id: string) => invoke<WorktreeStatus>("worktree_status", { id }),
+  repairWorkspace: (id: string) => invoke<ConfigOutcome>("repair_workspace", { id }),
   workspaceLog: (id: string, lines = 200) => invoke<string>("workspace_log", { id, lines }),
   resources: (pid?: number | null) => invoke<ResourceUsage>("resources", { pid: pid ?? null }),
 

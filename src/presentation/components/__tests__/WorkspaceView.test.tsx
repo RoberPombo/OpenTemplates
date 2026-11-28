@@ -200,3 +200,43 @@ describe("WorkspaceView — panel de cambios", () => {
     expect(terminals.remove).not.toHaveBeenCalled();
   });
 });
+
+describe("WorkspaceView — reparar worktree missing", () => {
+  test("worktree missing ofrece «Reparar» y llama onRepair", async () => {
+    const user = userEvent.setup();
+    const onRepair = vi.fn();
+    setup([], {
+      workspace: makeWorkspace({
+        mode: "worktree",
+        missing: true,
+        projectPath: "/wt/feature",
+        worktreePath: "/wt/feature",
+        branch: "feature",
+      }),
+      server: undefined,
+      onRepair,
+    });
+    const button = screen.getByRole("button", { name: "Reparar" });
+    await user.click(button);
+    expect(onRepair).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/carpeta de este workspace ya no existe/)).toBeInTheDocument();
+  });
+
+  test("adhoc missing no ofrece «Reparar»", () => {
+    setup([], {
+      workspace: makeWorkspace({ mode: "adhoc", missing: true }),
+      server: undefined,
+      onRepair: vi.fn(),
+    });
+    expect(screen.queryByRole("button", { name: "Reparar" })).not.toBeInTheDocument();
+  });
+
+  test("principal missing no ofrece «Reparar»", () => {
+    setup([], {
+      workspace: makeWorkspace({ mode: "principal", missing: true }),
+      server: undefined,
+      onRepair: vi.fn(),
+    });
+    expect(screen.queryByRole("button", { name: "Reparar" })).not.toBeInTheDocument();
+  });
+});

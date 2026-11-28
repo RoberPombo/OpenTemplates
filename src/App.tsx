@@ -83,6 +83,7 @@ function App() {
     startProfile,
     stop,
     remove,
+    repair,
     updated,
     created,
     markUnseen,
@@ -580,6 +581,7 @@ function App() {
               void remove(selected.id);
             }}
             onUpdated={updated}
+            onRepair={() => void repair(selected.id)}
             onOpenSettings={(client) => setSettings({ section: "model", client })}
             onWorkspaceActivity={markUnseen}
             onSessionChange={handleSessionChange}
