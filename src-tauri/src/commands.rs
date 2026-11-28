@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -7,6 +8,7 @@ use tauri_plugin_dialog::DialogExt;
 
 use crate::config;
 use crate::context;
+use crate::context_gc::{self, ContextCandidate, ContextGcError, ContextGcOutcome, ContextGcSkip};
 use crate::git;
 use crate::library;
 use crate::model::{
@@ -1530,6 +1532,116 @@ pub fn workspace_status(state: State<'_, AppState>) -> Result<Vec<ServerInfo>, S
         }
     }
     Ok(result)
+}
+
+/// Referencias vivas que protegen un contexto: ids de workspaces y features,
+/// más los `contextHash` que los workspaces guardan para su próxima arranque.
+fn context_live_refs(state: &AppState) -> Result<context_gc::LiveRefs, String> {
+    let workspaces = state.workspaces.lock().map_err(|_| "estado bloqueado")?;
+    let features = state.features.lock().map_err(|_| "estado bloqueado")?;
+    let mut owners: HashSet<String> = workspaces
+        .iter()
+        .map(|workspace| workspace.id.clone())
+        .collect();
+    owners.extend(features.iter().map(|feature| feature.id.clone()));
+    Ok(context_gc::LiveRefs::new(
+        owners,
+        workspaces
+            .iter()
+            .filter_map(|workspace| workspace.context_hash.clone()),
+    ))
+}
+
+fn live_context_hashes(state: &AppState) -> Result<HashSet<String>, String> {
+    let mut servers = state.servers.lock().map_err(|_| "estado bloqueado")?;
+    let mut live = HashSet::new();
+    for (hash, handle) in servers.iter_mut() {
+        if server::is_alive(handle) {
+            live.insert(hash.clone());
+        }
+    }
+    Ok(live)
+}
+
+/// Vista previa de contextos sin uso. No borra, no para ni escribe nada.
+#[tauri::command]
+pub fn context_candidates(state: State<'_, AppState>) -> Result<Vec<ContextCandidate>, String> {
+    let refs = context_live_refs(&state)?;
+    let live = live_context_hashes(&state)?;
+    Ok(context_gc::collect_candidates(
+        &state.data_dir,
+        &refs,
+        &live,
+    ))
+}
+
+/// Borra contextos concretos, revalidando referencias y servidores. Un servidor
+/// huérfano (sin dueños) se para antes; uno activo bloquea el borrado.
+#[tauri::command]
+pub async fn delete_contexts(
+    state: State<'_, AppState>,
+    hashes: Vec<String>,
+) -> Result<ContextGcOutcome, String> {
+    let mut outcome = ContextGcOutcome::default();
+    let mut seen = HashSet::new();
+    for hash in hashes {
+        if !seen.insert(hash.clone()) {
+            continue;
+        }
+
+        let refs = context_live_refs(&state)?;
+        let decision = {
+            let mut servers = state.servers.lock().map_err(|_| "estado bloqueado")?;
+            let presence = match servers.get_mut(&hash) {
+                Some(handle) => context_gc::server_presence(handle),
+                None => context_gc::ServerPresence::Absent,
+            };
+            // Decidir con el lock del runner tomado: si otro comando engancha
+            // un dueño en este instante, espera y luego la revalidación lo
+            // protege.
+            match context_gc::plan_delete(&state.data_dir, &hash, &refs, presence) {
+                Ok(plan) => {
+                    let removed = servers.remove(&hash);
+                    let orphan = if presence == context_gc::ServerPresence::Orphan {
+                        removed
+                    } else {
+                        None
+                    };
+                    Ok((plan, orphan))
+                }
+                Err(reason) => Err(reason),
+            }
+        };
+        let (plan, orphan) = match decision {
+            Ok(decision) => decision,
+            Err(reason) => {
+                outcome.skipped.push(ContextGcSkip { hash, reason });
+                continue;
+            }
+        };
+
+        if plan == context_gc::DeletePlan::StopServerThenDelete
+            && let Some(handle) = orphan
+        {
+            server::stop(handle).await;
+        }
+
+        // Revalidar justo antes de borrar: entre la vista previa y este punto
+        // pudo arrancar un workspace o una feature.
+        let refs = context_live_refs(&state)?;
+        if let Err(reason) = context_gc::validate_for_delete(&state.data_dir, &hash, &refs) {
+            outcome.skipped.push(ContextGcSkip { hash, reason });
+            continue;
+        }
+        match context_gc::remove_context(&state.data_dir, &hash) {
+            Ok(freed) => {
+                outcome.freed_bytes += freed;
+                outcome.deleted.push(hash);
+            }
+            Err(message) => outcome.errors.push(ContextGcError { hash, message }),
+        }
+    }
+    Ok(outcome)
 }
 
 #[tauri::command]

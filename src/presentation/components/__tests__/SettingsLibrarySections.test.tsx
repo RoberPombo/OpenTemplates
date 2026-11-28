@@ -68,6 +68,20 @@ function setup(
   const saveSettings = vi.fn(async (settings: { worktreesRoot?: string | null }) => settings);
   const confirm = vi.fn(() => true);
   const pickDirectory = vi.fn(async () => "/nuevo/repo");
+  const contextCandidate = {
+    hash: "contexto-sin-uso",
+    root: "/repo",
+    sizeBytes: 2048,
+    updatedAt: 0,
+    staleWorkspaces: ["w-borrado"],
+  };
+  const contextCandidates = vi.fn(async () => [contextCandidate]);
+  const deleteContexts = vi.fn(async (hashes: string[]) => ({
+    deleted: hashes,
+    skipped: [],
+    errors: [],
+    freedBytes: 2048,
+  }));
   const listModels = vi.fn(async () => [
     {
       key: "anthropic/claude",
@@ -100,6 +114,7 @@ function setup(
     modelCatalog: { list: listModels } as never,
     confirm: { confirm } as never,
     folderPicker: { pickDirectory } as never,
+    contexts: { candidates: contextCandidates, delete: deleteContexts } as never,
     library: {
       mcps: async () => library.mcps,
       skills: async () => library.skills,
@@ -143,6 +158,8 @@ function setup(
     saveSettings,
     confirm,
     pickDirectory,
+    contextCandidates,
+    deleteContexts,
     onReposChanged,
     onProfilesChanged,
     onWorktreesRootChanged,
@@ -245,6 +262,35 @@ describe("SettingsDialog — perfiles", () => {
     expect(screen.getByLabelText("AGENTS.md del perfil")).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Modelos del perfil" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Modelo por defecto" })).toBeInTheDocument();
+  });
+});
+
+describe("SettingsDialog — contextos", () => {
+  test("lista candidatos y borra solo tras confirmar", async () => {
+    const user = userEvent.setup();
+    const { contextCandidates, deleteContexts, confirm } = setup([profile], "contexts");
+
+    expect(await screen.findByLabelText("Borrar el contexto contexto-sin-uso")).toBeInTheDocument();
+    expect(screen.getByText(/workspaces inexistentes: w-borrado/)).toBeInTheDocument();
+    expect(screen.getByText(/se liberarán 2\.0 kB/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Liberar 2.0 kB" }));
+
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("1 contexto"));
+    expect(deleteContexts).toHaveBeenCalledWith(["contexto-sin-uso"]);
+    expect(await screen.findByText(/Se liberaron 2\.0 kB en 1 contexto/)).toBeInTheDocument();
+    await waitFor(() => expect(contextCandidates).toHaveBeenCalledTimes(2));
+  });
+
+  test("cancelar no borra ni recarga", async () => {
+    const user = userEvent.setup();
+    const { contextCandidates, deleteContexts, confirm } = setup([profile], "contexts");
+    confirm.mockReturnValue(false);
+
+    await user.click(await screen.findByRole("button", { name: "Liberar 2.0 kB" }));
+
+    expect(deleteContexts).not.toHaveBeenCalled();
+    expect(contextCandidates).toHaveBeenCalledTimes(1);
   });
 });
 

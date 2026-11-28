@@ -4,6 +4,7 @@ mod bootstrap_candidates;
 mod commands;
 mod config;
 mod context;
+mod context_gc;
 mod feature_delete;
 mod feature_runner;
 mod features;
@@ -104,6 +105,8 @@ pub fn run() {
             commands::start_profile,
             commands::stop_workspace,
             commands::workspace_status,
+            commands::context_candidates,
+            commands::delete_contexts,
             commands::worktree_status,
             commands::repair_workspace,
             commands::workspace_log,

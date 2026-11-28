@@ -1,4 +1,5 @@
 export type { WorkspaceGateway } from "./WorkspaceGateway";
+export type { ContextsGateway } from "./ContextsGateway";
 export type { RepoGateway } from "./RepoGateway";
 export type { GitGateway } from "./GitGateway";
 export type { PullRequestGateway } from "./PullRequestGateway";

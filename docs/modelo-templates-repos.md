@@ -197,7 +197,8 @@ suyos. No se duplica lo instalado; los assets propios viven en su carpeta.
 5. Sesión con perfil y agente; servidor por huella.
 6. Worktrees e issues.
 7. AGENTS.md combinado y reaplicar perfil.
-8. UI de contextos activos, GC y suspensión.
+8. UI de contextos activos, GC manual y suspensión. El GC manual está entregado
+   (Ajustes → Sistema → Contextos); la suspensión queda pendiente.
 
 ## Decisiones
 
@@ -216,5 +217,6 @@ Abiertas:
 1. Instrucciones de repo por directorio en vez de combinarlas: permitiría compartir
    contexto entre repos del mismo stack; descubrir AGENTS.md del proyecto está sin
    verificar con `OPENCODE_DISABLE_PROJECT_CONFIG`.
-2. GC y suspensión de contextos sin sesiones vivas.
+2. Suspensión de contextos sin sesiones vivas. El GC manual de contextos sin uso ya
+   está entregado; queda decidir cuándo suspender un contexto inactivo sin borrarlo.
 3. GitLab como segundo proveedor de issues.
