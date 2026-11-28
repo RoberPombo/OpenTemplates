@@ -115,6 +115,21 @@ describe("catálogo de la paleta", () => {
     expect(find(commands, "session.goal").group).toBe("Sesión");
     expect(find(commands, "race.launch").keywords).toContain("comparar");
   });
+
+  test("usa el atajo efectivo y oculta las acciones sin atajo", () => {
+    const commands = buildPaletteCommands(
+      context({
+        shortcuts: {
+          "session.new": { key: "j", mod: true },
+          "panel.diff": null,
+        },
+      }),
+    );
+
+    expect(find(commands, "session.new").shortcut).toEqual({ key: "j", mod: true });
+    expect(find(commands, "panel.diff").shortcut).toBeUndefined();
+    expect(find(commands, "panel.terminal").shortcut).toEqual({ key: "`", mod: true });
+  });
 });
 
 describe("filtrado de la paleta", () => {

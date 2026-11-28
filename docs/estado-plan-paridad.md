@@ -1,7 +1,7 @@
 # Estado del plan de paridad con OpenChamber / OpenCode Desktop
 
-Instantánea para retomar el trabajo sin releer las sesiones. Actualizado: 2026-11-28,
-sobre `feature/gc-contextos` (desde `origin/develop` en `c580ab9`).
+Instantánea para retomar el trabajo sin releer las sesiones. Actualizado: 2026-11-29,
+sobre `feature/editor-atajos` (desde `origin/develop` en `f14347a`).
 
 El análisis de origen está en `docs/analisis-openchamber-opencode-desktop.md` y el
 detalle de cada entrega, en `docs/handoff.md` (secciones «Estado tras #N»).
@@ -74,13 +74,12 @@ Dentro del producto actual, por orden de valor. Entregas ya mergeadas o
 implementadas retiradas de la lista (fusionar la ganadora de una carrera, issues de
 GitHub con `gh`, selector de elemento en preview; **archivar sesiones** en
 `feature/archivar-sesiones`; **reparar workspaces `missing`**; **alta rápida de
-perfiles y perfil de cada sesión** en `feature/perfiles-alta-rapida`; ver
-`docs/handoff.md`). El **modelo y agente por sesión** ya funciona con
-`switchModel`/`switchAgent`, así que tampoco queda como pendiente.
+perfiles y perfil de cada sesión** en `feature/perfiles-alta-rapida`; **editor de
+atajos** en `feature/editor-atajos`; ver `docs/handoff.md`). El **modelo y agente
+por sesión** ya funciona con `switchModel`/`switchAgent`, así que tampoco queda
+como pendiente.
 
-1. **Editor de atajos** (S). El dominio resuelve conflictos; falta persistir
-   combinaciones por usuario.
-2. **Pill de todos** (S). El SDK lo tiene detrás del flag experimental `todo`:
+1. **Pill de todos** (S). El SDK lo tiene detrás del flag experimental `todo`:
    decidir si se activa por workspace antes de construir la UI.
 
 Fuera de alcance a propósito: tareas programadas (#16), acceso remoto y móvil, voz,

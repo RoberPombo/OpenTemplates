@@ -15,6 +15,7 @@ import {
 } from "./settings/navigation";
 import { useWorkspaceSettingsForm } from "../hooks/useWorkspaceSettingsForm";
 import { prefKeys } from "../../domain/repositories/Preferences";
+import type { Shortcut, ShortcutOverrides } from "../../domain/palette/keybindings";
 import { NOTIFICATIONS_ON, notificationsEnabled } from "../../domain/chat/notifications";
 import type { Library, ProfileManifest, Repo, Workspace } from "../../types";
 import type { ChatGateway as WorkspaceClient } from "../../domain/repositories/ChatGateway";
@@ -34,9 +35,15 @@ type Props = {
   onReposChanged: (repos: Repo[]) => void;
   onProfilesChanged: (profiles: ProfileManifest[]) => void;
   onWorktreesRootChanged: (root: string) => void;
+  shortcutOverrides?: ShortcutOverrides;
+  onAssignShortcut?: (id: string, shortcut: Shortcut, replacedId?: string) => void;
+  onResetShortcut?: (id: string) => void;
+  onResetAllShortcuts?: () => void;
   onClose: () => void;
   initialSection?: SettingsSectionId;
 };
+
+const NOOP = () => {};
 
 function SectionHead({
   title,
@@ -71,6 +78,10 @@ export function SettingsDialog({
   onReposChanged,
   onProfilesChanged,
   onWorktreesRootChanged,
+  shortcutOverrides = {},
+  onAssignShortcut = NOOP,
+  onResetShortcut = NOOP,
+  onResetAllShortcuts = NOOP,
   onClose,
   initialSection = "appearance",
 }: Props) {
@@ -203,7 +214,12 @@ export function SettingsDialog({
               </div>
             ) : activeSection === "shortcuts" ? (
               <div className="settings-pane">
-                <ShortcutsSettings />
+                <ShortcutsSettings
+                  overrides={shortcutOverrides}
+                  onAssign={onAssignShortcut}
+                  onReset={onResetShortcut}
+                  onResetAll={onResetAllShortcuts}
+                />
               </div>
             ) : activeSection === "notifications" ? (
               <div className="settings-pane">

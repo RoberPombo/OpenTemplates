@@ -5,7 +5,7 @@
  * (workspace activo, servidor, docks abiertos, handlers registrados) y devuelve
  * las acciones con su disponibilidad. La presentación solo pinta y ejecuta.
  */
-import { shortcutFor, type Shortcut } from "./keybindings";
+import { effectiveShortcut, type Shortcut, type ShortcutOverrides } from "./keybindings";
 
 export type PaletteGroup = "Workspace" | "Sesión" | "Paneles" | "Carrera" | "Ir a";
 
@@ -49,6 +49,8 @@ export type PaletteContext = {
   hasServer: boolean;
   /** Handlers registrados ahora mismo, por id de acción. */
   handlers: Readonly<Record<string, HandlerState | undefined>>;
+  /** Overrides de atajos del usuario; sin ellos se usan los del catálogo. */
+  shortcuts?: ShortcutOverrides;
 };
 
 type Requirement = "always" | "workspace" | "server";
@@ -236,7 +238,7 @@ function buildFromDefinition(definition: Definition, context: PaletteContext): P
     description: definition.description,
     group: definition.group,
     keywords: definition.keywords,
-    shortcut: shortcutFor(definition.id),
+    shortcut: effectiveShortcut(definition.id, context.shortcuts),
     enabled,
     reason,
   };

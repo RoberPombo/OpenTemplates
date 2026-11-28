@@ -11,6 +11,7 @@ export const prefKeys = {
   recentWorkspaces: "opentemplates:recent-workspaces",
   theme: "opentemplates:theme",
   accent: "opentemplates:accent",
+  shortcuts: "opentemplates:shortcuts",
   panelOpen: "opentemplates:panel",
   terminalOpen: "opentemplates:terminal",
   notifications: "opentemplates:notifications",
