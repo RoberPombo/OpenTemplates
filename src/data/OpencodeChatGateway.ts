@@ -37,7 +37,8 @@ export function createChatGateway(server: ServerInfo): ChatServer {
 
   return {
     session: {
-      create: (input) => sdk.session.create(input),
+      // La metadata es opaca para el dominio; el SDK la tipa como JSON.
+      create: (input) => sdk.session.create(input as Parameters<typeof sdk.session.create>[0]),
       get: async (input) => {
         const session = await sdk.session.get(input);
         return {

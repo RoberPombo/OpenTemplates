@@ -105,6 +105,7 @@ function fakeProfiles(profiles: ProfileManifest[] = [profile()]): ProfileGateway
   return {
     list: vi.fn(async () => profiles),
     save: vi.fn(async (manifest: ProfileManifest) => manifest),
+    duplicate: vi.fn(async (_sourceId: string, manifest: ProfileManifest) => manifest),
     delete: vi.fn(async () => undefined),
     agentsMd: vi.fn(async () => ""),
     saveAgentsMd: vi.fn(async (_id: string, content: string) => content),

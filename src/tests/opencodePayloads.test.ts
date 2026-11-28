@@ -755,4 +755,10 @@ describe("toRawSessionSummaries", () => {
     expect(c?.archived).toBe(true);
     expect(b?.time?.archived).toBe(5);
   });
+
+  test("conserva la metadata opaca de la sesión", () => {
+    const metadata = { "opentemplates.profile": { id: "backend", name: "Backend" } };
+    const [session] = toRawSessionSummaries([{ id: "s1", title: "Chat", metadata }]);
+    expect(session?.metadata).toEqual(metadata);
+  });
 });

@@ -120,6 +120,7 @@ function fakeProfiles(): ProfileGateway {
   return {
     list: vi.fn(async () => [manifest]),
     save: vi.fn(async (profile) => profile),
+    duplicate: vi.fn(async (_sourceId, profile) => profile),
     delete: vi.fn(async () => undefined),
     agentsMd: vi.fn(async () => ""),
     saveAgentsMd: vi.fn(async (_id, content) => content),

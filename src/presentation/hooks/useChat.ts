@@ -40,7 +40,7 @@ import {
   isThrottledKind,
   notificationsEnabled,
 } from "../../domain/chat/notifications";
-import { eventTouchesSessionList } from "../../domain/chat/sessions";
+import { eventTouchesSessionList, type SessionProfile } from "../../domain/chat/sessions";
 import { useChatGoal } from "./useChatGoal";
 import { useChatRequests } from "./useChatRequests";
 import { useChatSessions } from "./useChatSessions";
@@ -51,6 +51,8 @@ type UseChatInput = {
   workspace: Workspace;
   /** Ámbito de sesiones (huella del contexto/perfil); separa historiales. */
   scope?: string;
+  /** Perfil activo que se guarda en la metadata de las sesiones nuevas. */
+  profile?: SessionProfile | null;
   onSessionChange?: (sessionId: string | null) => void;
   /** Marca actividad de este workspace terminada sin foco (aviso en el sidebar). */
   onWorkspaceActivity?: (workspaceId: string) => void;
@@ -69,6 +71,7 @@ export function useChat({
   client,
   workspace,
   scope,
+  profile,
   onSessionChange,
   onWorkspaceActivity,
   openSessionId,
@@ -139,6 +142,7 @@ export function useChat({
     workspace,
     root,
     scope,
+    profile,
     openSessionId,
     onSessionOpened,
     onSessionChange,

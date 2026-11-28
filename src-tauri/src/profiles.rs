@@ -86,6 +86,63 @@ pub fn remove_profile_dir(root: &Path, id: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Copia el contenido de `profiles/<source_id>/` a `profiles/<dest_id>/`,
+/// conservando assets propios, `AGENTS.md` y `mcps.json`. El manifiesto se
+/// escribe después con `save_manifest`, así que no se copia.
+pub fn copy_profile_dir(root: &Path, source_id: &str, dest_id: &str) -> Result<(), String> {
+    if !is_safe_id(source_id) {
+        return Err(format!("Identificador de perfil no válido: '{source_id}'"));
+    }
+    if !is_safe_id(dest_id) {
+        return Err(format!("Identificador de perfil no válido: '{dest_id}'"));
+    }
+    let source = profile_dir(root, source_id);
+    if !source.is_dir() {
+        return Err(format!("El perfil de origen '{source_id}' no existe"));
+    }
+    let dest = profile_dir(root, dest_id);
+    if dest.exists() {
+        return Err(format!("Ya existe un perfil con el id '{dest_id}'"));
+    }
+    ensure_profile_dir(root, dest_id)?;
+    if let Err(error) = copy_dir_contents(&source, &dest, true) {
+        let _ = fs::remove_dir_all(&dest);
+        return Err(error);
+    }
+    Ok(())
+}
+
+fn copy_dir_contents(source: &Path, dest: &Path, top_level: bool) -> Result<(), String> {
+    let entries = fs::read_dir(source)
+        .map_err(|e| format!("No se pudo leer {}: {e}", source.display()))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("No se pudo leer {}: {e}", source.display()))?;
+        let name = entry.file_name();
+        if top_level && (name == "profile.json" || name == "template.json") {
+            continue;
+        }
+        let from = entry.path();
+        let to = dest.join(&name);
+        let file_type = entry
+            .file_type()
+            .map_err(|e| format!("No se pudo leer {}: {e}", from.display()))?;
+        if file_type.is_dir() {
+            fs::create_dir_all(&to)
+                .map_err(|e| format!("No se pudo crear {}: {e}", to.display()))?;
+            copy_dir_contents(&from, &to, false)?;
+        } else {
+            fs::copy(&from, &to).map_err(|e| {
+                format!(
+                    "No se pudo copiar {} a {}: {e}",
+                    from.display(),
+                    to.display()
+                )
+            })?;
+        }
+    }
+    Ok(())
+}
+
 pub fn lock_path(workspace_dir: &Path) -> PathBuf {
     workspace_dir.join("profile.lock.json")
 }
@@ -460,6 +517,59 @@ mod tests {
 
         assert_eq!(lock.profile_id.as_deref(), Some("backend"));
         assert_eq!(lock.profile_version, Some(2));
+        fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn copies_the_profile_content_without_its_manifest() {
+        let root = temp_dir("copy");
+        let source = ensure_profile_dir(&root, "backend").unwrap();
+        fs::write(source.join("AGENTS.md"), "instrucciones").unwrap();
+        fs::write(source.join("agents/reviewer.md"), "# revisor").unwrap();
+        fs::write(
+            source.join("mcps.json"),
+            r#"{"remote": {"type": "remote", "url": "https://x"}}"#,
+        )
+        .unwrap();
+        fs::write(source.join("profile.json"), "{}").unwrap();
+
+        copy_profile_dir(&root, "backend", "copia").unwrap();
+
+        let dest = profile_dir(&root, "copia");
+        assert_eq!(
+            fs::read_to_string(dest.join("AGENTS.md")).unwrap(),
+            "instrucciones"
+        );
+        assert_eq!(
+            fs::read_to_string(dest.join("agents/reviewer.md")).unwrap(),
+            "# revisor"
+        );
+        assert!(dest.join("mcps.json").is_file());
+        assert!(!dest.join("profile.json").exists());
+        fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn refuses_to_overwrite_an_existing_profile_dir() {
+        let root = temp_dir("copy-exists");
+        ensure_profile_dir(&root, "backend").unwrap();
+        ensure_profile_dir(&root, "copia").unwrap();
+
+        let error = copy_profile_dir(&root, "backend", "copia").unwrap_err();
+
+        assert!(error.contains("Ya existe"), "{error}");
+        fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn rejects_a_missing_source_profile() {
+        let root = temp_dir("copy-missing");
+        ensure_profile_dir(&root, "backend").unwrap();
+
+        let error = copy_profile_dir(&root, "fantasma", "otro").unwrap_err();
+
+        assert!(error.contains("no existe"), "{error}");
+        assert!(!profile_dir(&root, "otro").exists());
         fs::remove_dir_all(root).ok();
     }
 }

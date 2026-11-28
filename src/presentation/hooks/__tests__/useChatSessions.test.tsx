@@ -3,6 +3,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { useChatSessions } from "../useChatSessions";
 import { CompositionRoot } from "../../../CompositionRoot";
 import type { ChatServer } from "../../../domain/repositories/ChatGateway";
+import type { SessionProfile } from "../../../domain/chat/sessions";
 import { prefKeys } from "../../../domain/repositories/Preferences";
 import {
   makeFakeClient,
@@ -25,13 +26,15 @@ type SetupOptions = {
   storedSession?: string;
   initialSessionId?: string | null;
   client?: FakeClientOptions;
+  profile?: SessionProfile | null;
 };
 
 function setup({
   storedSession,
   initialSessionId = null,
   client: clientOptions = {},
-}: SetupOptions) {
+  profile = null,
+}: SetupOptions = {}) {
   const key = prefKeys.session("w1");
   const { client } = makeFakeClient(clientOptions);
   const { preferences, store } = makePreferences(storedSession ? { [key]: storedSession } : {});
@@ -45,6 +48,7 @@ function setup({
         client: client as unknown as ChatServer,
         workspace: makeWorkspace(),
         root,
+        profile,
         initialSessionId,
         openSessionId,
         onError,
@@ -252,5 +256,31 @@ describe("useChatSessions", () => {
     expect(onSessionReset).toHaveBeenCalled();
     // Con `initialSessionId`, la sesión la aporta el coordinador: no se crea otra.
     expect(client.session.create).not.toHaveBeenCalled();
+  });
+
+  test("crea la sesión con el perfil activo en metadata y una sola vez", async () => {
+    const { client, result } = setup({
+      profile: { id: "backend", name: "Backend", model: "openai/gpt" },
+    });
+
+    await waitFor(() => expect(result.current.sessionId).toBeTruthy());
+    expect(client.session.create).toHaveBeenCalledTimes(1);
+    expect(client.session.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: {
+          "opentemplates.profile": { id: "backend", name: "Backend", model: "openai/gpt" },
+        },
+      }),
+    );
+  });
+
+  test("sin perfil no manda metadata", async () => {
+    const { client, result } = setup();
+
+    await waitFor(() => expect(result.current.sessionId).toBeTruthy());
+    expect(client.session.create).toHaveBeenCalledTimes(1);
+    expect(client.session.create).toHaveBeenCalledWith(
+      expect.not.objectContaining({ metadata: expect.anything() }),
+    );
   });
 });

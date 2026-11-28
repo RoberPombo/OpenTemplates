@@ -15,6 +15,7 @@ import {
 } from "../data/TauriGateways";
 import { LocalStoragePreferences } from "../data/LocalStoragePreferences";
 import { CompositionRoot } from "../CompositionRoot";
+import type { ProfileManifest } from "../types";
 import { makeWorkspace } from "../tests/fakes";
 
 beforeEach(() => {
@@ -51,6 +52,12 @@ describe("TauriGateways — mapeo de comandos y argumentos", () => {
     expect(invoke).toHaveBeenCalledWith("save_profile_agents_md", {
       id: "t1",
       content: "contenido",
+    });
+    const manifest = { id: "copia", name: "Copia" } as ProfileManifest;
+    await new TauriProfileGateway().duplicate("origen", manifest);
+    expect(invoke).toHaveBeenCalledWith("duplicate_profile", {
+      sourceId: "origen",
+      manifest,
     });
     await new TauriSettingsGateway().get();
     expect(invoke).toHaveBeenCalledWith("get_settings");

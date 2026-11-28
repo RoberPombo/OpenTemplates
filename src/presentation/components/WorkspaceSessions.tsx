@@ -11,13 +11,15 @@
  * `session.unarchived`.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ServerInfo, Workspace } from "../../types";
+import type { ProfileManifest, ServerInfo, Workspace } from "../../types";
 import { errorTextOr, formatRelativeTime } from "../../domain/shared";
 import { parseModelRef } from "../../domain/chat/selection";
 import {
   eventTouchesSessionList,
+  profileMetadata,
   sortSessionsByRecent,
   toSessionSummaries,
+  type SessionProfile,
   type SessionSummary,
 } from "../../domain/chat/sessions";
 import { useAppContext } from "../context/AppContext";
@@ -29,11 +31,36 @@ type Props = {
   server: ServerInfo;
   /** Sesión abierta ahora mismo en el chat del workspace. */
   activeSessionId?: string | null;
+  /** Perfil activo con el que se etiquetan las sesiones nuevas. */
+  profile?: SessionProfile | null;
+  /** Perfiles actuales para resolver el nombre y el detalle del badge. */
+  profiles?: ProfileManifest[];
   /** Abre (o crea) una sesión en el workspace; el contenedor la enfoca. */
   onOpenSession: (workspaceId: string, sessionId: string) => void;
 };
 
-export function WorkspaceSessions({ workspace, server, activeSessionId, onOpenSession }: Props) {
+function profileLabel(profile: SessionProfile, profiles: ProfileManifest[]): string {
+  return profiles.find((item) => item.id === profile.id)?.name ?? profile.name;
+}
+
+function profileDetail(profile: SessionProfile, profiles: ProfileManifest[]): string {
+  const current = profiles.find((item) => item.id === profile.id);
+  const name = current?.name ?? profile.name;
+  const model = current?.model ?? profile.model;
+  const lines = [`Perfil: ${name}`];
+  if (current?.description) lines.push(current.description);
+  lines.push(model ? `Modelo: ${model}` : "Modelo: el del contexto");
+  return lines.join("\n");
+}
+
+export function WorkspaceSessions({
+  workspace,
+  server,
+  activeSessionId,
+  profile = null,
+  profiles = [],
+  onOpenSession,
+}: Props) {
   const root = useAppContext();
   // oxlint-disable react-hooks/exhaustive-deps -- gateway estable por URL/contraseña
   const client = useMemo(
@@ -53,6 +80,7 @@ export function WorkspaceSessions({ workspace, server, activeSessionId, onOpenSe
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const workspaceModelRef = useMemo(() => parseModelRef(workspace.model), [workspace.model]);
+  const sessionProfileMetadata = useMemo(() => profileMetadata(profile), [profile]);
 
   useEffect(() => {
     sessionsRef.current = sessions;
@@ -130,6 +158,7 @@ export function WorkspaceSessions({ workspace, server, activeSessionId, onOpenSe
         location: { directory: workspace.projectPath },
         title: `Chat · ${workspace.name}`,
         ...(workspaceModelRef ? { model: workspaceModelRef } : {}),
+        ...(sessionProfileMetadata ? { metadata: sessionProfileMetadata } : {}),
       });
       await refreshSessions();
       openSession(session.id);
@@ -146,6 +175,7 @@ export function WorkspaceSessions({ workspace, server, activeSessionId, onOpenSe
     workspace.name,
     workspace.projectPath,
     workspaceModelRef,
+    sessionProfileMetadata,
   ]);
 
   const deleteSession = useCallback(
@@ -311,6 +341,17 @@ export function WorkspaceSessions({ workspace, server, activeSessionId, onOpenSe
                 <span className="session-meta">
                   {formatRelativeTime(session.updated)}
                   {session.cost > 0 ? ` · $${session.cost.toFixed(3)}` : ""}
+                  {session.profile ? (
+                    <>
+                      {" · "}
+                      <span
+                        className="session-profile"
+                        title={profileDetail(session.profile, profiles)}
+                      >
+                        {profileLabel(session.profile, profiles)}
+                      </span>
+                    </>
+                  ) : null}
                 </span>
               </button>
             )}

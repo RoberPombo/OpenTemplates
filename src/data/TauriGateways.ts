@@ -225,6 +225,10 @@ export class TauriProfileGateway implements ProfileGateway {
     return call(api.saveProfile(manifest));
   }
 
+  duplicate(sourceId: string, manifest: ProfileManifest): Promise<ProfileManifest> {
+    return call(api.duplicateProfile(sourceId, manifest));
+  }
+
   delete(id: string): Promise<void> {
     return call(api.deleteProfile(id));
   }

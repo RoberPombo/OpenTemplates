@@ -5,7 +5,8 @@ import { WorkspaceSessions } from "../WorkspaceSessions";
 import { AppProvider } from "../../context/AppContext";
 import { CompositionRoot } from "../../../CompositionRoot";
 import type { ChatServer } from "../../../domain/repositories/ChatGateway";
-import type { ServerInfo } from "../../../types";
+import type { SessionProfile } from "../../../domain/chat/sessions";
+import type { ProfileManifest, ServerInfo } from "../../../types";
 import { makeFakeClient, makeSessionFiles, makeWorkspace } from "../../../tests/fakes";
 import { createSessionFile, serializeSessionFile } from "../../../domain/chat/transfer";
 
@@ -31,6 +32,8 @@ function setup(
     sessionFiles?: ReturnType<typeof makeSessionFiles>;
     workspace?: ReturnType<typeof makeWorkspace>;
     importError?: unknown;
+    profile?: SessionProfile | null;
+    profiles?: ProfileManifest[];
   } = {},
 ) {
   const { client, hub } = makeFakeClient({
@@ -50,11 +53,33 @@ function setup(
         workspace={props.workspace ?? makeWorkspace()}
         server={server}
         activeSessionId={props.activeSessionId ?? "s1"}
+        profile={props.profile ?? null}
+        profiles={props.profiles ?? []}
         onOpenSession={onOpenSession}
       />
     </AppProvider>,
   );
   return { client, hub, sessionFiles, onOpenSession };
+}
+
+function profile(overrides: Partial<ProfileManifest> = {}): ProfileManifest {
+  return {
+    id: "backend",
+    name: "Backend",
+    description: "",
+    version: 1,
+    agents: [],
+    skills: [],
+    mcps: [],
+    commands: [],
+    plugins: [],
+    models: [],
+    model: null,
+    permissions: [],
+    createdAt: 0,
+    updatedAt: 0,
+    ...overrides,
+  };
 }
 
 beforeEach(() => {
@@ -263,5 +288,54 @@ describe("WorkspaceSessions", () => {
   test("muestra el estado vacío", async () => {
     setup({ sessions: [] });
     expect(await screen.findByText("Aún no hay sesiones.")).toBeInTheDocument();
+  });
+
+  test("muestra el perfil de la sesión con detalle y deja sin badge las antiguas", async () => {
+    setup({
+      sessions: [
+        {
+          id: "s2",
+          title: "Con perfil",
+          time: { created: 1, updated: 3 },
+          metadata: {
+            "opentemplates.profile": { id: "backend", name: "Backend", model: "openai/gpt" },
+          },
+        },
+        { id: "s1", title: "Chat · Demo", time: { created: 1, updated: 2 } },
+      ],
+      profiles: [
+        profile({
+          id: "backend",
+          name: "Backend actual",
+          description: "API y tests",
+          model: "openai/gpt-2",
+        }),
+      ],
+    });
+
+    const badge = await screen.findByText("Backend actual");
+    expect(badge).toHaveAttribute(
+      "title",
+      "Perfil: Backend actual\nAPI y tests\nModelo: openai/gpt-2",
+    );
+    expect(document.querySelectorAll(".session-profile")).toHaveLength(1);
+  });
+
+  test("etiqueta la sesión nueva con el perfil activo", async () => {
+    const user = userEvent.setup();
+    const { client } = setup({ profile: { id: "backend", name: "Backend", model: null } });
+    await screen.findByText("Diseño de API");
+
+    await user.click(screen.getByRole("button", { name: "Nueva sesión en Demo" }));
+
+    await waitFor(() =>
+      expect(client.session.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          metadata: {
+            "opentemplates.profile": { id: "backend", name: "Backend", model: null },
+          },
+        }),
+      ),
+    );
   });
 });

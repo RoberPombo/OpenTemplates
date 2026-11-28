@@ -534,12 +534,10 @@ pub fn list_profiles(state: State<'_, AppState>) -> Vec<ProfileManifest> {
     items
 }
 
-#[tauri::command]
-pub fn save_profile(
-    state: State<'_, AppState>,
-    manifest: ProfileManifest,
+fn persist_profile(
+    state: &AppState,
+    mut manifest: ProfileManifest,
 ) -> Result<ProfileManifest, String> {
-    let mut manifest = manifest;
     manifest.id = normalize_profile_id(&manifest.id)?;
     manifest.name = manifest.name.trim().to_string();
     if manifest.name.is_empty() {
@@ -585,6 +583,44 @@ pub fn save_profile(
     }
     state.save()?;
     Ok(manifest)
+}
+
+#[tauri::command]
+pub fn save_profile(
+    state: State<'_, AppState>,
+    manifest: ProfileManifest,
+) -> Result<ProfileManifest, String> {
+    persist_profile(&state, manifest)
+}
+
+/// Crea un perfil copiando el contenido del perfil de origen (assets propios,
+/// AGENTS.md y mcps.json) y guardando el manifiesto nuevo. El manifiesto de
+/// origen no se copia: el destino usa el id, nombre y modelo recibidos.
+#[tauri::command]
+pub fn duplicate_profile(
+    state: State<'_, AppState>,
+    source_id: String,
+    manifest: ProfileManifest,
+) -> Result<ProfileManifest, String> {
+    let source_id = normalize_profile_id(&source_id)?;
+    let mut manifest = manifest;
+    manifest.id = normalize_profile_id(&manifest.id)?;
+    if manifest.id == source_id {
+        return Err("El perfil duplicado necesita un identificador distinto".into());
+    }
+    let root = state.profiles_root();
+    if profiles::read_manifest(&root, &source_id).is_none() {
+        return Err(format!("El perfil de origen '{source_id}' no existe"));
+    }
+    let dest_id = manifest.id.clone();
+    profiles::copy_profile_dir(&root, &source_id, &dest_id)?;
+    match persist_profile(&state, manifest) {
+        Ok(saved) => Ok(saved),
+        Err(error) => {
+            let _ = profiles::remove_profile_dir(&root, &dest_id);
+            Err(error)
+        }
+    }
 }
 
 #[tauri::command]

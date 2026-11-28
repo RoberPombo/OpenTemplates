@@ -600,8 +600,39 @@ multiwebview con soporte Wayland), screenshot/consola y captura de una región.
   servidor es el mismo pero cada sesión lleva su modelo.
 - Verificación: `cargo test` 45, `cargo clippy -D warnings` limpio, `pnpm check`
   619 tests en verde (nuevo de selector de perfil y de modelo al crear sesión).
-- Pendiente: dar de alta perfiles desde el selector, marcar el perfil en la lista
-  de sesiones y GC de contextos sin uso.
+- Pendiente: GC de contextos sin uso. El alta rápida y el perfil de cada sesión
+  se entregaron después; ver «Estado tras alta rápida de perfiles y perfil de
+  sesión».
+
+## Estado tras alta rápida de perfiles y perfil de sesión
+
+- Rust: comando `duplicate_profile(sourceId, manifest)` y helper
+  `profiles::copy_profile_dir`. Copia el contenido del perfil de origen
+  (`AGENTS.md`, `mcps.json`, `agents/`, `commands/`, `skills/` y `plugins/`), omite
+  su manifiesto y guarda el nuevo con el id, nombre y modelo recibidos. El guardado
+  normalizado de `save_profile` se comparte vía `persist_profile`; si falla, el
+  destino se borra.
+- Frontend: `NewProfileDialog` se abre desde el botón «Nuevo perfil» del selector.
+  Pide nombre, modelo opcional y ofrecer duplicar el perfil activo. El nombre usa
+  `quickProfileId`, así que valida vacío, identificador inválido y colisión. Al
+  guardar, `useWorkspaces.profileCreated` hace upsert y ordena la lista, y se
+  llama al `start_profile` existente para dejarlo activo sin reiniciar. «Más
+  opciones en Ajustes» abre Ajustes → Perfiles; el editor completo no se duplica.
+- Perfil de sesión: la metadata `opentemplates.profile` guarda `{ id, name, model }`
+  al crear la sesión, tanto desde el chat (`useChatSessions`) como desde la barra
+  lateral (`WorkspaceSessions`). `toRawSessionSummaries` conserva la metadata y
+  `toSessionSummaries` la lee de forma defensiva; las sesiones antiguas quedan con
+  `profile: null` y sin badge.
+- UI: la lista de sesiones pinta un badge discreto con el nombre actual del perfil
+  (o el guardado si se renombró o borró) y un `title` con nombre, descripción y
+  modelo. `App` recuerda el perfil activo por workspace con `onContextChange` para
+  etiquetar las altas hechas desde la barra lateral.
+- Verificación: `pnpm check` 862 tests en verde, `pnpm build` en verde y
+  `cargo test` con 126 tests pasando y 2 ignorados. Tests nuevos de diálogo, alta
+  desde el selector, metadata de sesión, badge y copia profunda en Rust.
+- Limitaciones: las sesiones de pasos, coordinador y carreras no llevan la
+  metadata porque su perfil ya vive en el paso; duplicar no copia locks ni
+  contextos vivos, solo el contenido del perfil.
 
 ## Estado tras fusionar la ganadora de una carrera
 

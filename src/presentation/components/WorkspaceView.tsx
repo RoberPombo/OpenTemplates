@@ -3,12 +3,15 @@ import type { ProfileManifest, ServerInfo, Workspace } from "../../types";
 import { useAppContext } from "../context/AppContext";
 import { prefKeys } from "../../domain/repositories/Preferences";
 import { folderName } from "../../domain/shared";
+import { sessionProfile } from "../../domain/chat/sessions";
 import { workspaceModeLabel } from "../../domain/workspace/labels";
 import type { ChatGateway } from "../../domain/repositories/ChatGateway";
 import { useCommandAction } from "../context/CommandActions";
 import { Chat } from "./Chat";
 import type { InspectorTab } from "./Inspector";
 import { RaceControls } from "./RaceControls";
+import { NewProfileDialog, type NewProfileInput } from "./NewProfileDialog";
+import type { SettingsSectionId } from "./settings/navigation";
 import { Button } from "./ui";
 
 // Los docks pesados (xterm, inspector con sus paneles, preview) se cargan al
@@ -40,8 +43,10 @@ type Props = {
   /** Reparar un workspace `worktree` en estado `missing`. */
   onRepair?: () => void;
   onUpdated: (workspace: Workspace, warnings: string[]) => void;
+  /** Añade a la lista un perfil creado desde el selector. */
+  onProfileCreated?: (profile: ProfileManifest) => void;
   /** Abre el diálogo de ajustes de la app con el cliente del contexto activo. */
-  onOpenSettings?: (client: ChatGateway | null) => void;
+  onOpenSettings?: (client: ChatGateway | null, section?: SettingsSectionId) => void;
   /** El workspace terminó un turno sin foco: se marca en el sidebar. */
   onWorkspaceActivity?: (workspaceId: string) => void;
   /** Sesión que la barra lateral pide abrir (o una carrera). */
@@ -49,8 +54,12 @@ type Props = {
   onSessionOpened?: () => void;
   /** Notifica la sesión activa para resaltarla en la barra lateral. */
   onSessionChange?: (workspaceId: string, sessionId: string | null) => void;
-  /** Notifica el contexto (perfil) activo para listar sus sesiones. */
-  onContextChange?: (workspaceId: string, contextHash: string | undefined) => void;
+  /** Notifica el contexto y el perfil activos para listar y etiquetar sesiones. */
+  onContextChange?: (
+    workspaceId: string,
+    contextHash: string | undefined,
+    profileId: string | null,
+  ) => void;
   /** Despliega o pliega las sesiones en la barra lateral (paleta de comandos). */
   onToggleSessions?: () => void;
   worktreesRoot: string;
@@ -92,6 +101,7 @@ export function WorkspaceView({
   onDelete,
   onRepair,
   onUpdated,
+  onProfileCreated,
   onOpenSettings,
   onWorkspaceActivity,
   openSessionId: requestedSessionId,
@@ -108,6 +118,7 @@ export function WorkspaceView({
   const [activeHashState, setActiveHash] = useState<string | null>(null);
   const [startingProfile, setStartingProfile] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
+  const [newProfileOpen, setNewProfileOpen] = useState(false);
   const [extraServers, setExtraServers] = useState<ServerInfo[]>([]);
   const servers = useMemo(() => {
     const byHash = new Map<string, ServerInfo>();
@@ -138,12 +149,29 @@ export function WorkspaceView({
   const server = activeServer;
   const activeContextHash = server?.contextHash;
   useEffect(() => {
-    // La barra lateral lista las sesiones de este mismo contexto; al cambiar
-    // de perfil debe apuntar al servidor nuevo.
-    onContextChange?.(workspace.id, activeContextHash);
-  }, [onContextChange, workspace.id, activeContextHash]);
+    // La barra lateral lista las sesiones de este mismo contexto y etiqueta las
+    // altas con el perfil activo; al cambiar de perfil debe apuntar al nuevo.
+    onContextChange?.(workspace.id, activeContextHash, activeProfileId);
+  }, [onContextChange, workspace.id, activeContextHash, activeProfileId]);
   const serverModel = server?.model;
   const serverModels = server?.models;
+  const activeProfile = useMemo(
+    () => profiles.find((item) => item.id === activeProfileId) ?? null,
+    [profiles, activeProfileId],
+  );
+  const activeSessionProfile = useMemo(
+    () => (activeProfile ? sessionProfile(activeProfile) : null),
+    [activeProfile],
+  );
+  const modelOptions = useMemo(
+    () => [
+      ...profiles.flatMap((item) => [item.model ?? "", ...item.models]),
+      ...(workspace.models ?? []),
+      workspace.model ?? "",
+      ...(serverModels ?? []),
+    ],
+    [profiles, workspace.models, workspace.model, serverModels],
+  );
   const chatWorkspace = useMemo(
     () => ({
       ...workspace,
@@ -176,6 +204,17 @@ export function WorkspaceView({
     } finally {
       setStartingProfile(false);
     }
+  }
+
+  /** Crea o duplica el perfil y lo deja activo sin reiniciar la app. */
+  async function createProfile(input: NewProfileInput) {
+    const saved = input.duplicateFrom
+      ? await root.profiles.duplicate(input.duplicateFrom, input.manifest)
+      : await root.profiles.save(input.manifest);
+    onProfileCreated?.(saved);
+    setNewProfileOpen(false);
+    if (onStartProfile) await switchProfile(saved.id);
+    else setActiveProfileId(saved.id);
   }
 
   const [terminalOpen, setTerminalOpen] = useState(
@@ -340,27 +379,40 @@ export function WorkspaceView({
             </p>
             <p className="muted small-text">
               {workspaceModeLabel(workspace.mode)}
-              {profiles.length > 0 && onStartProfile ? (
-                <span className="profile-switch">
-                  {" · perfil "}
-                  <select
-                    aria-label="Perfil del workspace"
-                    value={activeProfileId ?? ""}
-                    disabled={startingProfile}
-                    onChange={(event) => void switchProfile(event.target.value)}
+              <span className="profile-switch">
+                {profiles.length > 0 && onStartProfile ? (
+                  <>
+                    {" · perfil "}
+                    <select
+                      aria-label="Perfil del workspace"
+                      value={activeProfileId ?? ""}
+                      disabled={startingProfile}
+                      onChange={(event) => void switchProfile(event.target.value)}
+                    >
+                      {profiles.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.name}
+                        </option>
+                      ))}
+                    </select>
+                  </>
+                ) : profileName ? (
+                  ` · perfil ${profileName}`
+                ) : (
+                  " · sin perfil"
+                )}
+                {onProfileCreated && (
+                  <Button
+                    variant="icon"
+                    size="small"
+                    title="Nuevo perfil"
+                    aria-label="Nuevo perfil"
+                    onClick={() => setNewProfileOpen(true)}
                   >
-                    {profiles.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.name}
-                      </option>
-                    ))}
-                  </select>
-                </span>
-              ) : profileName ? (
-                ` · perfil ${profileName}`
-              ) : (
-                " · sin perfil"
-              )}
+                    +
+                  </Button>
+                )}
+              </span>
               {sharedWith.length > 0 ? ` · comparte servidor con ${sharedWith.join(", ")}` : ""}
               {workspace.missing ? " · carpeta no encontrada" : ""}
             </p>
@@ -462,6 +514,7 @@ export function WorkspaceView({
               workspace={chatWorkspace}
               projectName={repoPath ? folderName(repoPath) : undefined}
               scope={server.contextHash ?? "default"}
+              profile={activeSessionProfile}
               onSessionChange={(id) => {
                 setSessionId(id);
                 onSessionChange?.(workspace.id, id);
@@ -548,6 +601,23 @@ export function WorkspaceView({
             </div>
           </div>
         </div>
+      )}
+      {newProfileOpen && (
+        <NewProfileDialog
+          profiles={profiles}
+          sourceProfile={activeProfile}
+          modelOptions={modelOptions}
+          onSave={createProfile}
+          onOpenAdvanced={
+            onOpenSettings
+              ? () => {
+                  setNewProfileOpen(false);
+                  onOpenSettings(client, "profiles");
+                }
+              : undefined
+          }
+          onClose={() => setNewProfileOpen(false)}
+        />
       )}
     </section>
   );

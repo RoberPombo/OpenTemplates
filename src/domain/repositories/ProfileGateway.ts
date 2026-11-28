@@ -4,6 +4,8 @@ import type { ProfileManifest } from "../../types";
 export interface ProfileGateway {
   list(): Promise<ProfileManifest[]>;
   save(manifest: ProfileManifest): Promise<ProfileManifest>;
+  /** Copia assets y AGENTS.md del origen y guarda el manifiesto nuevo. */
+  duplicate(sourceId: string, manifest: ProfileManifest): Promise<ProfileManifest>;
   delete(id: string): Promise<void>;
   agentsMd(id: string): Promise<string>;
   saveAgentsMd(id: string, content: string): Promise<string>;

@@ -360,6 +360,7 @@ export function toRawSessionSummaries(payload: unknown): RawSessionSummary[] {
             }
           : undefined,
         archived,
+        metadata: record(session.metadata) ?? undefined,
       },
     ];
   });

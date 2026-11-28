@@ -265,6 +265,7 @@ export function makeFakeClient(options: FakeClientOptions = {}) {
           title?: string;
           agent?: string | null;
           model?: unknown;
+          metadata?: Record<string, unknown>;
         }) => {
           const id = `s${++sessionCounter}`;
           createdSessions.push({ id, input });

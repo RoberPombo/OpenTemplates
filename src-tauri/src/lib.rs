@@ -91,6 +91,7 @@ pub fn run() {
             feature_runner::stop_feature_runner,
             commands::list_profiles,
             commands::save_profile,
+            commands::duplicate_profile,
             commands::delete_profile,
             commands::profile_agents_md,
             commands::save_profile_agents_md,
