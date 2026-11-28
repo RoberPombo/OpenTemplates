@@ -621,6 +621,20 @@ p {
   font-size: 10.5px;
 }
 
+.session-profile {
+  display: inline-block;
+  max-width: 132px;
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  overflow: hidden;
+  font-size: 9.5px;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  white-space: nowrap;
+}
+
 .session-actions {
   display: flex;
   opacity: 0;
@@ -1953,6 +1967,31 @@ p {
   margin: auto;
   padding: 0;
   color: inherit;
+}
+
+.modal.new-profile-dialog {
+  width: min(460px, 100%);
+}
+
+.new-profile-dialog .modal-foot {
+  flex-wrap: wrap;
+}
+
+.new-profile-dialog .modal-advanced {
+  margin-right: auto;
+}
+
+.profile-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.profile-switch .icon-button {
+  width: 18px;
+  height: 18px;
+  font-size: 12px;
+  line-height: 1;
 }
 
 .modal-head,

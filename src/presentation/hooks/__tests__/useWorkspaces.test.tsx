@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { AppProvider } from "../../context/AppContext";
 import { CompositionRoot } from "../../../CompositionRoot";
 import { useWorkspaces } from "../useWorkspaces";
-import type { Bootstrap, ConfigOutcome, Workspace } from "../../../types";
+import type { Bootstrap, ConfigOutcome, ProfileManifest, Workspace } from "../../../types";
 import { makeWorkspace } from "../../../tests/fakes";
 
 const workspace: Workspace = makeWorkspace({
@@ -61,6 +61,38 @@ function setup(opts: { confirm?: boolean } = {}) {
 
 beforeEach(() => {
   localStorage.clear();
+});
+
+function profile(id: string, name: string): ProfileManifest {
+  return {
+    id,
+    name,
+    description: "",
+    version: 1,
+    agents: [],
+    skills: [],
+    mcps: [],
+    commands: [],
+    plugins: [],
+    models: [],
+    model: null,
+    permissions: [],
+    createdAt: 0,
+    updatedAt: 0,
+  };
+}
+
+describe("useWorkspaces.profileCreated", () => {
+  test("hace upsert y mantiene el orden por nombre", async () => {
+    const { result } = setup();
+    await waitFor(() => expect(result.current.workspaces).toHaveLength(1));
+
+    act(() => result.current.profileCreated(profile("zeta", "Zeta")));
+    act(() => result.current.profileCreated(profile("alfa", "Alfa")));
+    act(() => result.current.profileCreated(profile("zeta", "Zeta 2")));
+
+    expect(result.current.profiles.map((item) => item.name)).toEqual(["Alfa", "Zeta 2"]);
+  });
 });
 
 describe("useWorkspaces.repair", () => {

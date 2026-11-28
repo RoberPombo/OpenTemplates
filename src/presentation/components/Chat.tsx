@@ -11,6 +11,7 @@ import {
   type ChatMenuItem,
 } from "../../domain/chat/commands";
 import type { ChatMessage, ToolActivity } from "../../domain/chat/messages";
+import type { SessionProfile } from "../../domain/chat/sessions";
 import { useChat } from "../hooks/useChat";
 import { useCommandAction } from "../context/CommandActions";
 import { Markdown } from "./Markdown";
@@ -28,6 +29,8 @@ type Props = {
   projectName?: string;
   /** Ámbito de sesiones (huella del contexto/perfil). */
   scope?: string;
+  /** Perfil activo que se guarda en la metadata de las sesiones nuevas. */
+  profile?: SessionProfile | null;
   onSessionChange?: (sessionId: string | null) => void;
   /** Actividad terminada sin foco, para marcarla en el sidebar. */
   onWorkspaceActivity?: (workspaceId: string) => void;
@@ -57,6 +60,7 @@ export function Chat({
   workspace,
   projectName,
   scope,
+  profile,
   onSessionChange,
   onWorkspaceActivity,
   openSessionId,
@@ -118,6 +122,7 @@ export function Chat({
     client,
     workspace,
     scope,
+    profile,
     onSessionChange,
     onWorkspaceActivity,
     openSessionId,

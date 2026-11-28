@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { describe, expect, test, vi } from "vitest";
 import type React from "react";
 import { render, screen, waitFor } from "@testing-library/react";
@@ -5,7 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { WorkspaceView } from "../WorkspaceView";
 import { AppProvider } from "../../context/AppContext";
 import type { CompositionRoot } from "../../../CompositionRoot";
-import type { ServerInfo } from "../../../types";
+import type { ProfileManifest, ServerInfo } from "../../../types";
 import {
   makeFakeClient,
   makePreviewGateway,
@@ -24,6 +25,7 @@ const server: ServerInfo = {
 function setup(
   sharedWith: string[] = [],
   extra: Partial<React.ComponentProps<typeof WorkspaceView>> = {},
+  rootExtra: Partial<CompositionRoot> = {},
 ) {
   const store = new Map<string, string>([
     ["opentemplates:panel", "0"],
@@ -57,6 +59,7 @@ function setup(
     provideChatGateway: () => client,
     provideTerminalGateway: () => terminals.gateway,
     providePreviewGateway: () => preview.gateway,
+    ...rootExtra,
   } as unknown as CompositionRoot;
   render(
     <AppProvider root={root}>
@@ -125,6 +128,65 @@ describe("WorkspaceView — panel de cambios", () => {
     const select = await screen.findByRole("combobox", { name: "Perfil del workspace" });
     await user.selectOptions(select, "frontend");
     await waitFor(() => expect(onStartProfile).toHaveBeenCalledWith("w1", "frontend"));
+  });
+
+  test("crear un perfil lo añade a la lista y lo activa sin reiniciar", async () => {
+    const user = userEvent.setup();
+    const onStartProfile = vi.fn(async () => ({
+      ...server,
+      contextHash: "hash-nuevo",
+      port: 4098,
+      baseUrl: "http://127.0.0.1:4098",
+    }));
+    const profilesGateway = {
+      save: vi.fn(async (manifest: ProfileManifest) => manifest),
+      duplicate: vi.fn(async (_sourceId: string, manifest: ProfileManifest) => manifest),
+    };
+    const { client } = makeFakeClient();
+    const root = {
+      preferences: { get: () => null, set: vi.fn(), remove: vi.fn() },
+      resources: { usage: vi.fn(async () => null) },
+      provideChatGateway: () => client,
+      provideTerminalGateway: () => makeTerminalGateway().gateway,
+      providePreviewGateway: () => makePreviewGateway().gateway,
+      profiles: profilesGateway,
+    } as unknown as CompositionRoot;
+
+    function Harness() {
+      const [profiles, setProfiles] = useState<ProfileManifest[]>([]);
+      return (
+        <WorkspaceView
+          workspace={makeWorkspace()}
+          profiles={profiles}
+          onProfileCreated={(profile) => setProfiles((prev) => [...prev, profile])}
+          onStartProfile={onStartProfile}
+          server={server}
+          starting={false}
+          onStart={vi.fn()}
+          onStop={vi.fn()}
+          onDelete={vi.fn()}
+          onUpdated={vi.fn()}
+          worktreesRoot="/wt"
+          repoPath={null}
+        />
+      );
+    }
+
+    render(
+      <AppProvider root={root}>
+        <Harness />
+      </AppProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Nuevo perfil" }));
+    await user.type(screen.getByLabelText("Nombre"), "Backend");
+    await user.click(screen.getByRole("button", { name: "Crear y usar" }));
+
+    await waitFor(() => expect(onStartProfile).toHaveBeenCalledWith("w1", "backend"));
+    expect(profilesGateway.save).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "backend", name: "Backend" }),
+    );
+    expect(await screen.findByRole("option", { name: "Backend" })).toBeInTheDocument();
   });
 
   test("muestra con qué workspaces comparte servidor", () => {

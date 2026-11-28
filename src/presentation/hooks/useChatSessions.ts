@@ -21,8 +21,10 @@ import {
 } from "../../domain/chat/messages";
 import { parseModelRef } from "../../domain/chat/selection";
 import {
+  profileMetadata,
   sortSessionsByRecent,
   toSessionSummaries,
+  type SessionProfile,
   type SessionSummary,
 } from "../../domain/chat/sessions";
 
@@ -38,6 +40,8 @@ export type UseChatSessionsInput = {
   root: CompositionRoot;
   /** Ámbito de sesiones (huella del contexto/perfil); separa historiales. */
   scope?: string;
+  /** Perfil activo que se guarda en la metadata de las sesiones nuevas. */
+  profile?: SessionProfile | null;
   /** Sesión externa que debe abrirse (corridas de una carrera). */
   openSessionId?: string | null;
   onSessionOpened?: () => void;
@@ -55,6 +59,7 @@ export function useChatSessions({
   workspace,
   root,
   scope,
+  profile,
   openSessionId,
   onSessionOpened,
   onSessionChange,
@@ -63,6 +68,7 @@ export function useChatSessions({
   onSessionReset,
 }: UseChatSessionsInput) {
   const storageKey = prefKeys.session(workspace.id, scope);
+  const sessionProfileMetadata = useMemo(() => profileMetadata(profile), [profile]);
 
   const [sessionId, setSessionId] = useState<string | null>(
     () => initialSessionId ?? root.preferences.get(storageKey),
@@ -317,6 +323,7 @@ export function useChatSessions({
           location: { directory: workspace.projectPath },
           title: `Chat · ${workspace.name}`,
           ...(workspaceModelRef ? { model: workspaceModelRef } : {}),
+          ...(sessionProfileMetadata ? { metadata: sessionProfileMetadata } : {}),
         });
         if (!alive) return;
         setSessionId(session.id);
@@ -337,6 +344,7 @@ export function useChatSessions({
     workspace.name,
     workspace.projectPath,
     workspaceModelRef,
+    sessionProfileMetadata,
     root,
     refreshSessions,
     onError,

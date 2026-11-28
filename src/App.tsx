@@ -17,6 +17,7 @@ import { useUpdater } from "./presentation/hooks/useUpdater";
 import { useAppContext } from "./presentation/context/AppContext";
 import type { ServerInfo, Workspace } from "./types";
 import type { ChatGateway } from "./domain/repositories/ChatGateway";
+import { sessionProfile, type SessionProfile } from "./domain/chat/sessions";
 import "./styles.css";
 
 const PALETTE_SHORTCUT = shortcutFor("palette.open");
@@ -85,6 +86,7 @@ function App() {
     remove,
     repair,
     updated,
+    profileCreated,
     created,
     markUnseen,
     setNotice,
@@ -114,6 +116,8 @@ function App() {
   const [activeSessions, setActiveSessions] = useState<Record<string, string | null>>({});
   /** Contexto (perfil) activo de cada workspace, para leer sus sesiones. */
   const [contextHashes, setContextHashes] = useState<Record<string, string | undefined>>({});
+  /** Perfil activo de cada workspace, para etiquetar las sesiones nuevas. */
+  const [activeProfileIds, setActiveProfileIds] = useState<Record<string, string | null>>({});
   const { entries, run: runRegisteredAction } = useCommandActions();
   const updater = useUpdater();
 
@@ -245,9 +249,12 @@ function App() {
   }, [selectedRepoId, repos]);
 
   const handleContextChange = useCallback(
-    (workspaceId: string, contextHash: string | undefined) => {
+    (workspaceId: string, contextHash: string | undefined, profileId: string | null) => {
       setContextHashes((prev) =>
         prev[workspaceId] === contextHash ? prev : { ...prev, [workspaceId]: contextHash },
+      );
+      setActiveProfileIds((prev) =>
+        prev[workspaceId] === profileId ? prev : { ...prev, [workspaceId]: profileId },
       );
     },
     [],
@@ -290,6 +297,13 @@ function App() {
       if (found) return found;
     }
     return running[workspaceId];
+  }
+
+  /** Perfil activo del workspace; si aún no se abrió, el suyo por defecto. */
+  function activeProfileFor(workspace: Workspace): SessionProfile | null {
+    const id = activeProfileIds[workspace.id] ?? workspace.profileId ?? profiles[0]?.id ?? null;
+    const profile = profiles.find((item) => item.id === id);
+    return profile ? sessionProfile(profile) : null;
   }
 
   /** Abre una sesión del workspace y deja la selección lista para el chat. */
@@ -389,6 +403,8 @@ function App() {
                 workspace={workspace}
                 server={server}
                 activeSessionId={activeSessionFor(workspace)}
+                profile={activeProfileFor(workspace)}
+                profiles={profiles}
                 onOpenSession={openWorkspaceSession}
               />
             </Suspense>
@@ -582,7 +598,10 @@ function App() {
             }}
             onUpdated={updated}
             onRepair={() => void repair(selected.id)}
-            onOpenSettings={(client) => setSettings({ section: "model", client })}
+            onProfileCreated={profileCreated}
+            onOpenSettings={(client, section) =>
+              setSettings({ section: section ?? "model", client })
+            }
             onWorkspaceActivity={markUnseen}
             onSessionChange={handleSessionChange}
             onContextChange={handleContextChange}
@@ -619,7 +638,7 @@ function App() {
           worktreesRoot={worktreesRoot}
           onClose={() => setCreating(false)}
           onRepoAdded={(repo) => setRepos((prev) => [...prev, repo])}
-          onProfileSaved={(profile) => setProfiles((prev) => [...prev, profile])}
+          onProfileSaved={profileCreated}
           onCreated={(workspace, warnings, startNow) => {
             created(workspace, warnings, startNow);
             setCreating(false);

@@ -275,6 +275,15 @@ export function useWorkspaces() {
     if (warnings.length > 0) setNotice(warnings.join(" · "));
   }, []);
 
+  /** Añade o actualiza un perfil recién guardado y mantiene el orden del listado. */
+  const profileCreated = useCallback((profile: ProfileManifest) => {
+    setProfiles((prev) => {
+      const next = [profile, ...prev.filter((item) => item.id !== profile.id)];
+      next.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+      return next;
+    });
+  }, []);
+
   const created = useCallback(
     (workspace: Workspace, warnings: string[], startNow: boolean) => {
       setWorkspaces((prev) => [...prev, workspace]);
@@ -310,6 +319,7 @@ export function useWorkspaces() {
     remove,
     repair,
     updated,
+    profileCreated,
     created,
     setNotice,
     setRepos,

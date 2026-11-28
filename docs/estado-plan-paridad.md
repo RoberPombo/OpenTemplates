@@ -1,7 +1,7 @@
 # Estado del plan de paridad con OpenChamber / OpenCode Desktop
 
 Instantánea para retomar el trabajo sin releer las sesiones. Actualizado: 2026-11-28,
-sobre `develop` en `04ef603` (+ rama `feature/archivar-sesiones`).
+sobre `feature/perfiles-alta-rapida` (desde `origin/develop` en `38dc913`).
 
 El análisis de origen está en `docs/analisis-openchamber-opencode-desktop.md` y el
 detalle de cada entrega, en `docs/handoff.md` (secciones «Estado tras #N»).
@@ -43,12 +43,12 @@ El template deja de asociarse al repo o al workspace y pasa a ser un **perfil po
 sesión**, con un servidor por (raíz, huella de contexto). El diseño y las fases
 están en `docs/modelo-templates-repos.md`. Orden: 1) store de contextos por huella y
 migración desde `workspaces/<id>`, 2) perfil por sesión, 3) proyectos y repos,
-4) worktrees e issues, 5) GC y suspensión. Hasta completar 1 y 2, el editor y los
-overrides siguen colgando de `templateId` en el workspace.
+4) worktrees e issues, 5) GC y suspensión. El store de contextos por huella y el
+perfil por sesión están entregados: el editor y los overrides ya cuelgan del perfil
+y del contexto, no de `templateId`.
 
 Fase 1 entregada: huella, `contexts/<huella>`, servidores compartidos por huella,
-refcount al parar/borrar y copia de la DB legada al contexto. El modelo por defecto
-todavía entra en la huella hasta que el perfil por sesión lo sustituya.
+refcount al parar/borrar y copia de la DB legada al contexto.
 
 Fase 2 entregada: el template pasa a llamarse **perfil** en tipos, comandos, UI y
 persistencia (`profiles.json`, `profiles/<id>/`, `profile.lock.json`,
@@ -59,22 +59,22 @@ Fase 5 entregada: `start_profile` materializa un perfil distinto sin tocar el
 congelado del workspace; la cabecera del workspace permite cambiar de perfil,
 arranca su contexto y cambia la lista de sesiones. Cada contexto tiene sus claves
 de sesión, modelo y agente, así que dos perfiles no comparten historial. El
-selector solo muestra los perfiles existentes; falta el alta rápida desde ahí.
+selector incluye alta rápida («Nuevo perfil», con opción de duplicar el activo) y
+la lista de sesiones marca con un badge el perfil con el que se creó cada una.
 
 ## Qué queda
 
-Dentro del producto actual, por orden de valor. Entregas ya mergeadas retiradas
-(fusionar la ganadora de una carrera, issues de GitHub con `gh`, selector de
-elemento en preview; **archivar sesiones** implementada en
-`feature/archivar-sesiones`, ver `docs/handoff.md` «Estado tras archivar
-sesiones»; **reparar workspaces `missing`** implementado, ver
-`docs/handoff.md` «Estado tras reparar workspaces `missing`»).
+Dentro del producto actual, por orden de valor. Entregas ya mergeadas o
+implementadas retiradas de la lista (fusionar la ganadora de una carrera, issues de
+GitHub con `gh`, selector de elemento en preview; **archivar sesiones** en
+`feature/archivar-sesiones`; **reparar workspaces `missing`**; **alta rápida de
+perfiles y perfil de cada sesión** en `feature/perfiles-alta-rapida`; ver
+`docs/handoff.md`). El **modelo y agente por sesión** ya funciona con
+`switchModel`/`switchAgent`, así que tampoco queda como pendiente.
 
-1. **Modelo y agente por sesión** (S). Con el modelo nuevo dejan de ser overrides del
-   workspace: se eligen al abrir cada sesión.
-2. **Editor de atajos** (S). El dominio resuelve conflictos; falta persistir
+1. **Editor de atajos** (S). El dominio resuelve conflictos; falta persistir
    combinaciones por usuario.
-3. **Pill de todos** (S). El SDK lo tiene detrás del flag experimental `todo`:
+2. **Pill de todos** (S). El SDK lo tiene detrás del flag experimental `todo`:
    decidir si se activa por workspace antes de construir la UI.
 
 Fuera de alcance a propósito: tareas programadas (#16), acceso remoto y móvil, voz,

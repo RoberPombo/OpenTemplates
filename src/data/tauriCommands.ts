@@ -70,6 +70,8 @@ export const api = {
   listAvailableModels: () => invoke<ModelDetails[]>("list_available_models"),
   listProfiles: () => invoke<ProfileManifest[]>("list_profiles"),
   saveProfile: (manifest: ProfileManifest) => invoke<ProfileManifest>("save_profile", { manifest }),
+  duplicateProfile: (sourceId: string, manifest: ProfileManifest) =>
+    invoke<ProfileManifest>("duplicate_profile", { sourceId, manifest }),
   deleteProfile: (id: string) => invoke<void>("delete_profile", { id }),
   profileAgentsMd: (id: string) => invoke<string>("profile_agents_md", { id }),
   saveProfileAgentsMd: (id: string, content: string) =>

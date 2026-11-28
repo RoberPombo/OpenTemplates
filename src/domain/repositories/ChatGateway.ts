@@ -111,6 +111,8 @@ export interface ChatGateway {
       title?: string;
       agent?: string | null;
       model?: { id: string; providerID: string; variant?: string } | null;
+      /** Anotaciones duraderas de la sesión (perfil con el que se creó). */
+      metadata?: Record<string, unknown>;
     }): Promise<{ id: string }>;
     get(input: { sessionID: string }): Promise<{
       cost?: number;
