@@ -1,7 +1,14 @@
 # Estado del plan de paridad con OpenChamber / OpenCode Desktop
 
 Instantánea para retomar el trabajo sin releer las sesiones. Actualizado: 2026-11-29,
-sobre `feature/pill-todos` (desde `origin/develop` en `a9c9d6a`).
+sobre `chore/verificacion-paridad` (desde `origin/develop` en `a104bf0`; PR #126
+incluido).
+
+**Paridad funcional cerrada**: no queda ninguna entrega pendiente de la lista
+inicial. La **verificación manual** (lo que no se puede validar en CI ni con
+dobles) está recogida en checklist reproducible en
+`docs/verificacion-manual-paridad.md`; lo automatizado está en verde (ver
+§«Lo que no está verificado a mano»).
 
 El análisis de origen está en `docs/analisis-openchamber-opencode-desktop.md` y el
 detalle de cada entrega, en `docs/handoff.md` (secciones «Estado tras #N»).
@@ -30,7 +37,9 @@ Además, **pill de todos del agente** en `feature/pill-todos`: flag experimental
 `experimental.todo` por workspace, apagado por defecto, y pill en el chat con
 progreso y lista expandible. Se reconstruye del stream correlacionando
 `session.tool.input.started` con `session.tool.called`/`success`, con el historial
-persistido como respaldo. Entregado en el PR #126; pendiente de revisión y merge.
+persistido como respaldo. Entregado y mergeado en `develop` (PR #126, `a104bf0`);
+pendiente de verificación manual contra un agente real con el flag activo
+(checklist `docs/verificacion-manual-paridad.md` V-TODO-01).
 
 Decisiones que conviene no reabrir sin motivo:
 
@@ -78,28 +87,93 @@ la lista de sesiones marca con un badge el perfil con el que se creó cada una.
 
 No queda ninguna entrega de la lista inicial. Entregas ya mergeadas o
 implementadas retiradas de la lista (fusionar la ganadora de una carrera, issues de
-GitHub con `gh`, selector de elemento en preview; **archivar sesiones** en
-`feature/archivar-sesiones`; **reparar workspaces `missing`**; **alta rápida de
-perfiles y perfil de cada sesión** en `feature/perfiles-alta-rapida`; **editor de
-atajos** en `feature/editor-atajos`; **pill de todos** en `feature/pill-todos`; ver
-`docs/handoff.md`). El **modelo y agente por sesión** ya funciona con
-`switchModel`/`switchAgent`.
+GitHub con `gh`, selector de elemento en preview; **archivar sesiones** mergeado
+en `develop` (PR #121); **reparar workspaces `missing`**; **alta rápida de perfiles
+y perfil de cada sesión** en `feature/perfiles-alta-rapida`; **editor de atajos**
+mergeado en `develop` (PR #125); **pill de todos** mergeado en `develop` (PR #126);
+ver `docs/handoff.md`). El **modelo y agente por sesión** ya funciona
+con `switchModel`/`switchAgent`.
 
 Fuera de alcance a propósito: tareas programadas (#16), acceso remoto y móvil, voz,
 walkthrough del diff y marketplace de templates.
 
 ## Lo que no está verificado a mano
 
-- Crear la PR desde la tarjeta de #42 contra GitHub real (los comandos y checks se
-  validaron con mocks; la PR de esa entrega se abrió con `gh` desde la terminal).
-- Recorrer el preview de #43 en un workspace con datos reales (solo se comprobó que
-  el iframe pinta con la CSP nueva).
-- La app completa en Wayland con terminal y preview abiertos a la vez.
-- El selector de issues con `gh` contra un GitHub real: se validó con JSON
-  simulado y un script falso.
-- El pill de todos contra un agente real que llame a `todowrite`: el esquema y los
-  eventos se verificaron en el schema y el binario opencode v2.4.2, y la lógica se
-  cubrió con tests, pero falta una sesión real con el flag activo.
+La **paridad funcional está cerrada** (ninguna entrega pendiente), pero lo que
+sigue **no está verificado a mano** porque necesita app Tauri real, entorno
+gráfico (Wayland), `opencode` real y/o GitHub real. Hay checklist reproducible
+con precondiciones, pasos, resultado esperado y registro en
+**`docs/verificacion-manual-paridad.md`**. No se da por verificado lo que no se
+ejecuta; **nada se commitea ni publica sin permiso explícito**.
+
+### Puerta automatizada (ejecutada en `chore/verificacion-paridad`, 2026-11-29)
+
+- `pnpm check` en verde: capas (159 ficheros), typecheck, lint, formato y
+  **913 tests** en 95 ficheros.
+- `pnpm build` en verde (`tsc` + `vite build`); `pnpm check:bundle` **513,65 kB /
+  515 kB**.
+- `cargo test` en `src-tauri`: **131 pasan, 2 ignorados**.
+- `cargo clippy --all-targets -- -D warnings` limpio (tras corregir
+  `SOURCE_NAME` no usada y `!…is_ok()`→`is_err()` en `preview_proxy.rs`).
+- `pnpm tauri dev` **compila y arranca** (Vite + `target/debug/opentemplates`;
+  `opencode` v2.4.2). En este entorno **sin GUI válido no se abre la ventana**
+  (host: `GLib-GIO-ERROR` esquema `org.gnome.settings-daemon.plugins.xsettings`
+  key `antialiasing`; con `GDK_BACKEND=x11`, sandbox `libpthread`); no es fallo
+  de la app; pasos manuales en `docs/seguridad.md` y checklist V-WAY-00/V-WAY-01.
+- `gh` responde en **lectura**; **no** se creó ningún issue/PR ni se publicó
+  nada. `gh auth` real y escritura se verifican en el checklist (V-GH-01/V-GH-02).
+
+### Escenarios manuales pendientes (checklist `docs/verificacion-manual-paridad.md`)
+
+- **V-WAY-00/V-WAY-01 — app abre + preview en Wayland** con terminal y dock
+  abiertos; preview local en workspace con datos reales; CSP `frame-src`
+  localhost; remoto bloqueado; sin IPC remoto; sin multiwebview; probe/
+  `Reintentar`/`frameBlocked`; prompt al agente. (Original: PR real + preview
+  #43 en datos reales + Wayland; `docs/seguridad.md`.)
+- **V-SEL-01 — selector de elemento en preview** (proxy propio loopback,
+  inyección, `postMessage` validado, Escape restaura, sin CSP/capabilities
+  cambios; Fase 2 screenshot/consola/HMR no autorizada). Original: selector no
+  verificado a mano (`docs/seguridad.md`, handoff selector Fase 1).
+- **V-GH-01 — issues de GitHub con `gh` real** (lista OPEN, búsqueda, reintento,
+  «Sin issue», saneado `[credencial oculta]`, `ISSUE.md`, token no filtrado, sin
+  escritura). Original: validado con JSON simulado/script falso.
+- **V-GH-02 — crear PR real desde la tarjeta** (#42; stage selectivo, guardas
+  sin `--force`/`--no-verify`, hook fallido detiene, push correcto, PR
+  base/título/cuerpo/borrador editables, checks/revisiones/comentarios, enviar
+  al agente recortado). **Requiere permiso explícito; repo desechable.**
+  Original: validado con mocks; PR abierta con `gh` desde terminal.
+- **V-FEAT-01 — flujo completo de feature con worktrees** (issue → bootstrap →
+  provisión → coordinador → steps → borrado; multirepo; gates; reanudación;
+  artefactos; borrado seguro). Original: validado con dobles/repos temporales.
+- **V-RACE-01 — carrera con fusión de ganadora** (multi-run; `merged`/`empty`/
+  `conflict`/`failed`; ancestro común; `git apply --check`; staged sin commit;
+  limpieza condicional; reintento; sin worktrees no fusiona). Original:
+  validado con tests; sin app contra worktrees reales.
+- **V-ARCH-01 — archivar/desarchivar sesiones** (sin borrar; confirmar archivar
+  no restaurar; no activa; `archived`; eventos). Original: no verificado a mano.
+- **V-PROF-01 — perfiles** (perfil por sesión; `start_profile`; alta rápida +
+  duplicar; aislamiento; migración templates→perfiles; `reapply_profile`; no
+  tocar AGENTS.md global). Original: no verificado a mano.
+- **V-KEY-01 — atajos** (paleta `Ctrl/Cmd+K`; atajos por defecto; editor;
+  conflicto `Sustituir`; rechazo; reservados; `Asignar Esc`; restaurar;
+  `opentemplates:shortcuts`; no rompe escritura). Original: no verificado a
+  mano.
+- **V-GC-01 — GC de contextos** (manual Ajustes→Sistema→Contextos; candidatos;
+  confirmación; revalida; huérfano parado; bloqueado; `deleted/skipped/errors/
+  freedBytes`; sin GC automático; suspensión pendiente). Original: no verificado
+  a mano.
+- **V-TODO-01 — pill de todos** contra agente real que llame `todowrite` con
+  `experimental.todo`. Original: schema + binario v2.4.2 + tests; falta sesión
+  real con flag activo.
+
+### Entorno para ejecutar lo manual
+
+Sesión gráfica real (Wayland para V-WAY-01; no forzar `GDK_BACKEND=x11`),
+`pnpm tauri dev`, `opencode` v2.4.2, `gh auth login`, repo desechable, datos
+reales, permiso explícito para lo que publica. `docs/seguridad.md` §«CSP del
+preview»/§«Proxy del preview…»; nota `docs/seguridad.md` §«Pendiente»: **CSP no
+verificable en CI; arranque manual con entorno gráfico pendiente** (en esta
+máquina no se abre la ventana). En app no se relaja CSP ni capabilities.
 
 ## Cómo retomar
 

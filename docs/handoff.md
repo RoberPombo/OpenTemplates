@@ -1127,6 +1127,89 @@ preview, HMR/WebSocket por el proxy.
   margen para esta entrega; antes de seguir subiéndolo, `WorkspaceView` (hoy
   inicial) es el candidato natural a chunk lazy.
 - **Puerta de cierre**: `pnpm check`, `pnpm build`, `cargo test` en `src-tauri`,
-  más `pnpm check:bundle`. Entregado en la rama `feature/pill-todos`, PR #126;
-  pendiente de revisión y merge.
+  más `pnpm check:bundle`. Entregado en la rama `feature/pill-todos`, PR #126,
+  mergeado en `develop` (`a104bf0`); pendiente de verificación manual
+  (V-TODO-01).
 - Plan: `.agents/plans/pill-todos-agente-4a9326d3b49c0c1a/plan.md`.
+
+## Estado tras verificación de paridad
+
+Rama `chore/verificacion-paridad` (desde `origin/develop` `a104bf0`). Sin GUI
+verificada, sin credenciales GitHub reales, sin commitear ni publicar.
+
+**Paridad funcional cerrada**: no queda ninguna entrega pendiente de la lista
+inicial. Estado real y detalle en `docs/estado-plan-paridad.md`. Verificación
+manual **no** ejecutada aquí: checklist reproducible nuevo en
+**`docs/verificacion-manual-paridad.md`** con precondiciones, pasos exactos,
+resultado esperado y registro; escenarios **V-WAY-00/V-WAY-01** (app abre +
+preview Wayland con terminal/dock + CSP), **V-SEL-01** (selector de elemento),
+**V-GH-01** (issues `gh` real), **V-GH-02** (PR real; requiere permiso
+explícito), **V-FEAT-01** (flujo completo de feature con worktrees: issue →
+bootstrap → provisión → coordinador → steps → borrado), **V-RACE-01** (carrera
+con fusión de ganadora), **V-ARCH-01** (archivar/desarchivar), **V-PROF-01**
+(perfiles), **V-KEY-01** (atajos), **V-GC-01** (GC de contextos) y extra
+**V-TODO-01** (pill de todos). Pasos manuales de CSP también en
+`docs/seguridad.md`. `docs/releases.md` sin cambios.
+
+### Verificado aquí (ejecutado, 2026-11-29)
+
+- `pnpm install --frozen-lockfile` OK (instala `rollup-plugin-visualizer`
+  6.0.11; spec `^6.0.11` == lock).
+- `pnpm check`: capas (159 ficheros), typecheck, lint, formato, **913 tests /
+  95** ficheros.
+- `pnpm build`: OK (tras `pnpm install`; antes un `UNRESOLVED_IMPORT`
+  `rollup-plugin-visualizer` por no estar instalado, no por código). Chunk
+  principal 500,38 kB + aviso informativo; no error.
+- `pnpm check:bundle`: **513,65 kB / 515 kB**.
+- `cargo test` (`src-tauri`): **131 pasan, 2 ignorados**.
+- `cargo clippy --all-targets -- -D warnings`: **limpio** (tras los arreglos).
+- `pnpm tauri dev`: **compila** (`opentemplates v0.2.2`) + Vite `localhost:1420`
+  + `opencode` v2.4.2; llega a `Running target/debug/opentemplates`. **No abre
+  ventana en este entorno** (no es fallo de app): Wayland → `GLib-GIO-ERROR`
+  `Settings schema 'org.gnome.settings-daemon.plugins.xsettings' does not
+  contain a key named 'antialiasing'`; `GDK_BACKEND=x11` → `snap/core20`
+  `libpthread.so.0: undefined symbol: __libc_pthread_init`. Coincide con
+  `docs/seguridad.md` §«Pendiente» («en esta máquina no se abre la ventana»).
+  Verificación de ventana/CSP/Wayland/IPC = checklist V-WAY-*. `GSETTINGS_*`
+  no lo salva; es del host. CSP no verificable en CI.
+- `gh` v2.106.0; `gh auth status` sesión; **solo lectura** (`gh issue list`
+  `[]`); remote `git@github.com:RoberPombo/OpenTemplates.git`. **No** se creó
+  issue/PR, no push, no publicar. `docs/seguridad.md` §«Pendiente» CSP GUI
+  sigue pendiente de arranque manual.
+
+### Fallos reproducibles corregidos en esta rama
+
+Pre-existentes en `origin/develop`, sin relación con otras features; mínimos:
+
+- `src-tauri/src/preview_proxy.rs`: `const SOURCE_NAME` **no usada** (el nombre
+  de origen `opentemplates-preview-selector` vive en `preview-selector.js` y
+  `src/domain/preview/element.ts`; el test usa el literal). **Eliminada**.
+- `src-tauri/src/preview_proxy.rs` `rewrite_location`:
+  `if !validate_preview_host(...).is_ok()` → `if validate_preview_host(...)
+  .is_err()` (clippy `nonminimal_bool`). Sin cambio de comportamiento.
+
+- `src-tauri/src/profiles.rs` `copy_dir_contents`: reformat `cargo fmt`
+  (`fs::read_dir(...)` + `map_err`); sin cambio de comportamiento. Pre-existente.
+
+Puerta tras arreglo: `cargo test` 131 + `cargo clippy -D warnings` limpio +
+`cargo fmt --check` limpio. `pnpm check`/`pnpm build` sin tocar TS. Ningún
+cambio grande; no se propone plan extra. (El `UNRESOLVED_IMPORT` de `rollup-plugin-visualizer` se resolvió
+instalando deps con `--frozen-lockfile`, no editando código.)
+
+### Qué queda
+
+- Ejecutar el checklist manual con usuario en sesión gráfica real (Wayland
+  para V-WAY-01, sin forzar X11), `opencode` real, `gh auth` real y repo
+  desechable; **PR real y escritura GitHub solo con permiso explícito**; no
+  contar como verificado lo no ejecutado.
+- Entorno host aquí impide abrir ventana (GLib schema / snap); no es fallo de
+  app. CSP app + `capabilities/` sin cambios; sin preview remoto; Fase 2
+  preview (screenshot/consola/HMR-WS) no autorizada; GC sin automático;
+  suspensión de contextos inactivos pendiente; avance de steps manual; `docs/
+  seguridad.md` items «Pendiente o limitado por el plan»/«Depende de una
+  persona» (tokens, claves, Dependabot, GHAS) sin cambios.
+- `docs/estado-plan-paridad.md` actualizado (paridad cerrada + estado real de
+  verificación); `docs/releases.md`/`docs/seguridad.md` sin cambios.
+- La verificación en sí no commitea; **commits y push solo con permiso
+  explícito** del usuario. Convención: commits en español con prefijo
+  convencional.
