@@ -6,7 +6,6 @@ import { useFeatures } from "./presentation/hooks/useFeatures";
 import { CreateWorkspace } from "./presentation/components/CreateWorkspace";
 import type { SettingsSectionId } from "./presentation/components/SettingsDialog";
 import { UpdateDialog } from "./presentation/components/UpdateDialog";
-import { WorkspaceView } from "./presentation/components/WorkspaceView";
 import { CommandPalette } from "./presentation/components/CommandPalette";
 import { useCommandActions } from "./presentation/context/CommandActions";
 import { buildPaletteCommands } from "./domain/palette/catalog";
@@ -21,6 +20,12 @@ import type { ChatGateway } from "./domain/repositories/ChatGateway";
 import { sessionProfile, type SessionProfile } from "./domain/chat/sessions";
 import "./styles.css";
 
+/** La vista del workspace solo se carga al abrir uno (incluido el del arranque). */
+const WorkspaceView = lazy(() =>
+  import("./presentation/components/WorkspaceView").then((module) => ({
+    default: module.WorkspaceView,
+  })),
+);
 const SettingsDialog = lazy(() =>
   import("./presentation/components/SettingsDialog").then((module) => ({
     default: module.SettingsDialog,
@@ -583,39 +588,43 @@ function App() {
             />
           </Suspense>
         ) : selected ? (
-          <WorkspaceView
-            key={selected.id}
-            workspace={selected}
-            profileName={profileName}
-            sharedWith={sharedWith}
-            contexts={contexts.filter((context) => context.workspaceId === selected.id)}
-            profiles={profiles}
-            onStartProfile={startProfile}
-            server={running[selected.id]}
-            starting={startingId === selected.id}
-            onStart={() => void start(selected.id)}
-            onStop={() => void stop(selected.id)}
-            onDelete={() => {
-              if (expandedId === selected.id) setExpandedId(null);
-              void remove(selected.id);
-            }}
-            onUpdated={updated}
-            onRepair={() => void repair(selected.id)}
-            onProfileCreated={profileCreated}
-            onOpenSettings={(client, section) =>
-              setSettings({ section: section ?? "model", client })
-            }
-            onWorkspaceActivity={markUnseen}
-            onSessionChange={handleSessionChange}
-            onContextChange={handleContextChange}
-            openSessionId={
-              openSessionRequest?.workspaceId === selected.id ? openSessionRequest.sessionId : null
-            }
-            onSessionOpened={() => setOpenSessionRequest(null)}
-            onToggleSessions={() => toggleExpanded(selected.id)}
-            worktreesRoot={worktreesRoot}
-            repoPath={selectedRepoPath}
-          />
+          <Suspense fallback={<p className="muted">Cargando workspace…</p>}>
+            <WorkspaceView
+              key={selected.id}
+              workspace={selected}
+              profileName={profileName}
+              sharedWith={sharedWith}
+              contexts={contexts.filter((context) => context.workspaceId === selected.id)}
+              profiles={profiles}
+              onStartProfile={startProfile}
+              server={running[selected.id]}
+              starting={startingId === selected.id}
+              onStart={() => void start(selected.id)}
+              onStop={() => void stop(selected.id)}
+              onDelete={() => {
+                if (expandedId === selected.id) setExpandedId(null);
+                void remove(selected.id);
+              }}
+              onUpdated={updated}
+              onRepair={() => void repair(selected.id)}
+              onProfileCreated={profileCreated}
+              onOpenSettings={(client, section) =>
+                setSettings({ section: section ?? "model", client })
+              }
+              onWorkspaceActivity={markUnseen}
+              onSessionChange={handleSessionChange}
+              onContextChange={handleContextChange}
+              openSessionId={
+                openSessionRequest?.workspaceId === selected.id
+                  ? openSessionRequest.sessionId
+                  : null
+              }
+              onSessionOpened={() => setOpenSessionRequest(null)}
+              onToggleSessions={() => toggleExpanded(selected.id)}
+              worktreesRoot={worktreesRoot}
+              repoPath={selectedRepoPath}
+            />
+          </Suspense>
         ) : (
           <div className="start-pane">
             <div className="start-card">
