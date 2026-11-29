@@ -205,7 +205,7 @@ pub fn bootstrap(state: State<'_, AppState>) -> Bootstrap {
         for id in dead {
             servers.remove(&id);
         }
-        for (_, handle) in servers.iter_mut() {
+        for handle in servers.values_mut() {
             let workspace_ids = handle.workspaces.clone();
             for workspace_id in workspace_ids {
                 if let Some(info) = info_of(&workspace_id, handle) {
@@ -233,7 +233,7 @@ pub fn bootstrap(state: State<'_, AppState>) -> Bootstrap {
         .lock()
         .map(|items| items.clone())
         .unwrap_or_default();
-    profiles.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    profiles.sort_by_key(|a| a.name.to_lowercase());
     let settings = state
         .settings
         .lock()
@@ -532,7 +532,7 @@ pub fn list_profiles(state: State<'_, AppState>) -> Vec<ProfileManifest> {
         .lock()
         .map(|profiles| profiles.clone())
         .unwrap_or_default();
-    items.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    items.sort_by_key(|a| a.name.to_lowercase());
     items
 }
 
@@ -581,7 +581,7 @@ fn persist_profile(
             Some(item) => *item = manifest.clone(),
             None => stored.push(manifest.clone()),
         }
-        stored.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        stored.sort_by_key(|a| a.name.to_lowercase());
     }
     state.save()?;
     Ok(manifest)
@@ -1526,7 +1526,7 @@ pub fn workspace_status(state: State<'_, AppState>) -> Result<Vec<ServerInfo>, S
         servers.remove(&hash);
     }
     let mut result = Vec::new();
-    for (_, handle) in servers.iter_mut() {
+    for handle in servers.values_mut() {
         let workspace_ids = handle.workspaces.clone();
         for workspace_id in workspace_ids {
             if let Some(info) = info_of(&workspace_id, handle) {

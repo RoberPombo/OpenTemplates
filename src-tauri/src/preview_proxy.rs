@@ -835,10 +835,7 @@ fn parse_upstream_response(
 fn dechunk(body: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut rest = body;
-    loop {
-        let Some(line_end) = rest.windows(2).position(|w| w == b"\r\n") else {
-            break;
-        };
+    while let Some(line_end) = rest.windows(2).position(|w| w == b"\r\n") {
         let size_str = String::from_utf8_lossy(&rest[..line_end]);
         let size_str = size_str.trim();
         let size = usize::from_str_radix(size_str.split(';').next().unwrap_or(""), 16).unwrap_or(0);
