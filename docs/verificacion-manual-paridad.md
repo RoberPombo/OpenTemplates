@@ -4,8 +4,8 @@ Checklist reproducible para lo que **no** puede validarse en CI ni con dobles:
 necesita app Tauri real, entorno gráfico, `opencode` real y/o un GitHub real.
 Complementa los documentos fuente; no sustituye la puerta automatizada.
 
-- Origen de lo pendiente: `docs/estado-plan-paridad.md` §«Lo que no está
-  verificado a mano», `docs/handoff.md`, `docs/releases.md`, `docs/seguridad.md`
+- Origen de lo pendiente: `docs/estado-plan-paridad.md` §«Qué queda de verdad»,
+  `docs/handoff.md`, `docs/releases.md`, `docs/seguridad.md`
   (§«CSP del preview», §«Verificación manual», §«Proxy del preview y selector de
   elemento») y `docs/preview-viabilidad.md`.
 - Puntos pendientes que este checklist cubre:
@@ -113,7 +113,8 @@ publica sin permiso explícito**.
 
 ### Verificación automatizada ya ejecutada (referencia, no sustituye lo manual)
 
-Ejecutado en la rama `chore/verificacion-paridad` (sin GUI ni escritura GitHub):
+Ejecutado en la rama `chore/verificacion-paridad`, ya mergeada (PR #127), sin
+GUI ni escritura GitHub:
 
 ```bash
 pnpm check                 # check:layers + typecheck + lint + format + test
@@ -123,7 +124,7 @@ cd src-tauri && cargo test
 cd src-tauri && cargo clippy --all-targets -- -D warnings
 ```
 
-Resultado de referencia (ver `docs/handoff.md` §«Estado tras verificación de
+Resultado de referencia (ver `docs/historial-entregas.md` §«Estado tras verificación de
 paridad» para detalle y fechas):
 
 - `pnpm check`: **913 tests** en **95** ficheros; capas OK; lint; formato OK.
@@ -186,7 +187,7 @@ acota `frame-src`, y que no hay multiwebview/IPC roto. (Pendiente original:
 «Recorrer el preview de #43 en un workspace con datos reales».)
 
 **Referencia.** `docs/seguridad.md` §«CSP del preview» + §«Verificación manual»;
-`docs/handoff.md` §«Estado tras #13»; `docs/preview-viabilidad.md` (multiwebview
+`docs/historial-entregas.md` §«Estado tras #13»; `docs/preview-viabilidad.md` (multiwebview
 con Wayland descartada; proxy propio opción D para el selector). CSP:
 `frame-src http://localhost:* http://127.0.0.1:*`; iframe
 `sandbox="allow-scripts allow-same-origin allow-forms allow-modals
@@ -275,9 +276,8 @@ agente. (Pendiente original: «El selector de elemento en preview» /
 «**No** verificado a mano en app Tauri real/Wayland».)
 
 **Referencia.** `docs/seguridad.md` §«Proxy del preview y selector de elemento»;
-`docs/handoff.md` §«Estado tras selector de elemento en preview (Fase 1)»;
-`docs/preview-viabilidad.md` (opción D); plan
-`.agents/plans/selector-elemento-preview-bfa8e896cfd3f1de/plan.md`. Decisión:
+`docs/historial-entregas.md` §«Estado tras selector de elemento en preview (Fase 1)»;
+`docs/preview-viabilidad.md` (opción D); plan local de la sesión (no versionado). Decisión:
 **proxy propio** (`src-tauri/src/preview_proxy.rs`, `preview-selector.js`);
 multiwebview descartada; **CSP app y `capabilities/` no cambian**; sin IPC para
 contenido remoto.
@@ -381,7 +381,7 @@ autenticado; saneado; persistencia `ISSUE.md`; fallback manual; sin escritura en
 GitHub; sin filtrar token. (Pendiente original: «El selector de issues con `gh`
 contra un GitHub real» / «se validó con JSON simulado y un script falso».)
 
-**Referencia.** `docs/handoff.md` §«Estado tras elegir issues de GitHub en el
+**Referencia.** `docs/historial-entregas.md` §«Estado tras elegir issues de GitHub en el
 alta»; `docs/modelo-features.md`; `gh_issue_list`, `FeatureIssuePicker`,
 `IssueGateway`, `src-tauri/src/gh.rs`, `src-tauri/src/issue.rs`. Comando real:
 
@@ -468,7 +468,8 @@ Notas / fallo reproducible:
 PR desde la tarjeta de #42 contra GitHub real» / «los comandos y checks se
 validaron con mocks; la PR de esa entrega se abrió con `gh` desde la terminal».)
 
-**Referencia.** `docs/handoff.md` §«Estado tras #12: flujo git y pull request»;
+**Referencia.** `docs/historial-entregas.md`
+§«Estado tras #12: flujo git y pull request»;
 `docs/estado-plan-paridad.md` PR #42; `git.rs`, `gh.rs`, `ChangesPanel`,
 `PullRequestCard`, `domain/workspace/git.ts`, `pullRequest.test.ts`. Backend:
 `git.rs` con `cwd`, args array, timeout 180 s; `gh.rs` `gh pr view/checks/create`
@@ -567,7 +568,7 @@ provisión → coordinador → steps → borrado**. (Pendiente original: «No se
 la app contra worktrees reales… flujo de UI validado con dobles» / «recorrer el
 flujo completo de features con worktrees».)
 
-**Referencia.** `docs/modelo-features.md`; `docs/handoff.md` §«Estado tras
+**Referencia.** `docs/modelo-features.md`; `docs/historial-entregas.md` §«Estado tras
 sesiones por step», §«Estado tras borrar una feature», §«Estado tras elegir
 issues…», §«Estado tras detectar candidatos de bootstrap»; `features.rs`,
 `feature_runner.rs`, `bootstrap_candidates.rs`, `feature_delete_preview`,
@@ -615,8 +616,7 @@ implement* → verify* → integrate. `fast` (`hotfix`/`chore`): change* → ver
    resuelve repo registrado, no rutas libres; `FeatureBootstrapSection` por
    repo; agrupa; lo configurado marcado se conserva; lo detectado sin marcar;
    aceptar crea `BootstrapEntry mode:copy required:false`; fallo no bloquea;
-   no edición de rutas arbitrarias. (Ver plan
-   `.agents/plans/bootstrap-candidatos-ceae4f4e4a643889/`.)
+   no edición de rutas arbitrarias. (Ver plan local de la sesión, no versionado.)
 5. Cada entrada con modo `copy` (defecto, conserva permisos) / `link` (solo si
    se acepta compartir) / `clone` (reflink si FS; si no copia) / `auto`.
 6. **`node_modules`**: opcional; `auto` compara lockfile con el principal; si
@@ -737,7 +737,7 @@ implement* → verify* → integrate. `fast` (`hotfix`/`chore`): change* → ver
 27. **Fallo parcial**: si falla worktree/rama/carpeta, feature sigue en
     `features.json` mismo estado; UI refresca preview + errores; **reintento
     continúa** (worktrees ausentes/ramas ya borradas no fallan); no aborta
-    demás. Ver plan `.agents/plans/borrar-feature-worktrees-ramas-035c8eedfb9547b9/`.
+    demás. Ver plan local de la sesión (no versionado).
 28. Comprobar tras borrado: `git worktree list`, `git branch`, ramas protegidas,
     carpeta, `features.json`, sin tocar principal, sin tocar ramas remotas.
 29. (No destructivo) Comprobar además provisión idempotente y reintento; y que
@@ -801,12 +801,12 @@ Evidencia global: ____
 verificación manual; «fusionar la ganadora de una carrera» entregada.)
 
 **Referencia.** `docs/estado-plan-paridad.md` #40 + «fusionar la ganadora»;
-`docs/handoff.md` §«Estado tras fusionar la ganadora de una carrera»;
+`docs/historial-entregas.md` §«Estado tras fusionar la ganadora de una carrera»;
 `docs/modelo-features.md`; `useRace`, `RaceView`, `domain/race/*`;
 `git_merge_worktree`, `git::merge_worktree`, `merge_worktree`. Multi-run: N
 sesiones en worktrees distintos del mismo servidor; un proceso por workspace
-con sesiones en directorios distintos; elegir ganadora. Plan
-`.agents/plans/race-merge-winner-36faa16017f47295/`.
+con sesiones en directorios distintos; elegir ganadora. Plan local de la sesión
+(no versionado).
 
 **Precondiciones.** App real; workspace repo git real; poder crear worktrees;
 sesiones con agente real; repo desechable; poder verificar git staged; sin
@@ -891,12 +891,12 @@ Notas / fallo reproducible:
 **Objetivo.** Verificar archivar y desarchivar sin borrar, con confirmación
 asimétrica y gestión de sesión activa. (Entregado; verificar a mano.)
 
-**Referencia.** `docs/handoff.md` §«Estado tras archivar sesiones»;
+**Referencia.** `docs/historial-entregas.md` §«Estado tras archivar sesiones»;
 `WorkspaceSessions.tsx`; `useChatSessions.ts`; `ChatGateway`; `OpencodeChatGateway`;
 `opencodePayloads.ts`; `domain/chat/sessions.ts`. SDK `@opencode/client` 2.3.2
 `session.update({ sessionID, archived })`, `session.list({ archived })`,
-`session.archived`/`session.unarchived`, `SessionInfo.time.archived`. Plan
-`.agents/plans/archivar-desarchivar-sesiones-listado-696e26acd19fd0a5/`.
+`session.archived`/`session.unarchived`, `SessionInfo.time.archived`. Plan local
+de la sesión (no versionado).
 
 **Precondiciones.** App real; `opencode` real; workspace con ≥2 sesiones; una
 activa; una no activa; poder verificar que no se borra nada; `gh` no requerido.
@@ -962,12 +962,11 @@ Notas / fallo reproducible:
 cambio por workspace, aislamiento de contexto, migración, badge. (Entregado;
 verificar a mano.)
 
-**Referencia.** `docs/estado-plan-paridad.md` §«Cambio de modelo»;
-`docs/handoff.md` §«Estado tras renombrar templates a perfiles (fase 2)»,
+**Referencia.** `docs/handoff.md` §«Contextos y perfiles»;
+`docs/historial-entregas.md` §«Estado tras renombrar templates a perfiles (fase 2)»,
 §«perfil por sesión (fase 5)», §«alta rápida de perfiles y perfil de sesión»;
 `profiles.rs`, `NewProfileDialog`, `SettingsLibrarySections`, `duplicate_profile`,
-`start_profile`, `prefKeys`. Plan
-`.agents/plans/perfiles-alta-rapida-y-perfil-sesion-abb3c24ade9da3e0/`.
+`start_profile`, `prefKeys`. Plan local de la sesión (no versionado).
 
 **Precondiciones.** App real; `opencode` real; al menos un perfil; permiso para
 crear perfil desechable; verificar ficheros en appdata; poder reiniciar workspace.
@@ -1052,12 +1051,12 @@ Notas / fallo reproducible:
 **Objetivo.** Verificar la paleta de comandos, los atajos por defecto y el
 editor de atajos por usuario. (Entregado #41 + editor #125; verificar a mano.)
 
-**Referencia.** `docs/handoff.md` §«Paleta de comandos, atajos y temas» +
-«Estado tras editor de atajos» (feature/editor-atajos #125);
+**Referencia.** `docs/handoff.md` §«Ajustes, atajos y temas» y
+`docs/historial-entregas.md` (PR #125);
 `domain/palette/keybindings.ts`, `catalog.ts`, `ShortcutsSettings.tsx`,
 `useShortcuts`, `useCommandAction`, `CommandActions.tsx`, `App.tsx`;
 `prefKeys.shortcuts` (`opentemplates:shortcuts`); `prefKeys.recentWorkspaces`.
-Plan `.agents/plans/editor-atajos-teclado-426591fb79f43ef5/`.
+Plan local de la sesión (no versionado).
 
 **Precondiciones.** App real; workspace con servidor iniciado; poder enfocar
 composer y campos editables; poder cambiar ajustes; teclado.
@@ -1135,13 +1134,13 @@ Notas / fallo reproducible:
 **Objetivo.** Verificar la recolección manual de contextos de opencode sin uso.
 (Entregado #124; verificar a mano.) **No hay GC automático.**
 
-**Referencia.** `docs/estado-plan-paridad.md` §«GC»;
-`docs/handoff.md` §«Estado tras GC de contextos»; `src-tauri/src/context_gc.rs`;
+**Referencia.** `docs/handoff.md` §«Contextos y perfiles»;
+`docs/historial-entregas.md` §«Estado tras GC de contextos»; `src-tauri/src/context_gc.rs`;
 `contexts/<huella>`; comandos `context_candidates`, `delete_contexts`;
 `ContextsGateway`, `TauriContextsGateway`, `CleanupContexts`,
 `provideCleanupContexts`, `ContextsSection` (Ajustes→Sistema→Contextos),
-`domain/contexts/gc.ts`, `formatBytes`. Plan
-`.agents/plans/gc-contextos-opencode-85babcafeb1dedb0/`. Contextos por huella
+`domain/contexts/gc.ts`, `formatBytes`. Plan local de la sesión (no versionado).
+Contextos por huella
 `contexts/<huella>/`, servidor por huella, refcount, GC manual. **Suspensión de
 contextos inactivos sigue pendiente** (no es este escenario).
 
@@ -1222,7 +1221,7 @@ Notas / fallo reproducible:
 flag experimental `experimental.todo` activo. (Pendiente original: «El pill de
 todos contra un agente real que llame a `todowrite`».)
 
-**Referencia.** `docs/handoff.md` §«Estado tras pill de todos del agente»;
+**Referencia.** `docs/historial-entregas.md` §«Estado tras pill de todos del agente»;
 `src/domain/chat/todos.ts`, `chatStream`, `ToolActivity`, `TodoPill`,
 `useChat`, `config::render_config`. opencode v2.4.2. Schema `todowrite`
 `{ todos: [{ content, status: pending|in_progress|completed|cancelled }] }`.
@@ -1320,7 +1319,7 @@ env -i PATH="$PATH" HOME=/tmp/x XDG_CONFIG_HOME=/tmp/x/xdg \
 - Entorno de la sesión que preparó este checklist **sin GUI verificada** y sin
   escritura GitHub: automatizado en verde; arranque `pnpm tauri dev` compila y
   llega a `Running` pero **no abre ventana** en este sandbox (host). Ver
-  `docs/handoff.md` §«Estado tras verificación de paridad».
+  `docs/historial-entregas.md` §«Estado tras verificación de paridad».
 - `gh` responde en modo **lectura** en este entorno; **no** se creó ningún
   issue/PR ni se publicó nada. Los escenarios V-GH-01 (lectura) son ejecutables
   solo con `gh auth` real del usuario; V-GH-02 requiere **permiso explícito**.

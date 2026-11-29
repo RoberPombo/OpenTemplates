@@ -1,192 +1,114 @@
 # Estado del plan de paridad con OpenChamber / OpenCode Desktop
 
-Instantánea para retomar el trabajo sin releer las sesiones. Actualizado: 2026-11-29,
-sobre `chore/verificacion-paridad` (desde `origin/develop` en `a104bf0`; PR #126
-incluido).
+Instantánea para retomar el trabajo sin releer sesiones. Actualizada: 2026-11-29,
+sobre `develop` en `77e85e0` (PR #128 mergeado), versión `0.2.2`.
 
-**Paridad funcional cerrada**: no queda ninguna entrega pendiente de la lista
-inicial. La **verificación manual** (lo que no se puede validar en CI ni con
-dobles) está recogida en checklist reproducible en
-`docs/verificacion-manual-paridad.md`; lo automatizado está en verde (ver
-§«Lo que no está verificado a mano»).
-
-El análisis de origen está en `docs/analisis-openchamber-opencode-desktop.md` y el
-detalle de cada entrega, en `docs/handoff.md` (secciones «Estado tras #N»).
+**Paridad funcional cerrada**: las 15 features de las fases 1 y 2 están
+entregadas y mergeadas en `develop`. Lo que sigue abierto no son entregas de la
+lista, sino **verificación manual**, **release** y **mantenimiento**. El estado
+vigente por áreas está en [`handoff.md`](handoff.md); la cronología, en
+[`historial-entregas.md`](historial-entregas.md); el análisis de origen, en
+[`analisis-openchamber-opencode-desktop.md`](analisis-openchamber-opencode-desktop.md).
 
 ## Qué se ha entregado
 
-13 de las 15 features de la fase 1 y 2, todas mergeadas en `develop`:
+| # | Feature | PR | Punto clave |
+|---|---|---|---|
+| 1 | Historial de sesiones | #27 | `session.list` por `directory`; búsqueda, renombrar y borrar |
+| 2 | Permisos y preguntas | #28 | `permission.list/reply` + `session.form.*` en un dock sobre el composer |
+| 3 | Diff y ficheros | #33 | `session.diff` + `vcs.*` + `file.*`; pestañas del Inspector |
+| 4 | Comandos y skills | #34 | `command.list` + `session.command`; menú `/` en el composer |
+| 5 | Pill de todos | #126 | Flag `experimental.todo` y progreso del stream con respaldo del historial |
+| 6 | Notificaciones | #35 | `tauri-plugin-notification`; solo sin foco y con throttle |
+| 7 | Uso por workspace | #36 | `session.stats`; rangos, desglose por modelo y presupuesto |
+| 8 | Export/import/fork | #37 | `session.export/import/fork` + comandos Tauri de JSON |
+| 9 | Terminal | #38 | PTY por WebSocket con ticket + xterm |
+| 10 | Multi-run y fusión | #40, #115 | N sesiones en worktrees del mismo servidor; fusión de la ganadora |
+| 11 | Objetivos de sesión | #39 | `generate.decisions` (`continue`/`done`/`blocked`) con guardas duras |
+| 12 | Git y PR | #42 | Stage selectivo, commit, push y tarjeta de PR con `gh` |
+| 13 | Preview y selector | #43, #120 | Dock inferior; selector con proxy loopback propio (fase 1) |
+| 14 | Paleta, atajos y temas | #41, #125 | Catálogo declarativo, editor de atajos y tokens de tema |
+| 15 | MCP en caliente | #38 | `mcp.connect/disconnect` por contexto |
 
-| PR | Feature | Punto clave de la implementación |
-|---|---|---|
-| #27 | Historial de sesiones | `session.list` por `directory`; panel con búsqueda, renombrar y borrar |
-| #28 | Permisos y preguntas | `permission.list/reply` + `session.form.*` en un dock sobre el composer |
-| #33 | Diff y ficheros | `session.diff` + `vcs.*` + `file.*`; pestañas en el Inspector |
-| #34 | Comandos y skills | `command.list` + `session.command`; menú `/` en el composer |
-| #35 | Notificaciones | `tauri-plugin-notification`; solo sin foco y con throttle |
-| #36 | Uso por workspace | `session.stats`; rangos, desglose por modelo y presupuesto |
-| #37 | Export/import/fork | `session.export/import/fork`; comandos Tauri para leer/escribir JSON |
-| #38 | Terminal y MCP | PTY por WebSocket con ticket + xterm; `mcp.connect/disconnect` |
-| #39 | Objetivos de sesión | `generate.decisions` (continue/done/blocked) con guardas duras |
-| #40 | Multi-run | N sesiones en worktrees distintos del mismo servidor; elegir ganadora |
-| #41 | Paleta, atajos y temas | Catálogo declarativo de acciones + tokens de tema claro/oscuro |
-| #42 | Git y PR | Stage selectivo, commit, push y tarjeta de PR con `gh` |
-| #43 | Preview | Dock inferior con URL/puerto, dispositivos y envío al agente |
-
-Además, **pill de todos del agente** en `feature/pill-todos`: flag experimental
-`experimental.todo` por workspace, apagado por defecto, y pill en el chat con
-progreso y lista expandible. Se reconstruye del stream correlacionando
-`session.tool.input.started` con `session.tool.called`/`success`, con el historial
-persistido como respaldo. Entregado y mergeado en `develop` (PR #126, `a104bf0`);
-pendiente de verificación manual contra un agente real con el flag activo
-(checklist `docs/verificacion-manual-paridad.md` V-TODO-01).
+Entregas posteriores que completan el modelo (no formaban parte de la lista de
+paridad): contextos por huella y perfiles (#60), coordinador de features (#62),
+ajustes unificados (#63), sesiones por step (#116), borrado de features (#117),
+candidatos de bootstrap (#118), issues de GitHub en el alta (#119), archivar
+sesiones (#121), reparar workspaces `missing` (#122), alta rápida de perfiles
+(#123) y GC manual de contextos (#124). El detalle de cada una está en el
+historial.
 
 Decisiones que conviene no reabrir sin motivo:
 
 - La evaluación de objetivos usa `generate.decisions`, no heurísticas de texto.
 - Multi-run usa un solo proceso de workspace con sesiones en directorios distintos,
   no N procesos.
-- El preview no inspecciona el DOM directamente; el selector de elemento usa
-  un proxy propio loopback que inyecta script (`docs/preview-viabilidad.md`,
-  opción D); multiwebview con Wayland (opción B) sigue descartada. CSP y
-  capabilities sin cambios.
+- El preview no inspecciona el DOM directamente; el selector usa un proxy propio
+  loopback (opción D de [`preview-viabilidad.md`](preview-viabilidad.md));
+  multiwebview con Wayland (opción B) sigue descartada. CSP y capabilities sin
+  cambios.
 - Los permisos se responden en el dock; no se relajan en el perfil.
+- El perfil es por sesión y el servidor va por (raíz, huella), no por workspace.
+  Ver [`modelo-templates-repos.md`](modelo-templates-repos.md).
 
-## Cambio de modelo en curso
+## Qué queda de verdad
 
-El template deja de asociarse al repo o al workspace y pasa a ser un **perfil por
-sesión**, con un servidor por (raíz, huella de contexto). El diseño y las fases
-están en `docs/modelo-templates-repos.md`. Orden: 1) store de contextos por huella y
-migración desde `workspaces/<id>`, 2) perfil por sesión, 3) proyectos y repos,
-4) worktrees e issues, 5) GC y suspensión. El store de contextos por huella y el
-perfil por sesión están entregados: el editor y los overrides ya cuelgan del perfil
-y del contexto, no de `templateId`.
+1. **Verificación manual**. Necesita app Tauri real, entorno gráfico, `opencode`
+   real y GitHub real. Checklist reproducible en
+   [`verificacion-manual-paridad.md`](verificacion-manual-paridad.md):
+   V-WAY-00/V-WAY-01 (arranque y preview en Wayland), V-SEL-01 (selector),
+   V-GH-01 (issues), V-GH-02 (PR real, con permiso y repo desechable), V-FEAT-01
+   (flujo completo de feature), V-RACE-01 (carrera), V-ARCH-01 (archivar),
+   V-PROF-01 (perfiles), V-KEY-01 (atajos), V-GC-01 (GC de contextos) y
+   V-TODO-01 (pill de todos contra un agente real). Nada se da por verificado sin
+   ejecutarlo.
+2. **Release**. Seguir en `0.x` hasta decidir la `1.0.0`; probar el pipeline
+   completo y el updater con una release real. Ver [`releases.md`](releases.md).
+3. **Mantenimiento de dependencias**. Repetir `cargo audit`/`pnpm audit`, revisar
+   los 4 crates *unmaintained* sin fix (`chrono`, `zbus_names`, `zvariant`,
+   `zvariant_derive`) y decidir los majors pendientes (`@opencode/client`,
+   `rollup-plugin-visualizer` 7 y `sha2` 0.11); el 2.4.2 del cliente no entra por
+   presupuesto de bundle. Dependabot, GHAS y los tokens de firma dependen de una
+   persona: ver [`seguridad.md`](seguridad.md) §«Depende de una persona» y
+   [`auditoria-seguridad-2026-11-29.md`](auditoria-seguridad-2026-11-29.md).
+4. **Suspensión de contextos inactivos**. El GC actual es manual; no hay
+   suspensión ni recolección automática.
+5. **Huecos de producto conscientes**: OAuth de MCPs remotos desde la UI,
+   catálogos HTTP de skills, logs en la UI y empaquetar opencode como sidecar.
+   La fase 2 del preview (screenshot, consola y HMR) no está autorizada.
 
-El GC de contextos está entregado como **recolección manual** en Ajustes → Sistema →
-Contextos: vista previa de contextos sin uso (hash, raíz, tamaño y última
-actualización), confirmación explícita y borrado revalidado en Rust, con servidor
-huérfano parado antes y servidor activo bloqueado. No hay GC automático; la
-suspensión de contextos inactivos sigue pendiente.
+Fuera de alcance a propósito: tareas programadas (#16), acceso remoto y móvil,
+voz, walkthrough del diff y marketplace de templates
+([`analisis-openchamber-opencode-desktop.md`](analisis-openchamber-opencode-desktop.md)
+§«Cierre del plan de paridad»).
 
-Fase 1 entregada: huella, `contexts/<huella>`, servidores compartidos por huella,
-refcount al parar/borrar y copia de la DB legada al contexto.
+## Puerta y verificación
 
-Fase 2 entregada: el template pasa a llamarse **perfil** en tipos, comandos, UI y
-persistencia (`profiles.json`, `profiles/<id>/`, `profile.lock.json`,
-`profileId`). La migración lee `templates.json`, `templates/` y `template.lock.json`
-como fallback y reescribe el formato nuevo. Además, el modelo deja de entrar en la
-huella: se pasa al crear cada sesión y el contexto lo usa solo como fallback.
-Fase 5 entregada: `start_profile` materializa un perfil distinto sin tocar el
-congelado del workspace; la cabecera del workspace permite cambiar de perfil,
-arranca su contexto y cambia la lista de sesiones. Cada contexto tiene sus claves
-de sesión, modelo y agente, así que dos perfiles no comparten historial. El
-selector incluye alta rápida («Nuevo perfil», con opción de duplicar el activo) y
-la lista de sesiones marca con un badge el perfil con el que se creó cada una.
+Última puerta registrada (PR #128, 2026-11-29, ya mergeado en `develop`):
 
-## Qué queda
+- `pnpm check`: typecheck, lint, formato y **913 tests** en 95 ficheros.
+- `pnpm build` correcto; `pnpm check:bundle` **512,55 kB / 515 kB**.
+- `cargo test --locked`: **131 pasan, 2 ignorados**.
+- `cargo clippy --all-targets --locked -- -D warnings`: limpio.
+- `cargo audit` y `pnpm audit`: 0 vulnerabilidades.
 
-No queda ninguna entrega de la lista inicial. Entregas ya mergeadas o
-implementadas retiradas de la lista (fusionar la ganadora de una carrera, issues de
-GitHub con `gh`, selector de elemento en preview; **archivar sesiones** mergeado
-en `develop` (PR #121); **reparar workspaces `missing`**; **alta rápida de perfiles
-y perfil de cada sesión** en `feature/perfiles-alta-rapida`; **editor de atajos**
-mergeado en `develop` (PR #125); **pill de todos** mergeado en `develop` (PR #126);
-ver `docs/handoff.md`). El **modelo y agente por sesión** ya funciona
-con `switchModel`/`switchAgent`.
-
-Fuera de alcance a propósito: tareas programadas (#16), acceso remoto y móvil, voz,
-walkthrough del diff y marketplace de templates.
-
-## Lo que no está verificado a mano
-
-La **paridad funcional está cerrada** (ninguna entrega pendiente), pero lo que
-sigue **no está verificado a mano** porque necesita app Tauri real, entorno
-gráfico (Wayland), `opencode` real y/o GitHub real. Hay checklist reproducible
-con precondiciones, pasos, resultado esperado y registro en
-**`docs/verificacion-manual-paridad.md`**. No se da por verificado lo que no se
-ejecuta; **nada se commitea ni publica sin permiso explícito**.
-
-### Puerta automatizada (ejecutada en `chore/verificacion-paridad`, 2026-11-29)
-
-- `pnpm check` en verde: capas (159 ficheros), typecheck, lint, formato y
-  **913 tests** en 95 ficheros.
-- `pnpm build` en verde (`tsc` + `vite build`); `pnpm check:bundle` **513,65 kB /
-  515 kB**.
-- `cargo test` en `src-tauri`: **131 pasan, 2 ignorados**.
-- `cargo clippy --all-targets -- -D warnings` limpio (tras corregir
-  `SOURCE_NAME` no usada y `!…is_ok()`→`is_err()` en `preview_proxy.rs`).
-- `pnpm tauri dev` **compila y arranca** (Vite + `target/debug/opentemplates`;
-  `opencode` v2.4.2). En este entorno **sin GUI válido no se abre la ventana**
-  (host: `GLib-GIO-ERROR` esquema `org.gnome.settings-daemon.plugins.xsettings`
-  key `antialiasing`; con `GDK_BACKEND=x11`, sandbox `libpthread`); no es fallo
-  de la app; pasos manuales en `docs/seguridad.md` y checklist V-WAY-00/V-WAY-01.
-- `gh` responde en **lectura**; **no** se creó ningún issue/PR ni se publicó
-  nada. `gh auth` real y escritura se verifican en el checklist (V-GH-01/V-GH-02).
-
-### Escenarios manuales pendientes (checklist `docs/verificacion-manual-paridad.md`)
-
-- **V-WAY-00/V-WAY-01 — app abre + preview en Wayland** con terminal y dock
-  abiertos; preview local en workspace con datos reales; CSP `frame-src`
-  localhost; remoto bloqueado; sin IPC remoto; sin multiwebview; probe/
-  `Reintentar`/`frameBlocked`; prompt al agente. (Original: PR real + preview
-  #43 en datos reales + Wayland; `docs/seguridad.md`.)
-- **V-SEL-01 — selector de elemento en preview** (proxy propio loopback,
-  inyección, `postMessage` validado, Escape restaura, sin CSP/capabilities
-  cambios; Fase 2 screenshot/consola/HMR no autorizada). Original: selector no
-  verificado a mano (`docs/seguridad.md`, handoff selector Fase 1).
-- **V-GH-01 — issues de GitHub con `gh` real** (lista OPEN, búsqueda, reintento,
-  «Sin issue», saneado `[credencial oculta]`, `ISSUE.md`, token no filtrado, sin
-  escritura). Original: validado con JSON simulado/script falso.
-- **V-GH-02 — crear PR real desde la tarjeta** (#42; stage selectivo, guardas
-  sin `--force`/`--no-verify`, hook fallido detiene, push correcto, PR
-  base/título/cuerpo/borrador editables, checks/revisiones/comentarios, enviar
-  al agente recortado). **Requiere permiso explícito; repo desechable.**
-  Original: validado con mocks; PR abierta con `gh` desde terminal.
-- **V-FEAT-01 — flujo completo de feature con worktrees** (issue → bootstrap →
-  provisión → coordinador → steps → borrado; multirepo; gates; reanudación;
-  artefactos; borrado seguro). Original: validado con dobles/repos temporales.
-- **V-RACE-01 — carrera con fusión de ganadora** (multi-run; `merged`/`empty`/
-  `conflict`/`failed`; ancestro común; `git apply --check`; staged sin commit;
-  limpieza condicional; reintento; sin worktrees no fusiona). Original:
-  validado con tests; sin app contra worktrees reales.
-- **V-ARCH-01 — archivar/desarchivar sesiones** (sin borrar; confirmar archivar
-  no restaurar; no activa; `archived`; eventos). Original: no verificado a mano.
-- **V-PROF-01 — perfiles** (perfil por sesión; `start_profile`; alta rápida +
-  duplicar; aislamiento; migración templates→perfiles; `reapply_profile`; no
-  tocar AGENTS.md global). Original: no verificado a mano.
-- **V-KEY-01 — atajos** (paleta `Ctrl/Cmd+K`; atajos por defecto; editor;
-  conflicto `Sustituir`; rechazo; reservados; `Asignar Esc`; restaurar;
-  `opentemplates:shortcuts`; no rompe escritura). Original: no verificado a
-  mano.
-- **V-GC-01 — GC de contextos** (manual Ajustes→Sistema→Contextos; candidatos;
-  confirmación; revalida; huérfano parado; bloqueado; `deleted/skipped/errors/
-  freedBytes`; sin GC automático; suspensión pendiente). Original: no verificado
-  a mano.
-- **V-TODO-01 — pill de todos** contra agente real que llame `todowrite` con
-  `experimental.todo`. Original: schema + binario v2.4.2 + tests; falta sesión
-  real con flag activo.
-
-### Entorno para ejecutar lo manual
-
-Sesión gráfica real (Wayland para V-WAY-01; no forzar `GDK_BACKEND=x11`),
-`pnpm tauri dev`, `opencode` v2.4.2, `gh auth login`, repo desechable, datos
-reales, permiso explícito para lo que publica. `docs/seguridad.md` §«CSP del
-preview»/§«Proxy del preview…»; nota `docs/seguridad.md` §«Pendiente»: **CSP no
-verificable en CI; arranque manual con entorno gráfico pendiente** (en esta
-máquina no se abre la ventana). En app no se relaja CSP ni capabilities.
+Esa puerta no cubre GUI, Wayland, `opencode` real ni escritura en GitHub: eso es
+el checklist manual. En esta máquina la ventana no abre (fallo del host, no de la
+app); los pasos de CSP y arranque están en [`seguridad.md`](seguridad.md).
 
 ## Cómo retomar
 
 ```bash
-git checkout develop && git pull
+git switch develop && git pull
 pnpm install
-pnpm check          # typecheck + lint + format + tests
-cd src-tauri && cargo test
+pnpm check
+cd src-tauri && cargo test --locked
 ```
 
 Para una feature nueva: rama desde `develop`, commits en español con prefijo
-convencional, `pnpm check` en verde, PR a `develop` y actualizar `docs/handoff.md`.
-Verificar los endpoints nuevos contra un `opencode serve` real con env limpio
+convencional, `pnpm check` en verde, PR a `develop` y actualizar
+[`handoff.md`](handoff.md) y [`historial-entregas.md`](historial-entregas.md).
+Verificar los endpoints nuevos contra un `opencode serve` real con entorno limpio
 (`env -i PATH=... HOME=/tmp/x XDG_CONFIG_HOME=/tmp/x/xdg OPENCODE_DB=/tmp/x/db
 OPENCODE_SERVER_PASSWORD=test opencode serve --port 462X --hostname 127.0.0.1`,
 auth Basic `opencode:test`); el shell hereda variables de OpenChamber que rompen la

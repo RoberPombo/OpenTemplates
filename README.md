@@ -58,6 +58,17 @@ Cada merge en `main` pasa por `release-please`, que sube la versión y crea el t
 binarios firmados y `latest.json`. La app consulta las actualizaciones al
 arrancar. Detalles y secretos en [docs/releases.md](docs/releases.md).
 
+## Documentación
+
+El estado vigente está en [docs/handoff.md](docs/handoff.md); el cierre del plan de
+paridad y sus pendientes reales, en
+[docs/estado-plan-paridad.md](docs/estado-plan-paridad.md); la cronología, en
+[docs/historial-entregas.md](docs/historial-entregas.md).
+
+El índice completo está en [docs/README.md](docs/README.md) y la verificación
+manual, en
+[docs/verificacion-manual-paridad.md](docs/verificacion-manual-paridad.md).
+
 ## Cómo funciona
 
 La **huella de contexto** resume la raíz del proyecto, la configuración renderizada
@@ -128,9 +139,9 @@ preferencias con prefijo `openconf:`.
 - Terminal, preview de la app en marcha, comandos `/`, paleta y atajos.
 - Persistencia de selecciones y sesión activa.
 
-Pendiente: crear perfiles desde el selector, marcar el perfil en la lista de
-sesiones, GC de contextos sin uso, OAuth de MCPs remotos desde la UI, catálogos
-HTTP de skills, logs en la UI y empaquetar opencode como sidecar.
+Pendiente: OAuth de MCPs remotos desde la UI, catálogos HTTP de skills, logs en
+la UI, empaquetar opencode como sidecar y suspensión de contextos inactivos (el GC
+de contextos es manual).
 
 ## Tests
 

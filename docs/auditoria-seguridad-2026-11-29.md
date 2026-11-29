@@ -493,9 +493,9 @@ cd src-tauri && cargo test --locked && cargo clippy --all-targets --locked -- -D
 - **CSP app + `connect-src` + frame + preview remoto + `capabilities` no verificados GUI** (CI no puede; sandbox no abre
   ventana: `GLib-GIO-ERROR ... antialiasing`, `snap ... __libc_pthread_init`, `pnpm tauri dev` compila). Pasos manuales
   `docs/seguridad.md`, checklist `docs/verificacion-manual-paridad.md` (V-WAY-01/V-SEL-01...). **No contar como verificado.**
-- **No commiteado, no publicado.** Convención (si se commitea con permiso): commit en español prefijo convencional,
-  p. ej. `chore(deps): actualizar Cargo.lock con parches seguros` + `docs(seguridad): auditoría 2026-11-29`.
+- **Mergeado como PR #128** (`77e85e0`), **sin release**. Convención usada: commits en español con prefijo
+  convencional (`chore(deps): actualizar Cargo.lock con parches seguros` + `docs(seguridad): auditoría 2026-11-29`).
 - **`docs/seguridad.md` no se ha modificado** (tampoco CSP/capabilities); **`SECURITY.md` no se ha modificado**;
   **`docs/releases.md` no se ha modificado**. Solo `docs/auditoria-seguridad-2026-11-29.md` (nuevo) + `src-tauri/Cargo.lock`.
 - **Todo `glib` actualizado** (id `fca14c47-dd85-46d6-b0ac-e6723f224d51`, sigue abierto; ver `docs/seguridad.md` condiciones).
-- **`docs/handoff.md` actualizado** con sección de esta entrega.
+- La entrega quedó documentada en `docs/historial-entregas.md` (entonces en `docs/handoff.md`).

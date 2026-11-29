@@ -97,8 +97,8 @@ propio o sin cambiar el modelo de ventanas y renunciar a Wayland.
    remoto. **Pospuesto a fase 2**: screenshot del elemento (no hay API
    DOM→imagen en el webview; haría falta captura de plataforma), consola del
    preview, HMR/WebSocket por el proxy. Seguridad detallada en
-   `docs/seguridad.md` «Proxy del preview y selector de elemento». Plan:
-   `.agents/plans/selector-elemento-preview-bfa8e896cfd3f1de/plan.md`.
+   `docs/seguridad.md` «Proxy del preview y selector de elemento». El plan
+   local de la sesión no se versiona.
 
 ## Verificación de la decisión
 
