@@ -24,3 +24,6 @@ coverage/
 *.njsproj
 *.sln
 *.sw?
+
+# Planes locales de sesión (no se versionan)
+.agents/plans/
