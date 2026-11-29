@@ -29,6 +29,8 @@ Revisión aplicada sobre el repo de OpenTemplates. Lo que depende de una persona
 | Política de reporte y rotación de claves | `SECURITY.md` |
 | `frame-src` del preview acotado a `http://localhost:* http://127.0.0.1:*` | `src-tauri/tauri.conf.json` |
 | `preview_probe` solo alcanza loopback; artefactos con tope de 1 MiB | `src-tauri/src/preview.rs`, `src-tauri/src/artifacts.rs` |
+| Tauri 2.13.0 con gtk-rs 0.19/`glib 0.22.11` (cierra RUSTSEC-2024-0429 / GHSA-wrw7-89jp-8q8g) | `src-tauri/Cargo.lock`, `Cargo.toml` |
+| Diálogos nativos Linux por `xdg-desktop-portal` (sin enlazar GTK3 extra) | `tauri-plugin-dialog` (`xdg-portal`) |
 
 ## CSP del preview
 

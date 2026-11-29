@@ -1216,76 +1216,41 @@ instalando deps con `--frozen-lockfile`, no editando código.)
 
 ## Estado tras auditoría de seguridad y dependencias (2026-11-29)
 
-Rama `chore/auditoria-seguridad` (desde `origin/develop` `840b35b`). **Sin commitear ni publicar.**
-Informe completo: **`docs/auditoria-seguridad-2026-11-29.md`**. Único cambio en árbol:
-`src-tauri/Cargo.lock` (parches seguros in-range). CSP, `capabilities/`, `Cargo.toml`, `package.json`,
-`pnpm-lock.yaml`, `docs/seguridad.md`, `SECURITY.md`, `docs/releases.md` sin cambios.
+Rama `chore/auditoria-seguridad` (desde `origin/develop` `840b35b`), **PR #128** abierta contra `develop`.
+**Sin merge ni release.** Informe: **`docs/auditoria-seguridad-2026-11-29.md`**. CSP, `capabilities/`,
+`docs/seguridad.md`, `SECURITY.md`, `docs/releases.md` sin cambios de permisos.
 
-### Contexto revisado
+### Primera entrega (commits e8754b8 + 6eaad5a)
 
-`docs/seguridad.md`, `SECURITY.md`, `docs/releases.md`, todo `glib` (GHSA-wrw7-89jp-8q8g). CSP
-(`tauri.conf.json`), `capabilities/default.json`, flujo tickets/loopback preview
-(`preview.rs`, `preview_proxy.rs`, `SessionFileTicket`, `PreviewProxyTicket`, `artifacts.rs`) y
-terminal (`TerminalGateway`, opencode `127.0.0.1`, `connect-token` efímero 60 s, `SessionFileTicket`-style),
-sin relajar nada.
+Auditoría completa con `cargo tree -i glib`, `cargo audit`, `pnpm audit`, `gh api` de Dependabot (lectura OK;
+token sin `security_events`), versiones Tauri/wry/plugins y `pnpm outdated`. Revisados CSP, capabilities y el flujo
+tickets/loopback del preview y el terminal. Primera tanda de 20 parches Rust in-range en `Cargo.lock`.
 
-### Evidencia recogida (ejecutado 2026-11-29; cruda en /tmp/opencode/audit-2026-11-29/)
+### Bump de Tauri 2.13.0 (segunda tanda, mismo 2026-11-29)
 
-- `cargo tree -i glib` (src-tauri): `glib 0.18.5`; `atk/gdk/gtk/webkit2gtk 0.18`, `wry 0.57.3`, `tao 0.37.3`,
-  `muda 0.20.0`, `tauri 2.12.7`, `tauri-plugin-{dialog 2.8.4,fs 2.7.1,notification 2.8.1,process 2.4.0,updater 2.14.1}`,
-  `tauri-runtime 2.12.4`, `tauri-runtime-wry 2.12.5`, `tauri-build/codegen/macros 2.7.6`, `tauri-plugin 2.7.4`,
-  `gtk-rs 0.18`, `webkit2gtk 2.0.2`, `javascriptcore-rs 1.1.2`, `soup3 0.5.0`, `glib-sys 0.18.1`, `glib-macros 0.18.5`.
-  Solo Linux. App no usa `glib`; nadie en árbol ni `~/.cargo/registry` llama `array_iter_str`/`VariantStrIter`.
-- `cargo audit` (instalado `cargo-audit 0.23.0`, RustSec 1571, 541 crates): **0 vulnerabilidades; 6 allowed warnings**:
-  `glib 0.18.5` unsound RUSTSEC-2024-0429 (→ `>=0.20.0`); `chrono 0.4.45`, `proc-macro-error 1.0.4`, `zbus_names 4.3.5`,
-  `zvariant 5.15.1`, `zvariant_derive 5.15.1` unmaintained sin fix. (Inicialmente `cargo audit` no estaba instalado.)
-- `pnpm audit`: sin vulnerabilidades. `pnpm outdated`: ver informe. `pnpm update` ensayado y **revertido**
-  (haría `@babel/runtime 7→8`). `pnpm-lock.yaml` sin cambios. `pnpm install --frozen-lockfile` OK.
-- `gh api repos/RoberPombo/OpenTemplates/dependabot/alerts`: **1 alerta** `#1 open rust glib =0.18.5 GHSA-wrw7-89jp-8q8g
-  medium range>=0.15.0,<0.20.0 patched 0.20.0`. `gh auth status` scopes `admin:public_key,gist,read:org,repo`
-  **sin `security_events`**; lectura OK (repo público + `repo`); no se descarta ni escribe nada. `gh` solo lectura en sandbox.
-- `cargo update --dry-run [--verbose]`; `cargo metadata`. **`tauri 2.13.0` estable** (`gtk ^0.19`, `wry ^0.58.2`,
-  `tao ^0.38`, `webkit2gtk ^3`, `rust_version 1.92`; sandbox Rust **1.90.0**); `wry 0.58.2`; `gtk 0.19.0`;
-  `webkit2gtk 3.0.0`; `glib 0.22.11`; `sha2 0.11.2` app-directa `0.10.9` no en rango `sha2="0.10"`.
-- Versiones npm `@tauri-apps/*`; `@opencode/client 2.3.2` (lib) vs opencode server **v2.4.2**.
-- CSP `capabilities` re-leídas; `Cargo.lock`; `docs/releases.md`/`docs/seguridad.md`.
+- Toolchain: `rustup update stable` → `rustc 1.100.1` (antes 1.90.0).
+- **`tauri 2.13.0`**: `gtk 0.19.0`, `glib 0.22.11`, `wry 0.58.2`, `tao 0.38.0`, `muda 0.22.0`,
+  `webkit2gtk 3.0.0`, `tauri-build/codegen/macros 2.8.0`, `tauri-plugin 2.8.0`; plugins dialog/fs/notification/
+  process/updater alineados. **Cierra GHSA-wrw7-89jp-8q8g / RUSTSEC-2024-0429** (`glib >= 0.20`).
+- **Bloqueo resuelto:** `tauri-plugin-dialog 2.8.4` (rfd 0.17 `gtk3`) chocaba con `gtk-sys 0.19`
+  (`links = "gtk-3"`). Se pasa a `default-features = false, features = ["xdg-portal"]`: en Linux los diálogos
+  usan **`xdg-desktop-portal`** (requisito de runtime: portal + backend GNOME/KDE), sin enlazar GTK3. Windows/macOS
+  sin cambio. **Pendiente verificación GUI de los diálogos y de CSP.**
+- **npm seguro aplicado:** `@tauri-apps/api`/`cli` 2.13.0, `@types/react` 19.3.3, `vitest`/`coverage` 5.1.2,
+  `oxlint` 1.95.0, `oxfmt` 0.80.0, `vite` 8.4.0. `pnpm audit` 0. `@opencode/client` 2.4.2 **no**: bundle
+  512.55 → 515.31 kB (> 515). `rollup-plugin-visualizer` 7 major y `sha2` 0.11 major: no.
+- **Ajustes clippy Rust 1.100** (sin cambio de comportamiento): `values_mut()`, `sort_by_key`, `while let`.
+- `cargo audit` tras el bump: **0 vulnerabilidades**; quedan 4 *unmaintained* (`chrono`, `zbus_names`, `zvariant`,
+  `zvariant_derive`) sin fix. `glib` y `proc-macro-error` ya no aparecen.
 
-### glib GHSA-wrw7-89jp-8q8g — conclusión
+### Gate (verde, ejecutada aquí)
 
-Aviso `RUSTSEC-2024-0429`, `glib`, **medium/unsound**, no CVE-RCE. **Aplica por rango** (`0.18.5 < 0.20.0`, Linux)
-pero **no es explotable**: `VariantStrIter` (`impl_get` pasa `&p` no `&mut p` a `g_variant_get_child`, `CStr::from_ptr`
-NULL → `panic`; funciones `next/nth/last/next_back/nth_back`; `patched >=0.20.0`; `unaffected <0.15.0`) **sin callers**.
-**No hay parche in-range.** **Sigue abierto en Dependabot.** Todo `glib` **actualizado** (id
-`fca14c47-dd85-46d6-b0ac-e6723f224d51`, no completado). **NO accionable ahora; hay que esperar.** Cambio respecto al
-todo 2026-11-24: **`tauri 2.13.0` ya es estable y cerraría el aviso** vía `gtk-rs 0.19`+`glib>=0.20`, pero exige
-**Rust 1.92** + **cambio de Tauri** + plan + aprobación → **propuesta P1, no aplicada**. `wry 0.57.3→0.57.4` in-range
-**no aplicado** (conservador; no cierra) → propuesto. Alternativa administrativa: descartar en UI como *vulnerable code not in execute
-path* (scope `security_events`; no hecho). `wry`/`tauri`/`gtk-rs` no se tocan sin aprobación.
-
-### Parches seguros aplicados (sin commitear; patch/minor in-range; puerta verde)
-
-Solo `src-tauri/Cargo.lock`. `anyhow→1.0.105`; `brotli-decompressor→6.4.0`;
-`cc→1.12.0`; `constant_time_eq→0.6.2`; `cookie→0.18.3`; `crc32fast→1.5.6`; `find-msvc-tools→0.1.16`; `hashbrown→0.17.2`;
-`hyper→1.13.0`; `ipnet→2.12.3`; `jiff→1.0.3`; `jiff-core→1.0.2`; `jiff-static→1.0.3`; `plist→1.10.5`;
-`sha2(0.11)→0.11.2`; `toml→1.2.3+spec-1.1.0`; `toml_edit→0.25.21+spec-1.1.0`; `toml_parser→1.1.7+spec-1.1.0`;
-`zip→9.9.0`; `zlib-rs→0.6.9`. `glib 0.18.5`, `tauri 2.12.7`, `tauri-*`, `wry 0.57.3`, `tao`, `gtk*`, `webkit*`, `tauri-plugin-*`,
-`sha2(app 0.10.9)`, npm sin cambios. No se relaja CSP ni permisos. No se commitea.
-
-### Propuestas (no aplicadas; aprobación + plan si piden)
-
-P1 bump Tauri 2.12.7→2.13.0 (+Rust 1.92; gtk-rs 0.19/glib 0.20; `@tauri-apps/*` 2.13.0; re-test GUI/CSP/IPC; cierra H1);
-P2 `sha2 0.10.9→0.11.2` (major app); P3 `@opencode/client 2.3.2→2.4.2` (+re-verificar PTY/ticket); P4 npm dev
-patch/minor exact-pinned fuera de rango; P5 informativos `chrono`/`proc-macro-error`/`zbus_*` sin fix; P6 administrativo
-(descartar `glib` UI; rotar `RELEASE_PLEASE_TOKEN`; guardar `updater.key(+password)`; revisar Dependabot/CodeQL; GHAS).
-CSP/capabilities: solo estrechar. **Si un cambio de dependencias pide un plan, se para y se propone.**
-
-### Puerta (verde, ejecutada aquí)
-
-`pnpm check` 913/913; `pnpm build` OK; `cargo test --locked` **131 passed, 2 ignored**; `cargo clippy --all-targets
---locked -- -D warnings` limpio; `pnpm install --frozen-lockfile`; `cargo audit` 0 vulns; `pnpm audit` 0.
+`pnpm check` 913/913; `pnpm build` OK; `pnpm check:bundle` **512.55 kB / 515**; `cargo build --locked` OK;
+`cargo test --locked` **131 passed, 2 ignored**; `cargo clippy --all-targets --locked -- -D warnings` limpio;
+`cargo audit` 0 vulns; `pnpm audit` 0.
 
 ### No verificado aquí
 
-CSP/`connect-src`/preview remoto/capabilities **no verificados GUI** (sandbox no abre ventana); verificación manual
-`docs/seguridad.md` + `docs/verificacion-manual-paridad.md`; `docs/seguridad.md` pendientes preexistentes intactos.
-**No commiteado, no publicado.** Sin permiso explícito no se commitea. Convención español prefijo convencional.
+CSP/`connect-src`/preview remoto/capabilities y **diálogos `xdg-portal`** no verificados GUI (sandbox no abre
+ventana); verificación manual `docs/seguridad.md` + `docs/verificacion-manual-paridad.md`. `docs/seguridad.md`
+pendientes preexistentes intactos. Convención: commits en español con prefijo convencional.

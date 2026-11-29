@@ -13,6 +13,10 @@
 - **Evidencia cruda:** ficheros en `/tmp/opencode/audit-2026-11-29/` (`cargo-tree-i-glib.txt`, `cargo-audit.txt`,
   `cargo-update-dry-run.txt`, `pnpm-audit.txt`, `pnpm-outdated.txt`, `dependabot-alerts.json`). No se commitean.
 
+> **Actualización (mismo 2026-11-29): bump de Tauri 2.13.0 aplicado.** El aviso de `glib` queda **cerrado**
+> (`glib 0.22.11`). Detalle, motivo del cambio de backend de diálogo en Linux y gate en §"Actualización
+> 2026-11-29: bump de Tauri 2.13.0". Las secciones originales se conservan como registro de la auditoría previa.
+
 ---
 
 ## Resumen ejecutivo
@@ -22,23 +26,23 @@
    no se usa en ningún sitio del árbol ni en el código de la app**. El aviso **aplica por rango de versión**
    (`>=0.15.0, <0.20.0`) pero **no es explotable en esta aplicación**; el riesgo práctico actual es **nulo**
    (el fallo sería un `panic`/abort por `NULL`, solo Linux, no fuga de datos ni RCE remoto). El parche
-   `glib >=0.20.0` exige **gtk-rs 0.19+**, que la versión actual `tauri 2.12.7` no trae.
-2. **Cambio respecto al todo del 2026-11-24:** hoy (2026-11-29) **`tauri 2.13.0` ya es estable** y **usa
-   `gtk ^0.19` + `wry ^0.58.2`**, lo que **cerraría el aviso** (`glib` → `>=0.20`, `webkit2gtk 3` → `glib 0.22`),
-   **pero** `tauri 2.13.0` **exige Rust 1.92** (sandbox tiene Rust 1.90.0) y es un **cambio de Tauri que requiere
-   aprobación**. No hay ningún parche **dentro de rango** que cierre el aviso. Sigue siendo la única opción
-   conocida para cerrarlo, y se **propone, no se aplica**.
-3. **`cargo audit` (RustSec, 1571 avisos, 541 crates): 0 vulnerabilidades.** 6 *warnings* no bloqueantes:
-   `glib` (unsound, arriba) + 5 *unmaintained* (`chrono`, `proc-macro-error`, `zbus_names`, `zvariant`,
-   `zvariant_derive`) **sin fix disponible**, todos transitivos.
-4. **`pnpm audit`: sin vulnerabilidades conocidas.** npm no ofrece parche patch/minor dentro de rango porque
-   las dependencias directas están **exact-pinned** (`save-exact=true`; única excepción `rollup-plugin-visualizer` `^6.0.11`,
-   sin 6.x más nuevo). `pnpm outdated` lista saltos
-   **fuera de rango** (la mayoría `@tauri-apps/*`, resto dev) → **no se aplican** sin aprobación.
-5. **Dependabot (GitHub): 1 alerta abierta** = `glib =0.18.5`, `GHSA-wrw7-89jp-8q8g`, media, `src-tauri/Cargo.lock`.
-   **Sin scope `security_events`** en el token de `gh`, pero la **lectura** funcionó (repo público + scope `repo`).
-   **No se descarta la alerta** (requiere permiso explícito; sugerencia: descartar en la UI como *vulnerable
-   code not in execute path*).
+   `glib >=0.20.0` exige **gtk-rs 0.19+**, que `tauri 2.12.7` no trae. **Resuelto el mismo 2026-11-29** con el
+   bump a `tauri 2.13.0` (`glib 0.22.11`); ver §"Actualización".
+2. **Actualización disponible y aplicada:** `tauri 2.13.0` (estable) usa `gtk ^0.19` + `wry ^0.58.2` +
+   `webkit2gtk 3` y **cierra el aviso**. Se ha subido con la toolchain estable actual (`rustc 1.100.1`) y se ha
+   verificado: `glib 0.22.11`, `gtk 0.19.0`, `wry 0.58.2`, `tauri 2.13.0`, `cargo audit` **sin el aviso de glib**.
+   El detalle del *bloqueo intermedio* (el plugin de diálogo y `rfd`) y su solución (`xdg-portal`) está en
+   §"Actualización".
+3. **`cargo audit`: 0 vulnerabilidades.** Tras el bump quedan **4 *warnings* no bloqueantes**, todos
+   *unmaintained* y sin fix: `chrono`, `zbus_names`, `zvariant`, `zvariant_derive` (transitivos). `glib` y
+   `proc-macro-error` ya no aparecen.
+4. **`pnpm audit`: sin vulnerabilidades conocidas.** Se aplicaron los saltos seguros disponibles
+   (`@tauri-apps/api`/`cli` 2.13.0, `@types/react` 19.3.3, `vitest`/`coverage` 5.1.2, `oxlint` 1.95.0, `oxfmt` 0.80.0,
+   `vite` 8.4.0). `@opencode/client` 2.4.2 **no** se aplica: sube el bundle inicial por encima del presupuesto
+   (512.55 → 515.31 kB; tope 515). `rollup-plugin-visualizer` 7 es major: no.
+5. **Dependabot (GitHub): la alerta de `glib` deja de aplicar** con `glib 0.22.11` y debería cerrarse sola al
+   actualizar `src-tauri/Cargo.lock` en la rama por defecto. La lectura funcionó sin scope `security_events`
+   (repo público + `repo`); no se ha escrito/descartado nada.
 6. **CSP intacta**, sin `unsafe-inline`/`unsafe-eval` en `script-src`, `frame-src` acotado a loopback,
    `connect-src` acotado a loopback + IPC. **Capabilities mínimas** (`core:default`, `dialog:default`,
    `updater:default`, `process:allow-restart`, `notification:default`). **No hay IPC remoto** ni
@@ -48,19 +52,64 @@
    upstream validado anti-SSRF/DNS-rebinding + tamaños/timeouts), terminal (servidor `opencode` en `127.0.0.1`
    puerto aleatorio + contraseña aleatoria + **ticket efímero de un solo uso de 60 s** del servidor + WebSocket
    loopback + CORS acotado), ficheros de sesión y artefactos con allowlist y topes.
-8. **Parches seguros aplicados:** 20 paquetes Rust **dentro de rango** en `src-tauri/Cargo.lock`
-   (ver §"Parches aplicados"). **No** se toca `tauri`, `tauri-*`, `wry`, `tao`, `gtk*`, `glib*`, `webkit2gtk*`,
-   `tauri-plugin-*`, `sha2` de la app, ni **ningún paquete npm**. **No** se modifica CSP ni `capabilities/`.
-   **Puerta verde.** (`wry 0.57.3→0.57.4`, `wry→0.58.2`, `tauri→2.13.0`, ... in-range/no-in-range **no aplicados**;
-   se proponen.)
-9. **Nada se commitea ni se publica.** Cambios listos en el árbol; propuestas pendientes de aprobación en
-   §"Propuestas". Si un cambio de dependencias pide un **plan**, se para y se propone (ver §"Propuestas").
+8. **Cambios aplicados:** 20 parches Rust in-range (primera tanda) + **bump de Tauri 2.13.0** (gtk-rs 0.19,
+   glib 0.22.11, wry 0.58.2, tao 0.38, muda 0.22) + actualizaciones npm seguras. `tauri-plugin-dialog` pasa a
+   `default-features=false, features=["xdg-portal"]` en Linux (ver §"Actualización"). **No** se toca CSP ni
+   `capabilities/`; **no** se sube `sha2` 0.11 (major), `@opencode/client` 2.4.2 (bundle) ni
+   `rollup-plugin-visualizer` 7 (major). **Puerta verde.**
+9. **Se commitea y se actualiza la PR #128** con permiso explícito del usuario. Si un cambio de dependencias
+   pide un **plan**, se para y se propone (ver §"Propuestas").
+
+---
+
+## Actualización 2026-11-29: bump de Tauri 2.13.0
+
+Autorizado por el usuario ("haz el bump y revisa dependencias seguras"). Objetivo: cerrar H1.
+
+### Bloqueo intermedio y solución
+
+`tauri 2.13.0` exige `gtk ^0.19`, pero `tauri-plugin-dialog 2.8.4` (última) arrastra `rfd 0.17.2`, que con su
+feature por defecto `gtk3` enlaza `gtk-sys 0.18` → **conflicto de `links = "gtk-3"`** contra `gtk-sys 0.19`.
+No es un fallo del árbol: es incompatibilidad upstream mientras `rfd`/`tauri-plugin-dialog` no suban a gtk-rs 0.19.
+
+Solución aplicada: `tauri-plugin-dialog = { version = "2", default-features = false, features = ["xdg-portal"] }`.
+`rfd` deja de enlazar GTK3 en Linux y usa el **portal XDG** (`ashpd`/zbus). En Windows/macOS no cambia nada
+(`gtk3`/`xdg-portal` son features Linux). **Requisito de runtime en Linux:** `xdg-desktop-portal` + un backend
+(GNOME/KDE) para los diálogos nativos; en un escritorio normal ya está. **Pendiente de verificación GUI** (aquí no
+se abre ventana).
+
+### Versiones tras el bump
+
+`tauri 2.13.0`, `tauri-build/codegen/macros 2.8.0`, `tauri-runtime(-wry) 2.13.0`, `tauri-utils 2.11.0`,
+`tauri-plugin 2.8.0`, `wry 0.58.2`, `tao 0.38.0`, `muda 0.22.0`, `gtk 0.19.0`, `gdk 0.19.0`, `atk 0.19.0`,
+`glib 0.22.11`, `webkit2gtk 3.0.0`, `javascriptcore-rs 2.0.0`, `soup3 0.9.x`; plugins `dialog 2.8.4`,
+`fs 2.7.1`, `notification 2.8.1`, `process 2.4.0`, `updater 2.14.1`; `rfd 0.17.2` con `xdg-portal`. Toolchain
+`rustc 1.100.1` (estable; antes 1.90.0). **`glib 0.22.11 >= 0.20.0` → GHSA-wrw7-89jp-8q8g / RUSTSEC-2024-0429
+deja de aplicar.**
+
+### Dependencias revisadas
+
+- **Cargo:** bump Tauri/gtk-rs (arriba) + `cargo update` in-range. `cargo audit`: **0 vulnerabilidades**;
+  ya **no** aparecen `glib` ni `proc-macro-error`; quedan 4 *unmaintained* sin fix (`chrono`, `zbus_names`,
+  `zvariant`, `zvariant_derive`).
+- **npm (seguro):** `@tauri-apps/api 2.13.0`, `@tauri-apps/cli 2.13.0`, `@types/react 19.3.3`,
+  `vitest`/`@vitest/coverage-v8 5.1.2`, `oxlint 1.95.0`, `oxfmt 0.80.0`, `vite 8.4.0`. `pnpm audit`: 0.
+- **No aplicado:** `@opencode/client 2.4.2` (bundle 512.55 → 515.31 kB > 515; se queda 2.3.2),
+  `rollup-plugin-visualizer 7.3.0` (major), `sha2 0.11.2` (major de la app).
+- **Ajustes de código por clippy de Rust 1.100** (sin cambio de comportamiento): `values_mut()` en dos bucles,
+  `sort_by_key` en 5 ordenaciones, `while let` en `dechunk`.
+
+### Gate tras el bump
+
+`pnpm check` 913/913 · `pnpm build` OK · `pnpm check:bundle` **512.55 kB / 515** · `cargo build --locked` OK ·
+`cargo test --locked` **131 passed, 2 ignored** · `cargo clippy --all-targets --locked -- -D warnings` limpio ·
+`cargo audit` 0 vulnerabilidades · `pnpm audit` 0.
 
 ---
 
 ## 1. Hallazgos
 
-### H1 — `glib` 0.18.5, GHSA-wrw7-89jp-8q8g / RUSTSEC-2024-0429 — **MEDIA** — *aplica por versión, no explotable aquí* — **esperar** (propuesta de Tauri)
+### H1 — `glib` 0.18.5, GHSA-wrw7-89jp-8q8g / RUSTSEC-2024-0429 — **MEDIA** — *aplica por versión, no explotable aquí* — **RESUELTO** (Tauri 2.13.0 → glib 0.22.11)
 
 - **Tipo:** `informational = "unsound"`. No es una CVE con explotación remota; RustSec lo marca *unsound*,
   GitHub lo marca *medium* (CVSS v4 6.9 `AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:L/VA:N/...`; el vector GitHub v3 no está poblado, score 0.0).
@@ -81,7 +130,7 @@
   no ocurren. Confirma la premisa del todo ("riesgo actual nulo porque `VariantStrIter` no se usa").
 - **Impacto realista:** sin callers, no hay vía de disparo desde la app. Incluso si se disparara, el efecto es
   **`panic`/abort local del proceso**, no UB explotable remoto, no fuga de datos. Severidad efectiva en este producto: **baja/informativa**; severidad nominal del aviso: **media**.
-- **¿Alguna actualización disponible lo cierra?** **No dentro de rango.** Ver §"Estado de actualización del `glib`".
+- **¿Alguna actualización disponible lo cierra?** Al cierre de esta sección: **no dentro de rango**. **Resuelto** con el bump a `tauri 2.13.0` (`glib 0.22.11`); ver §"Actualización".
 - **Evidencia:**
   - `cargo tree -i glib` (src-tauri): `glib v0.18.5` ← `atk 0.18.2`, `gdk 0.18.2`, `gdk-pixbuf 0.18.5`, `gdkx11 0.18.2`,
     `gio 0.18.4`, `pango 0.18.3`, `cairo-rs 0.18.5`, `gtk 0.18.2`, `soup3 0.5.0`, `javascriptcore-rs 1.1.2`,
@@ -320,29 +369,27 @@ origin-bound/atómicos/no-persistidos; loopback + host-check + anti-rebinding; C
 Comparado con el todo del **2026-11-24** (tauri 2.12.7 última estable; 3.0.0-alpha.6 pinea gtk ^0.18; wry dev pincha
 `webkit2gtk =2.0.2`; webkit2gtk 3.0.0 usa glib 0.22; patch en glib 0.20 exige gtk-rs 0.19+):
 
-| Fuente | Hoy (2026-11-29) |
-| --- | --- |
-| Árbol actual | `tauri 2.12.7`, `wry 0.57.3`, `tao 0.37.3`, `tauri-runtime 2.12.4`, `tauri-runtime-wry 2.12.5`, `muda 0.20.0`, `tauri-plugin-*`, `gtk 0.18.2`, `gdk 0.18.2`, `glib 0.18.5`, `glib-macros 0.18.5`, `glib-sys 0.18.1`, `webkit2gtk 2.0.2`, `javascriptcore-rs 1.1.2`, `soup3 0.5.0`, `gtk-rs 0.18`. **Sin cambio respecto a 2.12.7.** |
-| `cargo update --dry-run` | nada que suba `glib`/`gtk*`/`webkit*`; `wry 0.57.3→0.57.4` **no cierra H1** (`wry 0.57.4` pinea `gtk ^0.18`, `webkit2gtk =2.0.2`; no aplicado); `tauri 2.13.0` **no aplicado** por toolchain + aprobación; `gtk 0.19.0`/`webkit2gtk 3.0.0` disponibles pero **no en rango**. |
-| `tauri 2.13.0` (crates.io, estable) | `gtk ^0.19`, `wry ^0.58.2`, `tao ^0.38`, `tauri-runtime 2.13.0`, `tauri-runtime-wry 2.13.0`, `tauri-build 2.8.0`, **`rust_version = 1.92`**. **Cerraría H1** (`glib >=0.20` / `glib 0.22`). **No aplicado** (Tauri + Rust 1.92 + plan + aprobación). |
-| `wry 0.58.2` (crates.io) | `gtk ^0.19`, `gdkx11 ^0.19`, `webkit2gtk ^3`, `javascriptcore-rs ^2`, `soup3 ^0.9`. **Cerraría H1** vía Tauri; no alcanzable sin bump `tauri`. |
-| `gtk-rs` | `gtk 0.19.0` estable; `glib 0.20`/`0.22`. **No en árbol.** |
-| `glib` crates.io | `max_stable 0.22.11`; `patched >=0.20.0`. **No en árbol.** |
-| `cargo audit` (re-scan tras parches) | `glib 0.18.5 RUSTSEC-2024-0429 unsound`, `Solution Upgrade >=0.20.0`. **0 vulnerabilidades.** |
-| Dependabot #1 | sigue `open`, `glib =0.18.5`. **No cerrado.** |
+| Fuente | Antes del bump | Después del bump |
+| --- | --- | --- |
+| Árbol | `tauri 2.12.7`, `wry 0.57.3`, `tao 0.37.3`, `muda 0.20.0`, `gtk 0.18.2`, `glib 0.18.5`, `webkit2gtk 2.0.2` | **`tauri 2.13.0`, `wry 0.58.2`, `tao 0.38.0`, `muda 0.22.0`, `gtk 0.19.0`, `glib 0.22.11`, `webkit2gtk 3.0.0`** |
+| `cargo update --dry-run` | solo `wry 0.57.4`; `tauri 2.13.0` bloqueado por toolchain | sin cambios pendientes relevantes; `sha2 0.11`/`generic-array`/`target-lexicon` fuera de rango |
+| `tauri 2.13.0` | `gtk ^0.19`, `wry ^0.58.2`, `rust_version 1.92`; **cerraría H1** | **aplicado** con `rustc 1.100.1` |
+| `gtk-rs` / `glib` | `gtk 0.19.0` / `glib 0.22.11` disponibles, no en árbol | **en árbol** (`gtk 0.19.0`, `glib 0.22.11`) |
+| `cargo audit` | `glib 0.18.5` unsound | **sin `glib`**; 0 vulnerabilidades, 4 *unmaintained* |
+| Dependabot #1 | `open`, `glib =0.18.5` | deja de aplicar; debería cerrarse sola al actualizar la rama por defecto |
 
-**Conclusión:** H1 **sigue bloqueado por upstream** hasta un bump de Tauri/gtk-rs; **no hay parche in-range**. La
-premisa "nadie llama `VariantStrIter`" sigue verificada. **No accionable ahora; hay que esperar** a `tauri 2.13.0`+
-(+ Rust 1.92 + plan + aprobación) **o** una `wry`/`tauri` que pine `gtk-rs 0.19+` **o** descarte manual en UI.
-**Todo de proyecto actualizado** (id `fca14c47-...`, sigue sin completar; re-evaluar el 2026-11-24 → hoy y la
-disponibilidad de `tauri 2.13.0`).
+**Conclusión:** **H1 resuelto** con el bump a `tauri 2.13.0` (`glib 0.22.11 >= 0.20.0`). La premisa "nadie llama
+`VariantStrIter`" se mantuvo durante todo el periodo en que el aviso aplicó. Ya no hay nada que esperar para el
+`glib`; queda la verificación GUI del diálogo por `xdg-portal` y de CSP. **Todo de proyecto actualizado**
+(id `fca14c47-...`, **completado**).
 
 ---
 
-## Parches aplicados (seguros, patch/minor **dentro de rango**, puerta verde)
+## Parches aplicados, primera tanda (patch/minor **dentro de rango**, puerta verde)
 
-Solo `src-tauri/Cargo.lock`. **No** se tocan `Cargo.toml`, `package.json`, `pnpm-lock.yaml`, CSP, `capabilities/`.
-**No** `tauri`/`tauri-*`/`tao`/`gtk*`/`glib*`/`webkit*`/`tauri-plugin-*`/`sha2(app)`. **No npm.**
+Primera tanda (solo `src-tauri/Cargo.lock`, antes del bump de Tauri). Se completa con §"Actualización 2026-11-29".
+En esta tanda **no** se tocaron `Cargo.toml`, `package.json`, `pnpm-lock.yaml`, CSP, `capabilities/`, ni
+`tauri`/`tauri-*`/`tao`/`gtk*`/`glib*`/`webkit*`/`tauri-plugin-*`/`sha2(app)`.
 
 | Crate | Antes → Después | | Crate | Antes → Después |
 | --- | --- | --- | --- | --- |
@@ -359,29 +406,24 @@ Solo `src-tauri/Cargo.lock`. **No** se tocan `Cargo.toml`, `package.json`, `pnpm
 | `jiff` | 1.0.1 → 1.0.3 | | | |
 | `jiff-core` | 1.0.1 → 1.0.2 | | | |
 
-Notas: `constant_time_eq 0.6.2` lo usa `zip`←`tauri-plugin-updater`;
-`zip 9.9.0`; `sha2 0.11.x` transitiva ≠ `sha2 0.10.9` directa de la app (sin tocar). `glib` **0.18.5 sin cambio**.
-**No** se aplicó `wry 0.57.3→0.57.4` (Tauri-runtime; in-range, propuesto), `wry→0.58.2`, `dom_query 0.29→0.30` (solo llega con `wry 0.57.4`), `tauri→2.13.0`, ni `@babel/runtime 7→8` (revertido; no se aplica `pnpm update` a secas).
+Notas: `constant_time_eq 0.6.2` lo usa `zip`←`tauri-plugin-updater`; `zip 9.9.0`; `sha2 0.11.x` transitiva
+(≠ `sha2 0.10.9` directa de la app). `glib` quedó en **0.18.5** en esta tanda y pasó a **0.22.11** con el bump.
+No se aplicó aquí `@babel/runtime 7→8` (revertido; no se usa `pnpm update` a secas).
 
 ---
 
 ## Propuestas (**no aplicadas**, requieren aprobación; si piden plan, se para y se propone)
 
-- **P1 — Bump de Tauri (cerrar H1).** `tauri 2.12.7 → 2.13.0` (+ `tauri-build/codegen/macros → 2.8.0`, `tauri-plugin 2.8.0`,
-  `tauri-runtime(-wry) → 2.13.0`, `tauri-utils → 2.11.0`, `wry → 0.58.2`, `tao → 0.38`, `gtk-rs → 0.19`/`glib → 0.20`,
-  `webkit2gtk → 3`, `@tauri-apps/api → 2.13.0`, `@tauri-apps/cli → 2.13.0`, plugins npm/cargo alineados), **+ Rust
-  toolchain 1.92**. Cierra `RUSTSEC-2024-0429`. Cambio de Tauri + major transitivos + lockfile + re-build Linux/Win/macOS
-  + re-test GUI/CSP/IPC + `cargo test/clippy` + `pnpm check/build`. **Requiere aprobación + plan.** Mientras tanto H1 se acepta.
-- **P2 — `sha2` app `0.10.9 → 0.11.2`.** major; no en rango `sha2="0.10"`; revisar API; gate. **Requiere aprobación.**
-- **P3 — `@opencode/client 2.3.2 → 2.4.2`.** minor; servidor opencode v2.4.2; re-verificar protocolo PTY/ticket v2.3.0;
-  gate + test terminal. **Requiere aprobación.** (Si cambió API de `connect-token`, ajustar `TerminalGateway`.)
-- **P4 — npm dev patch/minor fuera de rango** (`@types/react`, `vitest`, `@vitest/coverage-v8`, `oxlint`, `oxfmt`, `vite`).
-  exact-pinned; **requieren aprobación**; nada de seguridad conocida. `rollup-plugin-visualizer → 7` major: **no**.
-- **P5 — Cargo informativos.** `chrono`, `proc-macro-error`, `zbus_names`, `zvariant`, `zvariant_derive` sin fix;
-  vigilar upstream / cerrar con P1. **No accionable.**
-- **P6 — Administrativo (no código).** Persona descarta alerta `glib` en UI como *vulnerable code not in execute path*
-  (scope `security_events`); revisar Dependabot/CodeQL; rotar `RELEASE_PLEASE_TOKEN`; guardar `updater.key(+password)`;
-  GHAS opcional. **No se hace aquí.**
+- **P1 — Bump de Tauri (cerrar H1).** **HECHO** el 2026-11-29 (`tauri 2.13.0`, `glib 0.22.11`);
+  ver §"Actualización". Incluye `tauri-plugin-dialog` con `xdg-portal` en Linux.
+- **P2 — `sha2` app `0.10.9 → 0.11.2`.** major; no en rango `sha2="0.10"`; revisar API; gate. **Pendiente de aprobación.**
+- **P3 — `@opencode/client 2.3.2 → 2.4.2`.** minor; servidor opencode v2.4.2, pero **sube el bundle inicial a
+  515.31 kB (> 515)**. Se queda en 2.3.2 hasta trocear un chunk; re-verificar PTY/ticket y presupuesto. **Pendiente.**
+- **P4 — npm:** los dev patch/minor **se aplicaron**; `rollup-plugin-visualizer → 7` major: **no**.
+- **P5 — Cargo informativos.** Quedan `chrono`, `zbus_names`, `zvariant`, `zvariant_derive` (sin fix; `proc-macro-error`
+  desapareció con gtk-rs 0.19). Vigilar upstream. **No accionable.**
+- **P6 — Administrativo (no código).** La alerta de `glib` debería cerrarse sola al actualizar `develop`; revisar
+  Dependabot/CodeQL; rotar `RELEASE_PLEASE_TOKEN`; guardar `updater.key(+password)`; GHAS opcional. **No se hace aquí.**
 - **CSP/capabilities:** cualquier cambio futuro debe **estrechar**, nunca relajar; revisión conjunta `frame-src` +
   allowlist si algún día preview remoto. **No propuesto.** (`docs/seguridad.md`.)
 
