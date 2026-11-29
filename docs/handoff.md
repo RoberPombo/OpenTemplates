@@ -1127,6 +1127,6 @@ preview, HMR/WebSocket por el proxy.
   margen para esta entrega; antes de seguir subiéndolo, `WorkspaceView` (hoy
   inicial) es el candidato natural a chunk lazy.
 - **Puerta de cierre**: `pnpm check`, `pnpm build`, `cargo test` en `src-tauri`,
-  más `pnpm check:bundle`. Pendiente de revisión y merge; no commiteado ni
-  publicado.
+  más `pnpm check:bundle`. Entregado en la rama `feature/pill-todos`, PR #126;
+  pendiente de revisión y merge.
 - Plan: `.agents/plans/pill-todos-agente-4a9326d3b49c0c1a/plan.md`.

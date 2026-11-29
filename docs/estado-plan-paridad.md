@@ -30,7 +30,7 @@ Además, **pill de todos del agente** en `feature/pill-todos`: flag experimental
 `experimental.todo` por workspace, apagado por defecto, y pill en el chat con
 progreso y lista expandible. Se reconstruye del stream correlacionando
 `session.tool.input.started` con `session.tool.called`/`success`, con el historial
-persistido como respaldo. Pendiente de revisión y merge.
+persistido como respaldo. Entregado en el PR #126; pendiente de revisión y merge.
 
 Decisiones que conviene no reabrir sin motivo:
 
