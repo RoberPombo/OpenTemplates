@@ -23,7 +23,6 @@ use serde::Serialize;
 use crate::preview::{Target, connect, host_header, parse_target, validate_preview_host};
 
 const SELECTOR_JS: &str = include_str!("preview-selector.js");
-const SOURCE_NAME: &str = "opentemplates-preview-selector";
 const PROXY_PREFIX: &str = "/__ot__";
 const COOKIE_NAME: &str = "ot_preview";
 const MAX_HEADER_BYTES: usize = 64 * 1024;
@@ -879,7 +878,7 @@ fn rewrite_location(location: &str, shared: &Shared) -> Option<String> {
     };
 
     let target = parse_target(&absolute).ok()?;
-    if !validate_preview_host(&target.host).is_ok() {
+    if validate_preview_host(&target.host).is_err() {
         return None;
     }
     // Solo se puede re-servir lo que el upstream fijo pueda responder.
