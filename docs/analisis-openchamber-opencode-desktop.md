@@ -69,9 +69,10 @@ commands, ni preview, ni commit/PR.
 
 ## Huecos y features candidatas
 
-Todo lo marcado como disponible en SDK existe ya en `@opencode/client` 2.3.2
+Todo lo marcado como disponible en SDK existe ya en `@opencode/client`
 (namespaces `session`, `permission`, `command`, `file`, `pty`, `shell`, `vcs`,
-`worktree`, `usage`, `event`, `mcp`, `skill`, `voice`…). No hace falta fork del motor.
+`worktree`, `usage`, `event`, `mcp`, `skill`, `voice`…). El análisis se hizo con
+2.3.2 y la app usa 2.4.2; no hace falta fork del motor.
 
 ### Fase 1 — barato, alto impacto, sin decisiones de producto
 
@@ -86,13 +87,12 @@ Todo lo marcado como disponible en SDK existe ya en `@opencode/client` 2.3.2
 | 7 | Coste y uso por workspace acumulado | El Inspector da la sesión; falta serie temporal y presupuesto por template | `session.stats`, `usage.limits` | S |
 | 8 | Export/import y fork de sesión | Compartir una sesión reproducible entre templates/workspaces | `session.export/import/fork` | S |
 
-Estado: la fase 1 (#1–#8) está implementada; ver `docs/handoff.md` para el detalle
-y las limitaciones verificadas de cada entrega. De la fase 2 están hechas #9
-(terminal), #10 (carreras multi-run), #11 (objetivos de sesión), #12 (git y PR),
-#13 (preview de la app en marcha), #14 (paleta, atajos y temas) y #15 (MCP en
-caliente); #10 deja pendiente la fusión del resultado ganador, #14 personalizar
-los atajos y #13 el selector de elemento, que no es viable sin un proxy propio
-(ver `docs/preview-viabilidad.md`).
+Estado: las 15 features de las fases 1 y 2 están entregadas, incluidas la fusión
+de la ganadora de la carrera (PR #115), el editor de atajos (PR #125) y el
+selector de elemento con proxy propio (PR #120). El cierre y lo que queda de
+verdad (verificación manual, release y mantenimiento) están en
+`docs/estado-plan-paridad.md`; el estado vigente, en `docs/handoff.md`, y la
+cronología, en `docs/historial-entregas.md`.
 
 ### Fase 2 — el diferenciador propio
 
@@ -162,4 +162,5 @@ OpenTemplates. Quedan **fuera del plan** y no se abordan en esta entrega:
   backend, curación y gobierno de contenido; no es una feature de cliente.
 
 El resto de huecos de la fase 3 y las limitaciones conocidas de cada entrega
-siguen documentados en `docs/handoff.md`.
+están documentados en `docs/historial-entregas.md`; el estado vigente, en
+`docs/handoff.md`.

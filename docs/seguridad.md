@@ -197,5 +197,4 @@ consola pospuestos a fase 2.
 Tests: `preview_proxy.rs` (token, host anti-rebinding, ruta saneada, no
 arbitrario, no-redirección, inyección, `Location`, `Set-Cookie`, CSP, servidor
 real, script) + `preview.rs` sin regresión + TS `element.test.ts` +
-`PreviewDock.test.tsx`. Plan:
-`.agents/plans/selector-elemento-preview-bfa8e896cfd3f1de/plan.md`.
+`PreviewDock.test.tsx`. El plan de la sesión no se versiona.
