@@ -1071,3 +1071,62 @@ preview, HMR/WebSocket por el proxy.
 - **Puerta de cierre**: `pnpm check`, `pnpm build`, `cargo test` en `src-tauri`.
   Entregado en la rama `feature/gc-contextos`, PR #124.
 - Plan: `.agents/plans/gc-contextos-opencode-85babcafeb1dedb0/plan.md`.
+
+## Estado tras pill de todos del agente
+
+- **Objetivo**: activar por workspace la herramienta experimental `todowrite` de
+  opencode y mostrar en el chat el progreso de los todos del agente con una lista
+  expandible. Apagado por defecto; sin el flag, el chat se comporta igual.
+- **Herramienta del servidor** (schema de `@opencode/schema` y binario local
+  opencode v2.4.2): el flag `experimental.todo` registra la herramienta
+  `todowrite` solo si está activo. Su entrada es
+  `{ todos: [{ content: string, status: "pending" | "in_progress" | "completed" |
+  "cancelled" }] }` y la salida repite la lista. Con el flag apagado no hay partes
+  `todowrite`.
+- **Persistencia y config**: nuevo campo `Workspace.experimental_todo` /
+  `experimentalTodo` con `serde(default)` y `false` por defecto. El comando
+  `update_workspace` lo guarda y `config::render_config` escribe
+  `experimental.todo: true` solo cuando está activo, fusionándolo con el resto de
+  claves `experimental` de la config global. Con el flag apagado no se añade la
+  clave: los workspaces existentes conservan su config y su huella. Ajustes →
+  Workspace → Experimental tiene el interruptor y el aviso de función
+  experimental.
+- **Reconstrucción fiable**: sí es fiable, pero no basta con
+  `session.tool.called`, que trae `id` e `input` pero no el nombre de la
+  herramienta. El nombre llega en `session.tool.input.started` (`id` + `name`), y
+  la confirmación en `session.tool.success`. El reducer correlaciona por `id`,
+  guarda la entrada de `called` como pendiente y solo publica la lista con
+  `success`. El historial persistido trae la parte completa
+  (`content[].name === "todowrite"` y `state.input.todos`), así que la recarga
+  incremental al cerrar turno corrige eventos perdidos y cubre turnos anteriores.
+  No hay polling ni peticiones nuevas.
+- **Dominio**: `src/domain/chat/todos.ts` (`TodoStatus`, `AgentTodo`,
+  `toAgentTodos`, `latestTodoList`, `todoProgress`). `ToolActivity` adjunta
+  `todos` solo en `todowrite` completado; `ChatStreamState` añade `todos`,
+  `todoToolNames` y `pendingTodos`. `useChat` expone `todos` (stream en vivo o
+  última lista del historial).
+- **UI**: `TodoPill` en la barra del composer, junto al chip de objetivo, solo si
+  `workspace.experimentalTodo` y la lista no está vacía. Muestra
+  `completados/total`, resumen por estado y lista expandible con estados. Estilos
+  en `styles.css`; sin dependencias nuevas.
+- **Límite conocido**: activar el flag altera la huella del contexto, así que el
+  servidor en marcha sigue con la config anterior y las sesiones del contexto
+  anterior no aparecen en la vista nueva (siguen en su contexto; desactivar el flag
+  vuelve a la huella original). El aviso de Ajustes lo explica y pide reiniciar el
+  workspace; no se para ni se reinicia automáticamente para no cortar sesiones,
+  PTYs ni permisos. Es el mismo comportamiento que otros cambios de config del
+  contexto (skills o perfil), no una regresión de este flag.
+- **Tests**: nueva `src/domain/__tests__/chatTodos.test.ts`; extensiones de
+  `chatMessages.test.ts`, `chatStream.test.ts`, `Chat.test.tsx`,
+  `TodoPill.test.tsx` (nueva), `useWorkspaceSettingsForm.test.tsx`,
+  `SettingsDialog.test.tsx`, `usecases.test.ts` y `config::tests` de Rust. El caso
+  clave del reducer es `input.started` → `called` → `success`; un `failed` o la
+  falta del nombre no publican nada.
+- **Presupuesto de bundle**: el inicial queda en 513.55 kB. Se sube
+  `DEFAULT_BUDGET_KB` de 510 a 515 kB en `scripts/check-bundle-budget.mjs` con
+  margen para esta entrega; antes de seguir subiéndolo, `WorkspaceView` (hoy
+  inicial) es el candidato natural a chunk lazy.
+- **Puerta de cierre**: `pnpm check`, `pnpm build`, `cargo test` en `src-tauri`,
+  más `pnpm check:bundle`. Pendiente de revisión y merge; no commiteado ni
+  publicado.
+- Plan: `.agents/plans/pill-todos-agente-4a9326d3b49c0c1a/plan.md`.

@@ -77,6 +77,7 @@ export class TauriWorkspaceGateway implements WorkspaceGateway {
     mcpNames: string[];
     skills: SkillRef[];
     model: string | null;
+    experimentalTodo: boolean;
   }): Promise<ConfigOutcome> {
     return call(api.updateWorkspace(input));
   }

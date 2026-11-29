@@ -14,6 +14,8 @@ export interface WorkspaceGateway {
     mcpNames: string[];
     skills: SkillRef[];
     model: string | null;
+    /** Activa la herramienta experimental `todowrite` en el workspace. */
+    experimentalTodo: boolean;
   }): Promise<ConfigOutcome>;
   setDisabled(input: {
     id: string;

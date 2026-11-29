@@ -761,3 +761,50 @@ describe("Chat — objetivo de sesión", () => {
     expect(screen.getByText("pausado")).toBeInTheDocument();
   });
 });
+
+describe("Chat — todos del agente", () => {
+  const messagesWithTodos = [
+    { type: "user", id: "u1", text: "hazlo", time: { created: 1 } },
+    {
+      type: "assistant",
+      id: "a1",
+      content: [
+        { type: "text", text: "voy" },
+        {
+          type: "tool",
+          id: "todo-1",
+          name: "todowrite",
+          state: {
+            status: "completed",
+            input: {
+              todos: [
+                { content: "Leer", status: "completed" },
+                { content: "Escribir", status: "in_progress" },
+              ],
+            },
+          },
+        },
+      ],
+      time: { created: 2 },
+    },
+  ];
+
+  test("con el flag apagado no pinta el pill aunque haya todowrite en el historial", async () => {
+    const { client } = renderChat({ messages: messagesWithTodos });
+    await ready(client);
+    await screen.findByText("voy");
+    expect(screen.queryByRole("button", { name: /Todos/ })).not.toBeInTheDocument();
+  });
+
+  test("con el flag activo pinta el progreso y la lista expandible", async () => {
+    const user = userEvent.setup();
+    renderChat({ messages: messagesWithTodos }, makeWorkspace({ experimentalTodo: true }));
+    await screen.findByText("voy");
+
+    const pill = await screen.findByRole("button", { name: /Todos/ });
+    expect(pill).toHaveTextContent("1/2");
+    await user.click(pill);
+    expect(screen.getByText("Leer")).toBeInTheDocument();
+    expect(screen.getByText("Escribir")).toBeInTheDocument();
+  });
+});

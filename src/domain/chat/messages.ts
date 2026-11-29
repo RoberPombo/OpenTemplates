@@ -2,12 +2,15 @@
  * Mapeo de mensajes del servidor opencode al modelo de chat de la UI.
  * Contrato estructural en la frontera: el payload crudo se tipa aquí, sin `any`.
  */
+import { toAgentTodos, type AgentTodo } from "./todos";
 
 export type ToolActivity = {
   id: string;
   name: string;
   status: "running" | "completed" | "error";
   detail: string;
+  /** Solo en `todowrite` completado: lista parseada o `null` si es inválida. */
+  todos?: AgentTodo[] | null;
 };
 
 export type ChatMessage = {
@@ -82,11 +85,13 @@ export function toToolActivity(part: RawPart, index: number): ToolActivity {
       : state.status === "running" || state.status === "streaming"
         ? "running"
         : "completed";
+  const name = part.name ?? "tool";
   return {
-    id: part.id ?? `${part.name ?? "tool"}-${index}`,
-    name: part.name ?? "tool",
+    id: part.id ?? `${name}-${index}`,
+    name,
     status,
     detail: toolDetail(state),
+    ...(name === "todowrite" && status === "completed" ? { todos: toAgentTodos(state.input) } : {}),
   };
 }
 

@@ -114,6 +114,10 @@ pub struct Workspace {
     /// recrear la rama al reparar un worktree `missing`.
     #[serde(default)]
     pub base_branch: Option<String>,
+    /// Activa la herramienta experimental `todowrite` del servidor
+    /// (`experimental.todo` en la config generada). Apagado por defecto.
+    #[serde(default)]
+    pub experimental_todo: bool,
     /// Huella del contexto materializado que usa el workspace. `None` hasta que
     /// se materializa por primera vez (workspaces migrados desde el modelo anterior).
     #[serde(default)]

@@ -210,6 +210,20 @@ pub fn render_config(
     if let Some(tools) = lock.and_then(|lock| lock.tools.clone()) {
         root["tools"] = tools;
     }
+
+    // El flag de todos es por workspace y opt-in: solo se escribe cuando está
+    // activo. Así un workspace existente con el flag apagado conserva su config
+    // y su huella, y no se crea un contexto nuevo al actualizar la app.
+    if workspace.experimental_todo {
+        let mut experimental = root
+            .get("experimental")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        experimental.insert("todo".into(), Value::Bool(true));
+        root["experimental"] = Value::Object(experimental);
+    }
+
     if let Some(lock) = lock {
         let paths: Vec<String> = lock.plugins.iter().map(|p| p.path.clone()).collect();
         if !paths.is_empty() {
@@ -615,6 +629,30 @@ mod tests {
                 .iter()
                 .any(|rule| rule["action"] == "bash" && rule["effect"] == "allow")
         );
+    }
+
+    #[test]
+    fn writes_the_experimental_todo_flag_per_workspace() {
+        let global = json!({
+            "experimental": {
+                "artifacts": true
+            }
+        });
+
+        let (config, _) = render_config(&workspace(), None, &global);
+        assert!(config["experimental"].get("todo").is_none());
+        assert_eq!(config["experimental"]["artifacts"], true);
+
+        // Apagado con una global sin `experimental` no añade la clave: la
+        // huella de un workspace existente no cambia.
+        let (without_experimental, _) = render_config(&workspace(), None, &json!({}));
+        assert!(without_experimental.get("experimental").is_none());
+
+        let mut enabled = workspace();
+        enabled.experimental_todo = true;
+        let (config, _) = render_config(&enabled, None, &global);
+        assert_eq!(config["experimental"]["todo"], true);
+        assert_eq!(config["experimental"]["artifacts"], true);
     }
 
     #[test]

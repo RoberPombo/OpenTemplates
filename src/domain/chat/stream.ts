@@ -14,6 +14,7 @@ import {
   type AgentOption,
   type ModelOption,
 } from "./selection";
+import { toAgentTodos, type AgentTodo } from "./todos";
 
 export type StreamPart = {
   id: string;
@@ -32,6 +33,12 @@ export type ChatStreamState = {
   appliedModel: string;
   appliedAgent: string;
   error: string | null;
+  /** Última lista confirmada de `todowrite` en este turno. */
+  todos: AgentTodo[] | null;
+  /** Id de herramienta cuyo nombre es `todowrite`, visto en `input.started`. */
+  todoToolNames: Record<string, string>;
+  /** Entrada de `todowrite` vista en `called`, pendiente de `success`. */
+  pendingTodos: Record<string, AgentTodo[]>;
 };
 
 export type ChatEvent = {
@@ -56,6 +63,9 @@ export function initialChatStreamState(init: {
     appliedModel: "",
     appliedAgent: "",
     error: null,
+    todos: null,
+    todoToolNames: {},
+    pendingTodos: {},
   };
 }
 
@@ -165,18 +175,86 @@ export function applyChatEvent(
         reload: false,
       };
     }
-    case "session.tool.called":
-      return { state: { ...state, liveTools: state.liveTools + 1 }, reload: false };
+    case "session.tool.input.started": {
+      const id = typeof data.id === "string" ? data.id : null;
+      if (!id || data.name !== "todowrite" || state.todoToolNames[id] === "todowrite") {
+        return unchanged;
+      }
+      return {
+        state: {
+          ...state,
+          todoToolNames: { ...state.todoToolNames, [id]: "todowrite" },
+        },
+        reload: false,
+      };
+    }
+    case "session.tool.called": {
+      const id = typeof data.id === "string" ? data.id : null;
+      const todos = id && state.todoToolNames[id] === "todowrite" ? toAgentTodos(data.input) : null;
+      return {
+        state: {
+          ...state,
+          liveTools: state.liveTools + 1,
+          ...(id && todos ? { pendingTodos: { ...state.pendingTodos, [id]: todos } } : {}),
+        },
+        reload: false,
+      };
+    }
+    case "session.tool.success": {
+      const id = typeof data.id === "string" ? data.id : null;
+      if (!id || (!state.todoToolNames[id] && !state.pendingTodos[id])) return unchanged;
+      const pending = state.pendingTodos[id];
+      const { [id]: _pending, ...pendingTodos } = state.pendingTodos;
+      const { [id]: _name, ...todoToolNames } = state.todoToolNames;
+      return {
+        state: {
+          ...state,
+          ...(pending ? { todos: pending } : {}),
+          pendingTodos,
+          todoToolNames,
+        },
+        reload: false,
+      };
+    }
+    case "session.tool.failed": {
+      const id = typeof data.id === "string" ? data.id : null;
+      if (!id || (!state.todoToolNames[id] && !state.pendingTodos[id])) return unchanged;
+      const { [id]: _pending, ...pendingTodos } = state.pendingTodos;
+      const { [id]: _name, ...todoToolNames } = state.todoToolNames;
+      return { state: { ...state, pendingTodos, todoToolNames }, reload: false };
+    }
     case "session.execution.started":
-      return { state: { ...state, busy: true, liveTools: 0 }, reload: false };
+      return {
+        state: {
+          ...state,
+          busy: true,
+          liveTools: 0,
+          todoToolNames: {},
+          pendingTodos: {},
+        },
+        reload: false,
+      };
     case "session.idle":
     case "session.execution.succeeded":
     case "session.execution.interrupted":
-      return { state: { ...state, busy: false, liveTools: 0 }, reload: true };
+      return {
+        state: { ...state, busy: false, liveTools: 0, todoToolNames: {}, pendingTodos: {} },
+        reload: true,
+      };
     case "session.execution.failed": {
       const error = data.error as { message?: string; name?: string } | undefined;
       const message = error?.message ?? error?.name ?? "La ejecución falló";
-      return { state: { ...state, busy: false, liveTools: 0, error: message }, reload: true };
+      return {
+        state: {
+          ...state,
+          busy: false,
+          liveTools: 0,
+          error: message,
+          todoToolNames: {},
+          pendingTodos: {},
+        },
+        reload: true,
+      };
     }
     default:
       return unchanged;
@@ -223,6 +301,9 @@ export function chatStreamReducer(
         error: null,
         appliedModel: "",
         appliedAgent: "",
+        todos: null,
+        todoToolNames: {},
+        pendingTodos: {},
       };
     case "workspaceChanged":
       return {

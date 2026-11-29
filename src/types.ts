@@ -41,6 +41,8 @@ export type Workspace = {
   models: string[];
   /** Base guardada con la que se creó el worktree; para reparar `missing`. */
   baseBranch?: string | null;
+  /** Activa la herramienta experimental `todowrite` en este workspace. */
+  experimentalTodo?: boolean;
   /** Huella del contexto materializado que sirve el workspace. */
   contextHash?: string | null;
   createdAt: number;

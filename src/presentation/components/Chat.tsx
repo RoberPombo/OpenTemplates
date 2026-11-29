@@ -19,6 +19,7 @@ import { ModelInfoCard } from "./ModelInfoCard";
 import { RequestDock } from "./RequestDock";
 import { GoalChip } from "./GoalChip";
 import { GoalDialog } from "./GoalDialog";
+import { TodoPill } from "./TodoPill";
 import { SLASH_MENU_ID, SlashMenu, slashOptionId } from "./SlashMenu";
 import { AsyncSearchableSelect, Select } from "./ui";
 
@@ -70,6 +71,7 @@ export function Chat({
   const {
     sessionId,
     messages,
+    todos,
     permissions,
     forms,
     requestError,
@@ -465,6 +467,9 @@ export function Chat({
                 >
                   <PlusIcon />
                 </button>
+                {workspace.experimentalTodo && todos && todos.length > 0 && (
+                  <TodoPill todos={todos} />
+                )}
                 {goal ? (
                   <GoalChip goal={goal} onOpen={() => setGoalOpen(true)} />
                 ) : (

@@ -54,6 +54,35 @@ describe("toToolActivity", () => {
       "pnpm test",
     );
   });
+
+  test("todowrite completado adjunta la lista parseada", () => {
+    const todos = [
+      { content: "Leer", status: "completed" },
+      { content: "Escribir", status: "pending" },
+    ];
+    const activity = toToolActivity(
+      {
+        id: "todo-1",
+        name: "todowrite",
+        state: { status: "completed", input: { todos } },
+      },
+      0,
+    );
+    expect(activity.todos).toEqual(todos);
+  });
+
+  test("todowrite no completado o inválido no publica una lista engañosa", () => {
+    expect(
+      toToolActivity({ name: "todowrite", state: { status: "running", input: { todos: [] } } }, 0)
+        .todos,
+    ).toBeUndefined();
+    expect(
+      toToolActivity({ name: "todowrite", state: { status: "completed", input: {} } }, 0).todos,
+    ).toBeNull();
+    expect(
+      toToolActivity({ name: "bash", state: { status: "completed", input: {} } }, 0).todos,
+    ).toBeUndefined();
+  });
 });
 
 describe("toChatMessages", () => {

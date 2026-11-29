@@ -1,6 +1,12 @@
 // @vitest-environment node
 import { describe, expect, test } from "vitest";
-import { applyChatEvent, initialChatStreamState, type ChatStreamState } from "../chat/stream";
+import {
+  applyChatEvent,
+  chatStreamReducer,
+  initialChatStreamState,
+  type ChatStreamState,
+} from "../chat/stream";
+import type { AgentTodo } from "../chat/todos";
 
 const SESSION = "s1";
 
@@ -245,6 +251,85 @@ describe("applyChatEvent — ciclo de ejecución", () => {
     expect(result.state).toBe(current);
     const branch = applyChatEvent(current, { type: "vcs.branch.updated" }, SESSION);
     expect(branch.state).toBe(current);
+  });
+});
+
+describe("applyChatEvent — todos del agente", () => {
+  const todos: AgentTodo[] = [
+    { content: "Leer", status: "completed" },
+    { content: "Escribir", status: "in_progress" },
+  ];
+
+  function started(current: ChatStreamState, name = "todowrite", id = "tool-1") {
+    return apply(current, "session.tool.input.started", {
+      sessionID: SESSION,
+      id,
+      name,
+    }).state;
+  }
+
+  function called(current: ChatStreamState, todoInput: unknown = { todos }, id = "tool-1") {
+    return apply(current, "session.tool.called", {
+      sessionID: SESSION,
+      id,
+      input: todoInput,
+    }).state;
+  }
+
+  test("publica la lista al confirmar el success, no antes", () => {
+    let current = started(state());
+    current = called(current);
+    expect(current.todos).toBeNull();
+    expect(current.pendingTodos["tool-1"]).toEqual(todos);
+
+    current = apply(current, "session.tool.success", { sessionID: SESSION, id: "tool-1" }).state;
+    expect(current.todos).toEqual(todos);
+    expect(current.pendingTodos).toEqual({});
+    expect(current.todoToolNames).toEqual({});
+  });
+
+  test("un failed descarta la lista pendiente sin publicar", () => {
+    let current = started(state());
+    current = called(current);
+    current = apply(current, "session.tool.failed", { sessionID: SESSION, id: "tool-1" }).state;
+    expect(current.todos).toBeNull();
+    expect(current.pendingTodos).toEqual({});
+    expect(current.todoToolNames).toEqual({});
+  });
+
+  test("una lista vacía confirmada limpia los todos", () => {
+    let current = state({ todos });
+    current = started(current);
+    current = called(current, { todos: [] });
+    current = apply(current, "session.tool.success", { sessionID: SESSION, id: "tool-1" }).state;
+    expect(current.todos).toEqual([]);
+  });
+
+  test("otras herramientas no se interpretan como todowrite", () => {
+    let current = started(state(), "bash");
+    current = called(current);
+    expect(current.pendingTodos).toEqual({});
+    current = apply(current, "session.tool.success", { sessionID: SESSION, id: "tool-1" }).state;
+    expect(current.todos).toBeNull();
+  });
+
+  test("sin input.started no hay forma fiable de saber el nombre", () => {
+    let current = called(state());
+    expect(current.pendingTodos).toEqual({});
+    current = apply(current, "session.tool.success", { sessionID: SESSION, id: "tool-1" }).state;
+    expect(current.todos).toBeNull();
+  });
+
+  test("reset limpia todos y correlaciones", () => {
+    const withState = state({
+      todos,
+      pendingTodos: { "tool-1": todos },
+      todoToolNames: { "tool-1": "todowrite" },
+    });
+    const reset = chatStreamReducer(withState, { kind: "reset" });
+    expect(reset.todos).toBeNull();
+    expect(reset.pendingTodos).toEqual({});
+    expect(reset.todoToolNames).toEqual({});
   });
 });
 

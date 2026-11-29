@@ -33,8 +33,18 @@ function fakeClient({ addError }: { addError?: Error } = {}) {
 
 function setup(workspace: Workspace, client: ChatGateway | null = fakeClient()) {
   const update = vi.fn(
-    async (input: { mcpNames: string[]; skills: unknown[]; model: string | null }) => ({
-      workspace: { ...workspace, mcpNames: input.mcpNames, model: input.model },
+    async (input: {
+      mcpNames: string[];
+      skills: unknown[];
+      model: string | null;
+      experimentalTodo: boolean;
+    }) => ({
+      workspace: {
+        ...workspace,
+        mcpNames: input.mcpNames,
+        model: input.model,
+        experimentalTodo: input.experimentalTodo,
+      },
       configPath: "/cfg",
       agentsPath: "/agents",
       warnings: [],
@@ -87,6 +97,7 @@ describe("useWorkspaceSettingsForm — aplicar", () => {
       mcpNames: ["a", "b"],
       skills: [],
       model: "openai/gpt",
+      experimentalTodo: false,
     });
     expect(client?.mcp.add).toHaveBeenCalledWith({
       server: "b",
@@ -99,6 +110,23 @@ describe("useWorkspaceSettingsForm — aplicar", () => {
     );
     expect(result.current.applied).toBe(true);
     expect(result.current.error).toBeNull();
+  });
+
+  test("persiste el flag experimental de todos al activarlo", async () => {
+    const workspace = makeWorkspace({ mcpNames: [], skills: [], model: null });
+    const { result, update } = setup(workspace);
+
+    await waitFor(() => expect(result.current.mcps).toHaveLength(2));
+    act(() => result.current.changeExperimentalTodo(true));
+
+    await act(async () => {
+      await result.current.apply();
+    });
+
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "w1", experimentalTodo: true }),
+    );
+    expect(result.current.experimentalTodo).toBe(true);
   });
 
   test("un MCP que falla al añadirse expone el error de aplicación", async () => {
