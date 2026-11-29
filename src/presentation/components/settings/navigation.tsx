@@ -9,6 +9,7 @@ export type SettingsSectionId =
   | "skills"
   | "mcps"
   | "budget"
+  | "experimental"
   | "workspace-profile"
   | "repos"
   | "profiles"
@@ -23,6 +24,7 @@ type IconName =
   | "skills"
   | "mcps"
   | "budget"
+  | "experimental"
   | "profile"
   | "repos"
   | "profiles"
@@ -71,6 +73,12 @@ const ICONS: Record<IconName, ReactNode> = {
     <>
       <path d="M3 7a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />
       <path d="M16 12h.01" />
+    </>
+  ),
+  experimental: (
+    <>
+      <path d="M9 3h6M10 3v6l-5 8a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-8V3" />
+      <path d="M7.5 14h9" />
     </>
   ),
   profile: (
@@ -127,6 +135,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { id: "skills", label: "Skills", icon: "skills" },
       { id: "mcps", label: "MCPs", icon: "mcps" },
       { id: "budget", label: "Presupuesto", icon: "budget" },
+      { id: "experimental", label: "Experimental", icon: "experimental" },
       { id: "workspace-profile", label: "Perfil", icon: "profile" },
     ],
   },
@@ -151,10 +160,16 @@ const WORKSPACE_SECTIONS = new Set<SettingsSectionId>([
   "skills",
   "mcps",
   "budget",
+  "experimental",
   "workspace-profile",
 ]);
 
-export const APPLY_SECTIONS = new Set<SettingsSectionId>(["model", "skills", "mcps"]);
+export const APPLY_SECTIONS = new Set<SettingsSectionId>([
+  "model",
+  "skills",
+  "mcps",
+  "experimental",
+]);
 
 export function isWorkspaceSection(section: SettingsSectionId) {
   return WORKSPACE_SECTIONS.has(section);

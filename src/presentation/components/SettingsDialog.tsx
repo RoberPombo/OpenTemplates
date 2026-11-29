@@ -100,6 +100,7 @@ export function SettingsDialog({
     selectedMcps,
     selectedSkills,
     model,
+    experimentalTodo,
     budgetText,
     budgetError,
     applying,
@@ -108,6 +109,7 @@ export function SettingsDialog({
     warnings,
     applied,
     changeModel,
+    changeExperimentalTodo,
     changeBudget,
     toggleMcp,
     toggleSkill,
@@ -288,6 +290,31 @@ export function SettingsDialog({
                   onChange={(event) => changeBudget(event.target.value)}
                 />
                 {budgetError && <div className="inline-error">{budgetError}</div>}
+              </div>
+            ) : activeSection === "experimental" ? (
+              <div className="settings-pane">
+                <SectionHead
+                  title="Experimental"
+                  meta={experimentalTodo ? "activado" : "desactivado"}
+                  description="Funciones del servidor opencode que aún no son estables. Este ajuste solo afecta a este workspace."
+                />
+                <label className={`check ${experimentalTodo ? "on" : ""}`}>
+                  <input
+                    type="checkbox"
+                    checked={experimentalTodo}
+                    aria-label="Activar todos del agente (experimental)"
+                    onChange={(event) => changeExperimentalTodo(event.target.checked)}
+                  />
+                  <span className="check-main">
+                    <span className="check-title">Todos del agente</span>
+                    <span className="check-sub">
+                      Activa la herramienta experimental <code>todowrite</code> y el pill de
+                      progreso del chat. Se aplica al reiniciar el workspace. El flag forma parte
+                      del contexto: al activarlo se estrena contexto y las sesiones anteriores no
+                      aparecen en esta vista hasta desactivarlo.
+                    </span>
+                  </span>
+                </label>
               </div>
             ) : activeSection === "workspace-profile" ? (
               <div className="settings-pane">

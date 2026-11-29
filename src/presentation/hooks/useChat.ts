@@ -33,6 +33,7 @@ import {
   eventRequestsReload,
   initialChatStreamState,
 } from "../../domain/chat/stream";
+import { latestTodoList } from "../../domain/chat/todos";
 import {
   decideNotification,
   describeNotification,
@@ -107,6 +108,7 @@ export function useChat({
     }),
   );
   const { streaming, busy, liveTools, branch, modelChoice, agentChoice, variant, error } = stream;
+  const streamTodos = stream.todos;
 
   const reportSessionError = useCallback((message: string) => {
     dispatch({ kind: "error", error: message });
@@ -150,6 +152,10 @@ export function useChat({
     onError: reportSessionError,
     onSessionReset: resetSessionState,
   });
+
+  // El stream en vivo manda mientras dure el turno; el historial persistido
+  // corrige cualquier evento perdido y cubre los turnos anteriores.
+  const todos = useMemo(() => streamTodos ?? latestTodoList(messages), [streamTodos, messages]);
 
   // Transferencia de sesiones: exportar, importar y bifurcar. Comparte los
   // avisos del panel con `useChatSessions` (un único mensaje para la vista).
@@ -605,6 +611,7 @@ export function useChat({
     ...goalApi,
     sessionId,
     messages,
+    todos,
     sessions,
     sessionsError,
     sessionsNotice,

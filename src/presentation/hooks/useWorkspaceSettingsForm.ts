@@ -37,6 +37,7 @@ export function useWorkspaceSettingsForm({
     () => new Map((workspace?.skills ?? []).map((skill) => [skill.id, skill])),
   );
   const [model, setModel] = useState(workspace?.model ?? "");
+  const [experimentalTodo, setExperimentalTodo] = useState(workspace?.experimentalTodo ?? false);
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
@@ -80,6 +81,7 @@ export function useWorkspaceSettingsForm({
     setSelectedMcps(new Set(workspace?.mcpNames ?? []));
     setSelectedSkills(new Map((workspace?.skills ?? []).map((skill) => [skill.id, skill])));
     setModel(workspace?.model ?? "");
+    setExperimentalTodo(workspace?.experimentalTodo ?? false);
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- reset al cambiar de workspace
     setBudgetText(workspace ? (root.preferences.get(prefKeys.budget(workspace.id)) ?? "") : "");
     setBudgetError(null);
@@ -136,6 +138,11 @@ export function useWorkspaceSettingsForm({
     setApplied(false);
   }
 
+  function changeExperimentalTodo(value: boolean) {
+    setExperimentalTodo(value);
+    setApplied(false);
+  }
+
   function changeBudget(value: string) {
     if (!workspace) return;
     setBudgetText(value);
@@ -174,6 +181,7 @@ export function useWorkspaceSettingsForm({
           mcpNames: [...selectedMcps],
           skills: [...selectedSkills.values()],
           model,
+          experimentalTodo,
           mcps,
         });
       setWarnings(outcome.warnings);
@@ -198,6 +206,7 @@ export function useWorkspaceSettingsForm({
       setSelectedMcps(new Set(outcome.workspace.mcpNames));
       setSelectedSkills(new Map(outcome.workspace.skills.map((skill) => [skill.id, skill])));
       setModel(outcome.workspace.model ?? "");
+      setExperimentalTodo(outcome.workspace.experimentalTodo ?? false);
       setWarnings(outcome.warnings);
       onWorkspaceUpdated?.(outcome.workspace, outcome.warnings);
       setApplied(true);
@@ -215,6 +224,7 @@ export function useWorkspaceSettingsForm({
     selectedMcps,
     selectedSkills,
     model,
+    experimentalTodo,
     budgetText,
     budgetError,
     applying,
@@ -223,6 +233,7 @@ export function useWorkspaceSettingsForm({
     warnings,
     applied,
     changeModel,
+    changeExperimentalTodo,
     changeBudget,
     toggleMcp,
     toggleSkill,

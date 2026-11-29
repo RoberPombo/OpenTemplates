@@ -173,6 +173,7 @@ describe("ApplyWorkspaceSettings", () => {
       mcpNames: ["b", "c"],
       skills: [{ id: "s2", path: "/s2" }],
       model: " anthropic/claude ",
+      experimentalTodo: false,
       mcps,
     });
 
@@ -181,6 +182,7 @@ describe("ApplyWorkspaceSettings", () => {
       mcpNames: ["b", "c"],
       skills: [{ id: "s2", path: "/s2" }],
       model: "anthropic/claude",
+      experimentalTodo: false,
     });
     expect(server.mcp.remove).toHaveBeenCalledWith({
       server: "a",
@@ -205,6 +207,7 @@ describe("ApplyWorkspaceSettings", () => {
       mcpNames: ["a", "b"],
       skills: [{ id: "s1", path: "/s1" }],
       model: "  ",
+      experimentalTodo: false,
       mcps,
     });
     expect(gateway.update).toHaveBeenCalledWith(expect.objectContaining({ model: null }));
@@ -220,6 +223,7 @@ describe("ApplyWorkspaceSettings", () => {
       mcpNames: [],
       skills: [],
       model: "",
+      experimentalTodo: false,
       mcps,
     });
     expect(result.outcome.workspace).toBe(workspace);
@@ -234,6 +238,7 @@ describe("ApplyWorkspaceSettings", () => {
       mcpNames: ["a", "b", "c", "desconocido"],
       skills: [{ id: "s1", path: "/s1" }],
       model: "anthropic/claude",
+      experimentalTodo: false,
       mcps,
     });
     expect(server.mcp.add).toHaveBeenCalledTimes(1);
@@ -249,6 +254,7 @@ describe("ApplyWorkspaceSettings", () => {
       mcpNames: ["b"],
       skills: [{ id: "s1", path: "/s1" }],
       model: "anthropic/claude",
+      experimentalTodo: false,
       mcps,
     });
     expect(result.mcpErrors).toEqual([]);

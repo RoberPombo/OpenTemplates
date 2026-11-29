@@ -30,8 +30,18 @@ function setup(
   initialSection: SettingsSectionId = "mcps",
 ) {
   const update = vi.fn(
-    async (input: { mcpNames: string[]; skills: unknown[]; model: string | null }) => ({
-      workspace: { ...workspace, mcpNames: input.mcpNames, model: input.model },
+    async (input: {
+      mcpNames: string[];
+      skills: unknown[];
+      model: string | null;
+      experimentalTodo: boolean;
+    }) => ({
+      workspace: {
+        ...workspace,
+        mcpNames: input.mcpNames,
+        model: input.model,
+        experimentalTodo: input.experimentalTodo,
+      },
       configPath: "/cfg",
       agentsPath: "/agents",
       warnings: [],
@@ -85,11 +95,37 @@ describe("SettingsDialog — aplicar", () => {
     await screen.findByRole("checkbox", { name: /^a/ });
     await user.click(screen.getByRole("button", { name: "Aplicar" }));
 
-    expect(update).toHaveBeenCalledWith({ id: "w1", mcpNames: ["a"], skills: [], model: null });
+    expect(update).toHaveBeenCalledWith({
+      id: "w1",
+      mcpNames: ["a"],
+      skills: [],
+      model: null,
+      experimentalTodo: false,
+    });
     expect(server.mcp.add).not.toHaveBeenCalled();
     expect(server.mcp.remove).not.toHaveBeenCalled();
     expect(server.location.reload).not.toHaveBeenCalled();
     expect(onUpdated).toHaveBeenCalled();
+  });
+
+  test("activar el flag experimental de todos lo persiste sin recargar el servidor", async () => {
+    const user = userEvent.setup();
+    const server = fakeServer();
+    const workspace = makeWorkspace({ mcpNames: ["a"], skills: [], model: null });
+    const { update } = setup(workspace, server, undefined, "experimental");
+
+    await screen.findByRole("heading", { name: "Experimental" });
+    const toggle = screen.getByRole("checkbox", {
+      name: "Activar todos del agente (experimental)",
+    });
+    expect(toggle).not.toBeChecked();
+    await user.click(toggle);
+    await user.click(screen.getByRole("button", { name: "Aplicar" }));
+
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "w1", experimentalTodo: true }),
+    );
+    expect(server.location.reload).not.toHaveBeenCalled();
   });
 
   test("añadir MCP y cambiar modelo sincroniza en caliente y recarga", async () => {

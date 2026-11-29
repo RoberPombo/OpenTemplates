@@ -1,7 +1,7 @@
 # Estado del plan de paridad con OpenChamber / OpenCode Desktop
 
 Instantánea para retomar el trabajo sin releer las sesiones. Actualizado: 2026-11-29,
-sobre `feature/editor-atajos` (desde `origin/develop` en `f14347a`).
+sobre `feature/pill-todos` (desde `origin/develop` en `a9c9d6a`).
 
 El análisis de origen está en `docs/analisis-openchamber-opencode-desktop.md` y el
 detalle de cada entrega, en `docs/handoff.md` (secciones «Estado tras #N»).
@@ -25,6 +25,12 @@ detalle de cada entrega, en `docs/handoff.md` (secciones «Estado tras #N»).
 | #41 | Paleta, atajos y temas | Catálogo declarativo de acciones + tokens de tema claro/oscuro |
 | #42 | Git y PR | Stage selectivo, commit, push y tarjeta de PR con `gh` |
 | #43 | Preview | Dock inferior con URL/puerto, dispositivos y envío al agente |
+
+Además, **pill de todos del agente** en `feature/pill-todos`: flag experimental
+`experimental.todo` por workspace, apagado por defecto, y pill en el chat con
+progreso y lista expandible. Se reconstruye del stream correlacionando
+`session.tool.input.started` con `session.tool.called`/`success`, con el historial
+persistido como respaldo. Entregado en el PR #126; pendiente de revisión y merge.
 
 Decisiones que conviene no reabrir sin motivo:
 
@@ -70,17 +76,14 @@ la lista de sesiones marca con un badge el perfil con el que se creó cada una.
 
 ## Qué queda
 
-Dentro del producto actual, por orden de valor. Entregas ya mergeadas o
+No queda ninguna entrega de la lista inicial. Entregas ya mergeadas o
 implementadas retiradas de la lista (fusionar la ganadora de una carrera, issues de
 GitHub con `gh`, selector de elemento en preview; **archivar sesiones** en
 `feature/archivar-sesiones`; **reparar workspaces `missing`**; **alta rápida de
 perfiles y perfil de cada sesión** en `feature/perfiles-alta-rapida`; **editor de
-atajos** en `feature/editor-atajos`; ver `docs/handoff.md`). El **modelo y agente
-por sesión** ya funciona con `switchModel`/`switchAgent`, así que tampoco queda
-como pendiente.
-
-1. **Pill de todos** (S). El SDK lo tiene detrás del flag experimental `todo`:
-   decidir si se activa por workspace antes de construir la UI.
+atajos** en `feature/editor-atajos`; **pill de todos** en `feature/pill-todos`; ver
+`docs/handoff.md`). El **modelo y agente por sesión** ya funciona con
+`switchModel`/`switchAgent`.
 
 Fuera de alcance a propósito: tareas programadas (#16), acceso remoto y móvil, voz,
 walkthrough del diff y marketplace de templates.
@@ -94,6 +97,9 @@ walkthrough del diff y marketplace de templates.
 - La app completa en Wayland con terminal y preview abiertos a la vez.
 - El selector de issues con `gh` contra un GitHub real: se validó con JSON
   simulado y un script falso.
+- El pill de todos contra un agente real que llame a `todowrite`: el esquema y los
+  eventos se verificaron en el schema y el binario opencode v2.4.2, y la lógica se
+  cubrió con tests, pero falta una sesión real con el flag activo.
 
 ## Cómo retomar
 
