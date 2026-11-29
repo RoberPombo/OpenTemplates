@@ -113,8 +113,8 @@ pub fn copy_profile_dir(root: &Path, source_id: &str, dest_id: &str) -> Result<(
 }
 
 fn copy_dir_contents(source: &Path, dest: &Path, top_level: bool) -> Result<(), String> {
-    let entries = fs::read_dir(source)
-        .map_err(|e| format!("No se pudo leer {}: {e}", source.display()))?;
+    let entries =
+        fs::read_dir(source).map_err(|e| format!("No se pudo leer {}: {e}", source.display()))?;
     for entry in entries {
         let entry = entry.map_err(|e| format!("No se pudo leer {}: {e}", source.display()))?;
         let name = entry.file_name();
