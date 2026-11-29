@@ -2,7 +2,9 @@
  * Adaptador del terminal del workspace: crea/listas PTYs con el SDK y abre el
  * WebSocket de conexión con un ticket efímero.
  *
- * Protocolo verificado contra opencode v2.3.0:
+ * Protocolo verificado contra opencode v2.3.0; el cliente sube a 2.4.2 el
+ * 2026-11-29 (con el tipo de `connectToken` intacto) y el servidor instalado
+ * también es v2.4.2.
  * - `POST /api/pty/{id}/connect-token` con `x-opencode-ticket: 1` devuelve
  *   `{ticket, expires_in}` (60 s, un solo uso).
  * - WebSocket `ws://host/api/pty/{id}/connect?ticket=...&location[directory]=...`.

@@ -180,7 +180,8 @@ describe("App — carga y selección", () => {
     expect(await screen.findByText("Primero")).toBeInTheDocument();
     expect(screen.getByText("Segundo")).toBeInTheDocument();
     expect(screen.getByText("Repo")).toBeInTheDocument();
-    expect(screen.getByText("view:Primero")).toBeInTheDocument();
+    // La vista del workspace es un chunk lazy: aparece tras resolverse.
+    expect(await screen.findByText("view:Primero")).toBeInTheDocument();
     await waitFor(() => expect(localStorage.getItem("opentemplates:selected")).toBe("w1"));
     expect(apiMock.listLibrary).toHaveBeenCalled();
   });

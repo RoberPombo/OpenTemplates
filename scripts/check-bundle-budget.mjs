@@ -31,6 +31,9 @@ const MANIFEST = path.join(DIST, ".vite", "manifest.json");
 // lo dejó en 513.55 kB. 515 kB mantiene el guardarraíl sin trocear todavía el
 // chat; el código que no haga falta al arrancar debe ir a un chunk lazy antes
 // de seguir subiéndolo (p. ej. WorkspaceView, que hoy es inicial).
+// 2026-11-29: WorkspaceView pasa a lazy (~107 kB diferidos) para absorber
+// @opencode/client 2.4.2: el inicial baja a ~410 kB y 515 queda de techo, con
+// margen para features pequeñas sin volver a subir el número.
 const DEFAULT_BUDGET_KB = 515;
 
 const budgetKb = Number(process.env.BUNDLE_BUDGET_KB ?? DEFAULT_BUDGET_KB);

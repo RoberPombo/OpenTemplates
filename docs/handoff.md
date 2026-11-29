@@ -6,7 +6,8 @@ agrupa la configuración que opencode carga al arrancar (MCPs, skills, plugins e
 instrucciones) y sirve a todos los workspaces que producen la misma huella; los
 perfiles definen esa configuración por sesión.
 
-Última actualización: 2026-11-29, `develop` en `77e85e0` (PR #128), versión
+Última actualización: 2026-11-29, `develop` en `77e85e0` (PR #128) más la tanda
+de mantenimiento en `chore/mantenimiento-dependencias` (sin commitear), versión
 `0.2.2`.
 
 Este documento contiene **solo lo vigente**. La cronología de entregas está en
@@ -199,11 +200,14 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
    no se ejecuta; la PR real exige permiso explícito y repo desechable.
 2. **Release**: decidir cuándo salir de `0.x` y probar el pipeline completo
    (`releases.md`). La versión actual es `0.2.2`.
-3. **Mantenimiento de dependencias**: repetir `cargo audit`/`pnpm audit`, revisar
-   los 4 crates *unmaintained* y decidir los majors pendientes
-   (`@opencode/client`, `rollup-plugin-visualizer` 7 y `sha2` 0.11); el 2.4.2 del
-   cliente no entra por presupuesto de bundle. Dependabot/GHAS y los tokens
-   dependen de una persona (`seguridad.md` §«Depende de una persona»).
+3. **Mantenimiento de dependencias**: repetir `cargo audit`/`pnpm audit` y revisar
+   los 4 crates *unmaintained*. Los majors ya están cerrados: `@opencode/client`
+   2.4.2 (2026-11-29, +2.76 kB absorbidos con `WorkspaceView` en `lazy()`, bundle
+   inicial 409,53 kB / 515) y `sha2` 0.11.2 + `rollup-plugin-visualizer` 7.3.0
+   (2026-11-30, con aprobación; npm queda 100% exact-pinned). Dependabot/GHAS y
+   los tokens dependen de una persona (`seguridad.md` §«Depende de una persona»);
+   `github/codeql-action` v4.39.5 espera al cooldown de 7 días (2026-12-01) o al
+   PR del bot.
 4. **Suspensión de contextos inactivos** y, si se pide, GC automático. Hoy el GC
    es manual y no hay suspensión.
 5. **Huecos de producto conscientes**: OAuth de MCPs remotos desde la UI,
@@ -223,11 +227,13 @@ cargo test --locked
 cargo clippy --all-targets --locked -- -D warnings
 ```
 
-Última puerta registrada (PR #128, 2026-11-29): `pnpm check` 913 tests en 95
-ficheros, `pnpm build` correcto, bundle 512,55 kB / 515 kB, `cargo test --locked`
-131 pasan y 2 ignorados, clippy limpio, `cargo audit`/`pnpm audit` sin
-vulnerabilidades. Los escenarios que necesitan GUI y servicios reales no están
-cubiertos por esa puerta: van al checklist manual.
+Última puerta registrada (2026-11-30, mantenimiento en
+`chore/mantenimiento-dependencias`): `pnpm check` 913 tests en 95 ficheros,
+`pnpm build` correcto, bundle **409,53 kB / 515 kB** (`@opencode/client` 2.4.2 con
+`WorkspaceView` lazy), `cargo test --locked` 131 pasan y 2 ignorados, clippy
+limpio, `cargo audit`/`pnpm audit` sin vulnerabilidades, `pnpm analyze` correcto
+con `rollup-plugin-visualizer` 7.3.0. Los escenarios que necesitan GUI y
+servicios reales no están cubiertos por esa puerta: van al checklist manual.
 
 ## Cómo trabajar
 

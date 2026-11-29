@@ -1159,3 +1159,31 @@ tickets/loopback del preview y el terminal. Primera tanda de 20 parches Rust in-
 CSP/`connect-src`/preview remoto/capabilities y **diálogos `xdg-portal`** no verificados GUI (sandbox no abre
 ventana); verificación manual `docs/seguridad.md` + `docs/verificacion-manual-paridad.md`. `docs/seguridad.md`
 pendientes preexistentes intactos. Convención: commits en español con prefijo convencional.
+
+## Mantenimiento de dependencias (2026-11-29)
+
+Rama `chore/mantenimiento-dependencias` desde `origin/develop` `21f39c9`. **Sin commitear ni publicar.** Informe:
+[`auditoria-seguridad-2026-11-29.md`](auditoria-seguridad-2026-11-29.md) §«Actualización 2026-11-29: mantenimiento
+de dependencias».
+
+- **Dependabot:** 0 alertas abiertas (la de `glib` quedó `fixed`) y 0 PRs del bot; code scanning 0.
+- **`@opencode/client 2.3.2 → 2.4.2` aplicado.** Delta real +2.76 kB (512.55 → 515.31 kB, 0.31 sobre el tope).
+  Absorbido con `WorkspaceView` en `lazy()` + `Suspense` (chunk de 107.70 kB): bundle inicial **409.53 kB
+  (120.02 kB gzip) / 515**. `connectToken` sin cambios de tipo; cliente y servidor opencode v2.4.2. Un test de
+  `App` pasa a `findByText` porque la vista resuelve en un chunk.
+- **`sha2 0.11.2` aplicado (2026-11-30, major aprobado):** `sha2 = "0.11"`; Cargo resuelve la `0.11.2` que ya
+  entraba por `tauri-codegen` y desaparece la copia `0.10.9` con `digest 0.10`/`crypto-common`/`generic-array`. Sin
+  cambios de código; el hex de la huella no cambia.
+- **`rollup-plugin-visualizer 7.3.0` aplicado (2026-11-30, major aprobado):** `pnpm analyze` funciona con Vite 8;
+  fijado exacto (`7.3.0`), con lo que npm queda **100% exact-pinned** (desaparece la excepción `^6.0.11`).
+- **GitHub Actions:** todas en su última release. `github/codeql-action` v4.39.5 (2026-11-24) espera el cooldown
+  de 7 días (2026-12-01); no se adelanta.
+- **Cargo:** `generic-array 0.14.7` y `target-lexicon 0.13.5` retenidos por pins exactos de `crypto-common 0.1.7`
+  y `cfg-expr 0.20.11`; sin acción. Siguen los 4 `unmaintained` sin fix.
+- **Gate:** `pnpm check` 913/913; `pnpm build` OK; `pnpm check:bundle` 409.53 kB / 515; `pnpm install
+  --frozen-lockfile` OK; `cargo test` 131 passed / 2 ignored; clippy `-D warnings` limpio; `cargo audit`
+  0 vulnerabilidades; `pnpm audit` 0; `pnpm analyze` correcto con `rollup-plugin-visualizer` 7.3.0.
+
+PR #130 (`chore/mantenimiento-dependencias`): `chore(deps): actualizar @opencode/client a 2.4.2 y trocear
+WorkspaceView`, `docs: registrar el mantenimiento de dependencias` y `chore(deps): aplicar los majors sha2 0.11 y
+rollup-plugin-visualizer 7`.
