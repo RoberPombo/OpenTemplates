@@ -228,7 +228,7 @@ pub fn load_profiles(data_dir: &Path) -> (Vec<ProfileManifest>, Vec<String>) {
         }
     }
     migrate_lock_paths(data_dir);
-    profiles.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    profiles.sort_by_key(|a| a.name.to_lowercase());
     if migrated {
         let store = ProfileStore {
             version: STORE_VERSION,

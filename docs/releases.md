@@ -78,6 +78,13 @@ La release debe quedar publicada (no draft) para que `releases/latest/download`
 sirva `latest.json`. Los assets de un repo privado exigirían autenticación: el
 updater solo funciona con el repositorio público o con un endpoint propio.
 
+## Dependencias de runtime en Linux
+
+La app usa `xdg-desktop-portal` para los diálogos nativos (Tauri 2.13 + gtk-rs 0.19; ver
+`docs/auditoria-seguridad-2026-11-29.md`). En un escritorio GNOME/KDE ya está; un entorno mínimo que
+empaquete la `.deb` debe asegurar `xdg-desktop-portal` y un backend de portal, o los diálogos de
+importar/exportar sesión no abrirán.
+
 ## Actualizaciones en local
 
 `pnpm tauri build` sin `TAURI_SIGNING_PRIVATE_KEY` no genera `.sig`; para probar

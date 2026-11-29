@@ -1213,3 +1213,44 @@ instalando deps con `--frozen-lockfile`, no editando código.)
 - La verificación en sí no commitea; **commits y push solo con permiso
   explícito** del usuario. Convención: commits en español con prefijo
   convencional.
+
+## Estado tras auditoría de seguridad y dependencias (2026-11-29)
+
+Rama `chore/auditoria-seguridad` (desde `origin/develop` `840b35b`), **PR #128** abierta contra `develop`.
+**Sin merge ni release.** Informe: **`docs/auditoria-seguridad-2026-11-29.md`**. CSP, `capabilities/`,
+`docs/seguridad.md`, `SECURITY.md`, `docs/releases.md` sin cambios de permisos.
+
+### Primera entrega (commits e8754b8 + 6eaad5a)
+
+Auditoría completa con `cargo tree -i glib`, `cargo audit`, `pnpm audit`, `gh api` de Dependabot (lectura OK;
+token sin `security_events`), versiones Tauri/wry/plugins y `pnpm outdated`. Revisados CSP, capabilities y el flujo
+tickets/loopback del preview y el terminal. Primera tanda de 20 parches Rust in-range en `Cargo.lock`.
+
+### Bump de Tauri 2.13.0 (segunda tanda, mismo 2026-11-29)
+
+- Toolchain: `rustup update stable` → `rustc 1.100.1` (antes 1.90.0).
+- **`tauri 2.13.0`**: `gtk 0.19.0`, `glib 0.22.11`, `wry 0.58.2`, `tao 0.38.0`, `muda 0.22.0`,
+  `webkit2gtk 3.0.0`, `tauri-build/codegen/macros 2.8.0`, `tauri-plugin 2.8.0`; plugins dialog/fs/notification/
+  process/updater alineados. **Cierra GHSA-wrw7-89jp-8q8g / RUSTSEC-2024-0429** (`glib >= 0.20`).
+- **Bloqueo resuelto:** `tauri-plugin-dialog 2.8.4` (rfd 0.17 `gtk3`) chocaba con `gtk-sys 0.19`
+  (`links = "gtk-3"`). Se pasa a `default-features = false, features = ["xdg-portal"]`: en Linux los diálogos
+  usan **`xdg-desktop-portal`** (requisito de runtime: portal + backend GNOME/KDE), sin enlazar GTK3. Windows/macOS
+  sin cambio. **Pendiente verificación GUI de los diálogos y de CSP.**
+- **npm seguro aplicado:** `@tauri-apps/api`/`cli` 2.13.0, `@types/react` 19.3.3, `vitest`/`coverage` 5.1.2,
+  `oxlint` 1.95.0, `oxfmt` 0.80.0, `vite` 8.4.0. `pnpm audit` 0. `@opencode/client` 2.4.2 **no**: bundle
+  512.55 → 515.31 kB (> 515). `rollup-plugin-visualizer` 7 major y `sha2` 0.11 major: no.
+- **Ajustes clippy Rust 1.100** (sin cambio de comportamiento): `values_mut()`, `sort_by_key`, `while let`.
+- `cargo audit` tras el bump: **0 vulnerabilidades**; quedan 4 *unmaintained* (`chrono`, `zbus_names`, `zvariant`,
+  `zvariant_derive`) sin fix. `glib` y `proc-macro-error` ya no aparecen.
+
+### Gate (verde, ejecutada aquí)
+
+`pnpm check` 913/913; `pnpm build` OK; `pnpm check:bundle` **512.55 kB / 515**; `cargo build --locked` OK;
+`cargo test --locked` **131 passed, 2 ignored**; `cargo clippy --all-targets --locked -- -D warnings` limpio;
+`cargo audit` 0 vulns; `pnpm audit` 0.
+
+### No verificado aquí
+
+CSP/`connect-src`/preview remoto/capabilities y **diálogos `xdg-portal`** no verificados GUI (sandbox no abre
+ventana); verificación manual `docs/seguridad.md` + `docs/verificacion-manual-paridad.md`. `docs/seguridad.md`
+pendientes preexistentes intactos. Convención: commits en español con prefijo convencional.
