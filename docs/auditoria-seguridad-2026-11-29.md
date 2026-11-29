@@ -16,6 +16,11 @@
 > **Actualización (mismo 2026-11-29): bump de Tauri 2.13.0 aplicado.** El aviso de `glib` queda **cerrado**
 > (`glib 0.22.11`). Detalle, motivo del cambio de backend de diálogo en Linux y gate en §"Actualización
 > 2026-11-29: bump de Tauri 2.13.0". Las secciones originales se conservan como registro de la auditoría previa.
+>
+> **Actualización (mismo 2026-11-29, tanda de mantenimiento):** `@opencode/client 2.4.2` **aplicado** con
+> `WorkspaceView` en `lazy()`, lo que baja el bundle inicial de 512.55 a **409.53 kB**. `sha2 0.11.2` y
+> `rollup-plugin-visualizer 7.3.0` siguen **pendientes de aprobación** (compatibilidad ya verificada). Ver
+> §"Actualización 2026-11-29: mantenimiento de dependencias".
 
 ---
 
@@ -38,8 +43,8 @@
    `proc-macro-error` ya no aparecen.
 4. **`pnpm audit`: sin vulnerabilidades conocidas.** Se aplicaron los saltos seguros disponibles
    (`@tauri-apps/api`/`cli` 2.13.0, `@types/react` 19.3.3, `vitest`/`coverage` 5.1.2, `oxlint` 1.95.0, `oxfmt` 0.80.0,
-   `vite` 8.4.0). `@opencode/client` 2.4.2 **no** se aplica: sube el bundle inicial por encima del presupuesto
-   (512.55 → 515.31 kB; tope 515). `rollup-plugin-visualizer` 7 es major: no.
+   `vite` 8.4.0). `@opencode/client` 2.4.2 no se aplicó en esa tanda por presupuesto (512.55 → 515.31 kB; tope 515);
+   **se aplicó después con `WorkspaceView` lazy** (409.53 kB). `rollup-plugin-visualizer` 7 es major: no aplicado.
 5. **Dependabot (GitHub): la alerta de `glib` deja de aplicar** con `glib 0.22.11` y debería cerrarse sola al
    actualizar `src-tauri/Cargo.lock` en la rama por defecto. La lectura funcionó sin scope `security_events`
    (repo público + `repo`); no se ha escrito/descartado nada.
@@ -55,8 +60,8 @@
 8. **Cambios aplicados:** 20 parches Rust in-range (primera tanda) + **bump de Tauri 2.13.0** (gtk-rs 0.19,
    glib 0.22.11, wry 0.58.2, tao 0.38, muda 0.22) + actualizaciones npm seguras. `tauri-plugin-dialog` pasa a
    `default-features=false, features=["xdg-portal"]` en Linux (ver §"Actualización"). **No** se toca CSP ni
-   `capabilities/`; **no** se sube `sha2` 0.11 (major), `@opencode/client` 2.4.2 (bundle) ni
-   `rollup-plugin-visualizer` 7 (major). **Puerta verde.**
+   `capabilities/`; **no** se suben los majors `sha2` 0.11 ni `rollup-plugin-visualizer` 7 (compatibilidad
+   verificada, pendientes de aprobación); `@opencode/client` 2.4.2 se aplicó después con troceo. **Puerta verde.**
 9. **Se commitea y se actualiza la PR #128** con permiso explícito del usuario. Si un cambio de dependencias
    pide un **plan**, se para y se propone (ver §"Propuestas").
 
@@ -104,6 +109,69 @@ deja de aplicar.**
 `pnpm check` 913/913 · `pnpm build` OK · `pnpm check:bundle` **512.55 kB / 515** · `cargo build --locked` OK ·
 `cargo test --locked` **131 passed, 2 ignored** · `cargo clippy --all-targets --locked -- -D warnings` limpio ·
 `cargo audit` 0 vulnerabilidades · `pnpm audit` 0.
+
+---
+
+## Actualización 2026-11-29: mantenimiento de dependencias
+
+Rama `chore/mantenimiento-dependencias` desde `origin/develop` `21f39c9`. **Sin commits ni publicación.**
+
+### Inventario
+
+- **Dependabot:** la única alerta (`#1`, `glib`) está en estado **`fixed`**; **0 alertas abiertas** y **0 PRs
+  abiertos** del bot. Code scanning: **0 alertas**.
+- **`pnpm outdated`:** solo `@opencode/client` 2.3.2 → 2.4.2 y `rollup-plugin-visualizer` 6.0.11 → 7.3.0.
+- **`cargo update --dry-run`:** 3 crates por detrás, todos retenidos por pins exactos de sus padres:
+  `generic-array 0.14.7` (`crypto-common 0.1.7` exige `=0.14.7`), `target-lexicon 0.13.5`
+  (`cfg-expr 0.20.11` exige `=0.13.5`) y `sha2 0.10.9` (major directo).
+- **GitHub Actions:** todas pinneadas por SHA en su última release (`actions/checkout` v7.0.1,
+  `actions/setup-node` v7.1.0, `pnpm/action-setup` v6.1.1, `swatinem/rust-cache` v2.9.3,
+  `googleapis/release-please-action` v5.0.0, `tauri-apps/tauri-action` v1.0.0, `dtolnay/rust-toolchain`
+  `stable`). Única disponible: **`github/codeql-action` v4.39.4 → v4.39.5**, publicada el **2026-11-24**
+  (5 días): cae dentro del **cooldown de 7 días** de `.github/dependabot.yml`, así que no se adelanta
+  (aplicable desde el 2026-12-01 o vía PR del bot).
+
+### `@opencode/client` 2.4.2 — **aplicado con troceo**
+
+- **Delta real medido:** bundle inicial 512.55 → **515.31 kB** (+2.76 kB; gzip +0.32 kB), 0.31 kB por encima
+  del tope de 515. Coincide con lo anotado en la auditoría previa.
+- **Absorbido con carga bajo demanda** (lo que el propio comentario de `check-bundle-budget.mjs` dejaba como
+  siguiente paso): `WorkspaceView` deja de importarse estáticamente en `App.tsx` y pasa a `lazy()` con un
+  `Suspense` («Cargando workspace…»). El chunk diferido es **107.70 kB (34.05 kB gzip)**.
+- **Inicial con 2.4.2 + troceo: 409.53 kB (120.02 kB gzip) / 515**, un **20.5% de margen**.
+- **Protocolo PTY sin cambios:** `connectToken` mantiene `ptyID` + `x-opencode-ticket` (tipo de 2.4.2
+  revisado); cliente 2.4.2 y servidor instalado v2.4.2. `pnpm typecheck`, 913 tests y build verdes; se adaptó
+  un test de `App` a `findByText` porque la vista resuelve en un chunk.
+- **Efecto visible:** al abrir un workspace (también el autoseleccionado al arrancar) la vista se resuelve de
+  disco local tras montar React; no cambian datos, protocolos ni permisos. El presupuesto se mantiene en 515
+  como techo (no se sube) y ahora sobra margen para features pequeñas.
+
+### `sha2` 0.11.2 — compatible, **no aplicado** (major)
+
+Ensayo reversible en `src-tauri`: `sha2 = "0.11"` unifica la dependencia directa con la **`sha2 0.11.2` que ya
+entraba de forma transitiva por `tauri-codegen`**; solo desaparece la copia `0.10.9` con su `digest 0.10` /
+`crypto-common` / `generic-array`. **Compila, 131 tests pasan y `clippy -D warnings` queda limpio sin tocar
+código** (`Sha256::digest` + `iter()` siguen valiendo y el hex de la huella no cambia). Revertido: es un major
+y el proyecto exige aprobación explícita.
+
+### `rollup-plugin-visualizer` 7.3.0 — compatible, **no aplicado** (major)
+
+`pnpm analyze` con 7.3.0 genera el treemap sin errores sobre Vite 8/rolldown; solo afecta a `mode=analyze`
+(dev), no al build normal. Revertido: major pendiente de aprobación.
+
+### Gate
+
+`pnpm check` **913/913** · `pnpm build` OK · `pnpm check:bundle` **409.53 kB / 515** ·
+`pnpm install --frozen-lockfile` OK · `cargo test` **131 passed, 2 ignored** ·
+`cargo clippy --all-targets --locked -- -D warnings` limpio · `cargo audit` **0 vulnerabilidades**
+(4 *unmaintained*) · `pnpm audit` **0**.
+
+### Qué queda
+
+- **Majors con aprobación explícita:** `sha2 0.11.2` (compatibilidad ya verificada) y
+  `rollup-plugin-visualizer 7.3.0` (verificado en `analyze`).
+- **`github/codeql-action` v4.39.5** desde el 2026-12-01 (o esperar al PR de Dependabot).
+- 4 crates *unmaintained* sin fix y 3 crates retenidos por pins upstream; sin acción posible aquí.
 
 ---
 
@@ -416,10 +484,12 @@ No se aplicó aquí `@babel/runtime 7→8` (revertido; no se usa `pnpm update` a
 
 - **P1 — Bump de Tauri (cerrar H1).** **HECHO** el 2026-11-29 (`tauri 2.13.0`, `glib 0.22.11`);
   ver §"Actualización". Incluye `tauri-plugin-dialog` con `xdg-portal` en Linux.
-- **P2 — `sha2` app `0.10.9 → 0.11.2`.** major; no en rango `sha2="0.10"`; revisar API; gate. **Pendiente de aprobación.**
-- **P3 — `@opencode/client 2.3.2 → 2.4.2`.** minor; servidor opencode v2.4.2, pero **sube el bundle inicial a
-  515.31 kB (> 515)**. Se queda en 2.3.2 hasta trocear un chunk; re-verificar PTY/ticket y presupuesto. **Pendiente.**
-- **P4 — npm:** los dev patch/minor **se aplicaron**; `rollup-plugin-visualizer → 7` major: **no**.
+- **P2 — `sha2` app `0.10.9 → 0.11.2`.** major; **compatibilidad verificada** el 2026-11-29 (compila, 131 tests y
+  clippy limpios sin cambios de código, con `digest 0.11`). **Sigue pendiente de aprobación explícita** por ser major.
+- **P3 — `@opencode/client 2.3.2 → 2.4.2`.** **HECHO** el 2026-11-29: delta +2.76 kB absorbido con `WorkspaceView`
+  en `lazy()`; bundle inicial **409.53 kB / 515**; cliente y servidor v2.4.2 (`connectToken` sin cambios de tipo).
+- **P4 — npm:** los dev patch/minor **se aplicaron**; `rollup-plugin-visualizer 7.3.0` **probado** con `pnpm analyze`
+  (compatible con Vite 8), pero es major: **pendiente de aprobación**, no aplicado.
 - **P5 — Cargo informativos.** Quedan `chrono`, `zbus_names`, `zvariant`, `zvariant_derive` (sin fix; `proc-macro-error`
   desapareció con gtk-rs 0.19). Vigilar upstream. **No accionable.**
 - **P6 — Administrativo (no código).** La alerta de `glib` debería cerrarse sola al actualizar `develop`; revisar

@@ -893,7 +893,7 @@ asimétrica y gestión de sesión activa. (Entregado; verificar a mano.)
 
 **Referencia.** `docs/historial-entregas.md` §«Estado tras archivar sesiones»;
 `WorkspaceSessions.tsx`; `useChatSessions.ts`; `ChatGateway`; `OpencodeChatGateway`;
-`opencodePayloads.ts`; `domain/chat/sessions.ts`. SDK `@opencode/client` 2.3.2
+`opencodePayloads.ts`; `domain/chat/sessions.ts`. SDK `@opencode/client` 2.4.2
 `session.update({ sessionID, archived })`, `session.list({ archived })`,
 `session.archived`/`session.unarchived`, `SessionInfo.time.archived`. Plan local
 de la sesión (no versionado).

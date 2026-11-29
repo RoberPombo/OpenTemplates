@@ -66,10 +66,12 @@ Decisiones que conviene no reabrir sin motivo:
    completo y el updater con una release real. Ver [`releases.md`](releases.md).
 3. **Mantenimiento de dependencias**. Repetir `cargo audit`/`pnpm audit`, revisar
    los 4 crates *unmaintained* sin fix (`chrono`, `zbus_names`, `zvariant`,
-   `zvariant_derive`) y decidir los majors pendientes (`@opencode/client`,
-   `rollup-plugin-visualizer` 7 y `sha2` 0.11); el 2.4.2 del cliente no entra por
-   presupuesto de bundle. Dependabot, GHAS y los tokens de firma dependen de una
-   persona: ver [`seguridad.md`](seguridad.md) §«Depende de una persona» y
+   `zvariant_derive`) y decidir los majors pendientes
+   (`rollup-plugin-visualizer` 7 y `sha2` 0.11; compatibilidad ya verificada, falta
+   aprobación explícita). `@opencode/client 2.4.2` ya está aplicado: el +2.76 kB
+   se absorbió con `WorkspaceView` en `lazy()` (bundle inicial 409,53 kB / 515).
+   Dependabot, GHAS y los tokens de firma dependen de una persona: ver
+   [`seguridad.md`](seguridad.md) §«Depende de una persona» y
    [`auditoria-seguridad-2026-11-29.md`](auditoria-seguridad-2026-11-29.md).
 4. **Suspensión de contextos inactivos**. El GC actual es manual; no hay
    suspensión ni recolección automática.
@@ -84,10 +86,12 @@ voz, walkthrough del diff y marketplace de templates
 
 ## Puerta y verificación
 
-Última puerta registrada (PR #128, 2026-11-29, ya mergeado en `develop`):
+Última puerta registrada (2026-11-29, mantenimiento en
+`chore/mantenimiento-dependencias`):
 
 - `pnpm check`: typecheck, lint, formato y **913 tests** en 95 ficheros.
-- `pnpm build` correcto; `pnpm check:bundle` **512,55 kB / 515 kB**.
+- `pnpm build` correcto; `pnpm check:bundle` **409,53 kB / 515 kB**
+  (`@opencode/client` 2.4.2 con `WorkspaceView` lazy).
 - `cargo test --locked`: **131 pasan, 2 ignorados**.
 - `cargo clippy --all-targets --locked -- -D warnings`: limpio.
 - `cargo audit` y `pnpm audit`: 0 vulnerabilidades.

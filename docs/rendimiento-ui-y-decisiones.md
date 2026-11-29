@@ -169,6 +169,14 @@ puede diferir ~1 kB, por eso la puerta de CI compara el tamaño sin comprimir.
 | `PreviewDock` | 8.64 kB | 3.40 kB | abrir el preview |
 | `mcp` (compartido) | 0.52 kB | 0.33 kB | con Inspector o ajustes |
 
+### Actualización (2026-11-29)
+
+El presupuesto se movió a **515 kB** (el pill de todos dejó `develop` en 513.55 kB). Para absorber
+`@opencode/client` 2.4.2 (+2.76 kB; 515.31 kB, por encima del tope) se aplicó el troceo que quedaba pendiente:
+**`WorkspaceView` pasa a `lazy()`** en `src/App.tsx` (con `Suspense`), de modo que su subárbol
+(**107.70 kB / 34.05 kB gzip**) se carga al abrir un workspace. Bundle inicial: **409.53 kB / 120.02 kB gzip**,
+un 20.5% de margen. El tope sigue en 515: no se sube.
+
 ## Análisis del chunk Select (issue #86)
 
 `AsyncSelect.tsx` ya envuelve las tres implementaciones en `lazy()` +
