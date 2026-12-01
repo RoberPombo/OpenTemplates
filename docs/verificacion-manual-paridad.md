@@ -960,8 +960,10 @@ Notas / fallo reproducible:
 - Incidencia 2 corregida: al limpiar la perdedora, si su sesión ya no existía
   («Session not found») se mostraba error de limpieza. Ahora una sesión ausente
   es limpieza idempotente y no marca error. Test en `useRace.test.tsx`.
-- El botón «Quedarse con esta» se ve con poco contraste en el tema pitch, pero
-  funciona.
+- Incidencia 3 corregida: el botón «Quedarse con esta» usaba
+  `className="small primary"` en vez de la variante del componente y quedaba
+  ilegible; ahora usa `variant="primary"`/`size="small"` y un test comprueba la
+  clase. Se ve como botón primario normal.
 - multi-run N worktrees mismo servidor + base conservada + sin rama por corrida: PASS
 - sin ganadora no fusiona + ver diff + abrir sesión: PASS
 - Quedarse con esta + mergeableWinner + recordMerge + sin worktrees no fusiona:

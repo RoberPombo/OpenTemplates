@@ -293,8 +293,10 @@ con `opencode` 2.4.2:
   sin commit y perdedora limpiada. Dos incidencias corregidas: (1) al crear los
   worktrees se perdía `session.idle` y la carrera quedaba «ejecutando»; se añadió
   reconciliación periódica vía `session.get`; (2) limpiar una perdedora cuya
-  sesión ya no existía marcaba error; ahora es idempotente. `empty`/`conflict`/
-  `failed` no se provocaron a mano (tests).
+  sesión ya no existía marcaba error; ahora es idempotente; (3) el botón
+  «Quedarse con esta» usaba una clase en vez de la variante `primary` y no se
+  leía; corregido con test. `empty`/`conflict`/`failed` no se provocaron a mano
+  (tests).
 - `V-GH-02` **PASS** con PR real [#5](https://github.com/RoberPombo/opentemplates-verificacion/pull/5)
   en el repo desechable: commit explícito, hook roto detiene sin push, push `-u`,
   PR con base `main`/head `test-github`, título/cuerpo generados y editables,
