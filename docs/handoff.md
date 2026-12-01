@@ -238,7 +238,8 @@ servicios reales no están cubiertos por esa puerta: van al checklist manual.
 
 ### Verificación manual en curso (2026-11-30)
 
-Rama `chore/ejecutar-verificacion` (desde `7ecf526`, sin commitear). En Wayland
+Rama `chore/ejecutar-verificacion` (desde `7ecf526`; commits y
+[PR #131](https://github.com/RoberPombo/OpenTemplates/pull/131)). En Wayland
 con `opencode` 2.4.2:
 
 - `V-WAY-00` **PASS** y `V-WAY-01` **PASS** (terminal + preview, CSP local/remota,
