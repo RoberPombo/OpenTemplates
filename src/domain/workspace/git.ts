@@ -350,13 +350,16 @@ export function checkCommit(
   return { ok: true, unstaged };
 }
 
-/** Destino del push: publica la rama con `-u` solo si aún no tiene upstream. */
+/** Destino del push: publica la rama con `-u` si no tiene upstream o si el
+ * upstream apunta a otra rama (p. ej. `origin/main` heredado al crear el
+ * worktree); en ese caso `git push` normal falla. */
 export function pushTarget(status: GitStatus): GitPushTarget | { error: string } {
   if (!status.branch) {
     return { error: "La rama está desacoplada; cambia a una rama antes de publicar." };
   }
   const remote = status.upstream?.split("/")[0] || "origin";
-  if (status.upstream) {
+  const upstreamBranch = status.upstream?.slice(remote.length + 1) ?? null;
+  if (status.upstream && upstreamBranch === status.branch) {
     return {
       branch: status.branch,
       setUpstream: false,
@@ -367,8 +370,8 @@ export function pushTarget(status: GitStatus): GitPushTarget | { error: string }
   return {
     branch: status.branch,
     setUpstream: true,
-    remote,
-    label: `Publicar rama (push -u ${remote}/${status.branch})`,
+    remote: "origin",
+    label: `Publicar rama (push -u origin/${status.branch})`,
   };
 }
 

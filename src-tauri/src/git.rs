@@ -426,11 +426,20 @@ pub fn commit(repo: &Path, message: &str) -> Result<GitCommitResult, String> {
     Ok(GitCommitResult { oid })
 }
 
+fn upstream_matches_branch(repo: &Path, branch: &str) -> bool {
+    upstream_name(repo)
+        .and_then(|name| name.split_once('/').map(|(_, remote_branch)| remote_branch == branch))
+        .unwrap_or(false)
+}
+
 pub fn push(repo: &Path, branch: &str, set_upstream: bool) -> Result<GitPushResult, String> {
     let branch = branch.trim();
     if branch.is_empty() {
         return Err("No hay una rama para publicar.".into());
     }
+    // Un upstream heredado de la rama base (p. ej. `origin/main` en una rama
+    // nueva) hace fallar `git push`; en ese caso se publica con `-u`.
+    let set_upstream = set_upstream || !upstream_matches_branch(repo, branch);
     let args = push_args(branch, set_upstream);
     run(repo, &args).map_err(|error| format!("El push falló:\n{error}"))?;
     let upstream = upstream_name(repo);
@@ -821,6 +830,31 @@ mod tests {
         let result = push(&repo, "feature/x", true).unwrap();
         assert_eq!(result.branch, "feature/x");
         assert_eq!(result.remote, "origin");
+        assert_eq!(result.upstream.as_deref(), Some("origin/feature/x"));
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn repara_upstream_heredado_de_la_rama_base_al_publicar() {
+        let repo = init_repo("push-upstream-ajeno");
+        let root = repo.parent().unwrap();
+        let remote = root.join("remote.git");
+        std::fs::create_dir_all(&remote).unwrap();
+        run_git(&remote, &["init", "--bare", "-q"]);
+        run_git(
+            &repo,
+            &["remote", "add", "origin", remote.to_string_lossy().as_ref()],
+        );
+        run_git(&repo, &["push", "-q", "-u", "origin", "main"]);
+        run_git(&repo, &["switch", "-q", "-c", "feature/x"]);
+        fs::write(repo.join("nuevo.txt"), "contenido\n").unwrap();
+        run_git(&repo, &["add", "."]);
+        run_git(&repo, &["commit", "-q", "-m", "feat: nuevo"]);
+        // Simula la rama creada con upstream de la base, como el worktree real.
+        run_git(&repo, &["branch", "--set-upstream-to=origin/main"]);
+
+        let result = push(&repo, "feature/x", false).unwrap();
+        assert_eq!(result.branch, "feature/x");
         assert_eq!(result.upstream.as_deref(), Some("origin/feature/x"));
         std::fs::remove_dir_all(root).ok();
     }
