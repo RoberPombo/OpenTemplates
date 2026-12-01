@@ -28,6 +28,8 @@ export type ShortcutOverrides = Record<string, Shortcut | null>;
 
 export type ShortcutEvent = {
   key: string;
+  /** Código físico (KeyboardEvent.code); desambigua teclas según la distribución. */
+  code?: string;
   ctrlKey?: boolean;
   metaKey?: boolean;
   shiftKey?: boolean;
@@ -213,7 +215,12 @@ export function shortcutMatches(
   if (Boolean(shortcut.mod) !== mod) return false;
   if (Boolean(shortcut.shift) !== Boolean(event.shiftKey)) return false;
   if (Boolean(shortcut.alt) !== Boolean(event.altKey)) return false;
-  if (normalizeKey(event.key) !== normalizeKey(shortcut.key)) return false;
+  // La tecla de la tilde inversa cambia de carácter según la distribución (en
+  // español produce `º`). El atajo se define por la tecla física `Backquote`.
+  const keyMatches =
+    normalizeKey(event.key) === normalizeKey(shortcut.key) ||
+    (shortcut.key === "`" && event.code === "Backquote");
+  if (!keyMatches) return false;
 
   const hasModifier = mod || Boolean(event.altKey) || Boolean(event.shiftKey);
   if (!hasModifier && normalizeKey(event.key) !== "Escape") {

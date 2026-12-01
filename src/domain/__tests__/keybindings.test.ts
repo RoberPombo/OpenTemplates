@@ -55,6 +55,12 @@ describe("resolución de atajos", () => {
       "workspace.previous",
     );
     expect(resolveShortcut({ key: "`", ctrlKey: true })).toBe("panel.terminal");
+    // Teclado español: la tecla física Backquote produce `º`; debe valer igual.
+    expect(resolveShortcut({ key: "º", code: "Backquote", ctrlKey: true })).toBe("panel.terminal");
+    expect(resolveShortcut({ key: "º", code: "Backquote" })).toBeNull();
+    expect(
+      resolveShortcut({ key: "º", code: "Backquote", ctrlKey: true, shiftKey: true }),
+    ).toBeNull();
     expect(resolveShortcut({ key: "d", ctrlKey: true, shiftKey: true })).toBe("panel.diff");
     expect(resolveShortcut({ key: "v", ctrlKey: true, shiftKey: true })).toBe("panel.preview");
   });
