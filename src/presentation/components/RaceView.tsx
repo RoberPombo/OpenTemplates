@@ -196,7 +196,8 @@ export function RaceView({
                 </Button>
                 {canChooseWinner(run) && (
                   <Button
-                    className="small primary"
+                    variant="primary"
+                    size="small"
                     disabled={busy}
                     onClick={() => onKeepWinner(run)}
                   >
