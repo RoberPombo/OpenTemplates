@@ -23,7 +23,10 @@ use serde::Serialize;
 use crate::preview::{Target, connect, host_header, parse_target, validate_preview_host};
 
 const SELECTOR_JS: &str = include_str!("preview-selector.js");
+const RUNTIME_JS: &str = include_str!("preview-runtime.js");
 const PROXY_PREFIX: &str = "/__ot__";
+/// Segmento que separa el prefijo reservado del token de sesión.
+const TOKEN_SEGMENT: &str = "t";
 const COOKIE_NAME: &str = "ot_preview";
 const MAX_HEADER_BYTES: usize = 64 * 1024;
 const MAX_REQUEST_BODY: usize = 1024 * 1024;
@@ -111,6 +114,9 @@ struct Shared {
     nonce: String,
     app_origin: String,
     proxy_origin: String,
+    /// Prefijo con el token (`/__ot__/t/<token>`): toda petición del iframe lo
+    /// lleva en la ruta, así no depende de cookies de terceros.
+    path_prefix: String,
     upstream: Target,
     upstream_origin: String,
     host_header_expected: String,
@@ -161,6 +167,7 @@ pub fn start_proxy(upstream_raw: &str, app_origin: &str) -> Result<PreviewProxy,
     let token = random_hex();
     let nonce = random_hex();
     let proxy_origin = format!("http://127.0.0.1:{}", addr.port());
+    let path_prefix = format!("{PROXY_PREFIX}/{TOKEN_SEGMENT}/{token}");
     let stop = Arc::new(AtomicBool::new(false));
 
     let shared = Arc::new(Shared {
@@ -168,6 +175,7 @@ pub fn start_proxy(upstream_raw: &str, app_origin: &str) -> Result<PreviewProxy,
         nonce: nonce.clone(),
         app_origin,
         proxy_origin: proxy_origin.clone(),
+        path_prefix: path_prefix.clone(),
         upstream_origin: upstream_origin(&upstream),
         upstream,
         host_header_expected: format!("127.0.0.1:{}", addr.port()),
@@ -179,7 +187,7 @@ pub fn start_proxy(upstream_raw: &str, app_origin: &str) -> Result<PreviewProxy,
 
     let original_path = shared.upstream.path.clone();
     let base_url = format!(
-        "{proxy_origin}{PROXY_PREFIX}/enter?token={token}&to={}",
+        "{proxy_origin}{path_prefix}{}",
         percent_encode_path(&original_path)
     );
 
@@ -354,6 +362,7 @@ fn text_response(status: u16, reason: &str, message: &str) -> Response {
                 "text/plain; charset=utf-8".to_string(),
             ),
             ("X-Content-Type-Options".to_string(), "nosniff".to_string()),
+            ("Referrer-Policy".to_string(), "no-referrer".to_string()),
         ],
         body: message.as_bytes().to_vec(),
     }
@@ -558,28 +567,44 @@ fn handle_request(req: &Request, shared: &Shared) -> Response {
     };
     let raw_path = raw_path.split('#').next().unwrap_or("");
 
-    // Recursos propios del proxy.
-    if raw_path == format!("{PROXY_PREFIX}/selector.js") {
-        if req.method != "GET" || !token_ok(req, shared, raw_query) {
-            return text_response(403, "Forbidden", "Token no válido.");
+    let (authorized, upstream_path) = match raw_path.strip_prefix(&shared.path_prefix) {
+        Some(rest) => {
+            if !rest.is_empty() && !rest.starts_with('/') {
+                return text_response(403, "Forbidden", "Token no válido.");
+            }
+            (
+                true,
+                if rest.is_empty() {
+                    "/".to_string()
+                } else {
+                    rest.to_string()
+                },
+            )
         }
-        return Response {
-            status: 200,
-            reason: "OK".to_string(),
-            headers: vec![
-                (
-                    "Content-Type".to_string(),
-                    "application/javascript; charset=utf-8".to_string(),
-                ),
-                ("X-Content-Type-Options".to_string(), "nosniff".to_string()),
-                ("Cache-Control".to_string(), "no-store".to_string()),
-            ],
-            body: SELECTOR_JS.as_bytes().to_vec(),
-        };
+        // Compatibilidad: el token también se acepta en query/cookie.
+        None => (token_ok(req, shared, raw_query), raw_path.to_string()),
+    };
+    if !authorized {
+        return text_response(403, "Forbidden", "Token no válido.");
     }
 
-    if raw_path == format!("{PROXY_PREFIX}/enter") {
-        if req.method != "GET" || !token_ok(req, shared, raw_query) {
+    // Recursos propios del proxy (bajo el prefijo con token o con token en query).
+    if upstream_path == format!("{PROXY_PREFIX}/selector.js") {
+        if req.method != "GET" {
+            return text_response(403, "Forbidden", "Token no válido.");
+        }
+        return asset_response(SELECTOR_JS, "application/javascript; charset=utf-8");
+    }
+    if upstream_path == format!("{PROXY_PREFIX}/runtime.js") {
+        if req.method != "GET" {
+            return text_response(403, "Forbidden", "Token no válido.");
+        }
+        return asset_response(RUNTIME_JS, "application/javascript; charset=utf-8");
+    }
+
+    // `/enter` heredado: redirige a la ruta con token, sin cookie.
+    if upstream_path == format!("{PROXY_PREFIX}/enter") {
+        if req.method != "GET" {
             return text_response(403, "Forbidden", "Token no válido.");
         }
         let to = query_param(raw_query, "to").unwrap_or_else(|| "/".to_string());
@@ -591,31 +616,28 @@ fn handle_request(req: &Request, shared: &Shared) -> Response {
             status: 302,
             reason: "Found".to_string(),
             headers: vec![
-                ("Location".to_string(), location),
                 (
-                    "Set-Cookie".to_string(),
-                    format!(
-                        "{COOKIE_NAME}={}; Path=/; HttpOnly; SameSite=Strict",
-                        shared.token
-                    ),
+                    "Location".to_string(),
+                    format!("{}{}", shared.path_prefix, location),
                 ),
                 ("Cache-Control".to_string(), "no-store".to_string()),
+                ("Referrer-Policy".to_string(), "no-referrer".to_string()),
             ],
             body: Vec::new(),
         };
     }
 
-    if raw_path == PROXY_PREFIX || raw_path.starts_with(&format!("{PROXY_PREFIX}/")) {
+    if upstream_path == PROXY_PREFIX || upstream_path.starts_with(&format!("{PROXY_PREFIX}/")) {
         return text_response(404, "Not Found", "Recurso no encontrado.");
     }
 
-    // Token obligatorio en el listener.
-    if !token_ok(req, shared, raw_query) {
-        return text_response(403, "Forbidden", "Token no válido.");
-    }
-
     // Ruta saneada hacia el upstream fijo.
-    let target = match sanitize_proxy_target(&req.target) {
+    let target_raw = if raw_query.is_empty() {
+        upstream_path
+    } else {
+        format!("{upstream_path}?{raw_query}")
+    };
+    let target = match sanitize_proxy_target(&target_raw) {
         Ok(target) => target,
         Err(_) => return text_response(400, "Bad Request", "Ruta no válida."),
     };
@@ -623,6 +645,20 @@ fn handle_request(req: &Request, shared: &Shared) -> Response {
     match proxy_upstream(req, &target, shared) {
         Ok(response) => response,
         Err(error) => text_response(502, "Bad Gateway", &error),
+    }
+}
+
+fn asset_response(body: &'static str, content_type: &str) -> Response {
+    Response {
+        status: 200,
+        reason: "OK".to_string(),
+        headers: vec![
+            ("Content-Type".to_string(), content_type.to_string()),
+            ("X-Content-Type-Options".to_string(), "nosniff".to_string()),
+            ("Cache-Control".to_string(), "no-store".to_string()),
+            ("Referrer-Policy".to_string(), "no-referrer".to_string()),
+        ],
+        body: body.as_bytes().to_vec(),
     }
 }
 
@@ -813,10 +849,13 @@ fn parse_upstream_response(
     }
 
     if is_html {
-        body = inject_selector(&body, shared);
+        body = rewrite_html(&body, shared);
+    } else if content_type.to_ascii_lowercase().contains("text/css") && !content_encoded {
+        body = rewrite_css(&String::from_utf8_lossy(&body), shared).into_bytes();
     }
 
     out_headers.push(("X-Content-Type-Options".to_string(), "nosniff".to_string()));
+    out_headers.push(("Referrer-Policy".to_string(), "no-referrer".to_string()));
     out_headers.push(("Content-Length".to_string(), body.len().to_string()));
     out_headers.push(("Connection".to_string(), "close".to_string()));
 
@@ -856,21 +895,34 @@ fn dechunk(body: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Reescribe `Location`: upstream mismo origen -> proxy; relativa intacta;
+/// Reescribe `Location`: upstream mismo origen -> ruta con token; relativa
+/// sin barra inicial intacta (el navegador la resuelve bajo el prefijo);
 /// fuera de loopback u otro origen -> bloqueado (`None`).
 fn rewrite_location(location: &str, shared: &Shared) -> Option<String> {
     let value = location.trim();
     if value.is_empty() {
         return Some(String::new());
     }
+    if value.starts_with(&shared.path_prefix) {
+        return Some(value.to_string());
+    }
     let lower = value.to_ascii_lowercase();
     let absolute = if let Some(rest) = value.strip_prefix("//") {
         let scheme = if shared.upstream.tls { "https" } else { "http" };
-        format!("{scheme}://{rest}")
+        Some(format!("{scheme}://{rest}"))
     } else if lower.starts_with("http://") || lower.starts_with("https://") {
-        value.to_string()
+        Some(value.to_string())
     } else {
-        // relativa (incluida `/...`): se re-servirá por el proxy.
+        None
+    };
+    let Some(absolute) = absolute else {
+        // Relativa (`/...` o `foo`): se re-sirve por el proxy.
+        if value.starts_with('/') {
+            if value == PROXY_PREFIX || value.starts_with(&format!("{PROXY_PREFIX}/")) {
+                return None;
+            }
+            return Some(format!("{}{}", shared.path_prefix, value));
+        }
         return Some(value.to_string());
     };
 
@@ -889,7 +941,10 @@ fn rewrite_location(location: &str, shared: &Shared) -> Option<String> {
     if path.is_empty() {
         path = "/".to_string();
     }
-    Some(format!("{}{}", shared.proxy_origin, path))
+    Some(format!(
+        "{}{}{}",
+        shared.proxy_origin, shared.path_prefix, path
+    ))
 }
 
 /// `Set-Cookie` sin `Domain` foráneo; `Path=/`; quita `Secure`? (http local).
@@ -960,9 +1015,59 @@ pub fn adjust_csp(csp: &str) -> String {
     directives.join("; ")
 }
 
-/// Inyecta configuración + script propio en HTML, antes de `</body>`.
-fn inject_selector(body: &[u8], shared: &Shared) -> Vec<u8> {
+/// Reescribe URLs absolutas del HTML para que pasen por el prefijo con token e
+/// inyecta el runtime y el script del selector. Las relativas ya resuelven bajo
+/// el prefijo porque el documento vive en él.
+fn rewrite_html(body: &[u8], shared: &Shared) -> Vec<u8> {
     let html = String::from_utf8_lossy(body).to_string();
+    let mut out = String::with_capacity(html.len() + 1024);
+    let mut i = 0usize;
+    while i < html.len() {
+        let rest = &html[i..];
+        if rest.starts_with("<!--") {
+            if let Some(end) = rest.find("-->") {
+                out.push_str(&rest[..end + 3]);
+                i += end + 3;
+            } else {
+                out.push_str(rest);
+                break;
+            }
+            continue;
+        }
+        if rest.starts_with('<')
+            && let Some(tag_end) = find_tag_end(rest)
+        {
+            let tag = &rest[..=tag_end];
+            let lower = tag.to_ascii_lowercase();
+            let closing = lower.starts_with("</");
+            let declaration = lower.starts_with("<!") || lower.starts_with("<?");
+            if closing || declaration {
+                out.push_str(tag);
+                i += tag_end + 1;
+                continue;
+            }
+            let name = tag_name(&lower);
+            out.push_str(&rewrite_tag(tag, shared));
+            i += tag_end + 1;
+            if name == "script" || name == "style" {
+                let close = format!("</{name}");
+                if let Some(pos) = find_ascii_case_insensitive(&html[i..], &close) {
+                    let content = &html[i..i + pos];
+                    if name == "style" {
+                        out.push_str(&rewrite_css(content, shared));
+                    } else {
+                        out.push_str(content);
+                    }
+                    i += pos;
+                }
+            }
+            continue;
+        }
+        let ch = rest.chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+
     let original_url = format!(
         "{}{}",
         shared.upstream_origin,
@@ -975,16 +1080,201 @@ fn inject_selector(body: &[u8], shared: &Shared) -> Vec<u8> {
         percent_encode_query(&shared.nonce),
         percent_encode_query(&original_url),
     );
-    let snippet = format!("<script src=\"{PROXY_PREFIX}/selector.js?{query}\"></script>");
-    let lower = html.to_ascii_lowercase();
+    let snippet = format!(
+        "<script src=\"{prefix}{PROXY_PREFIX}/runtime.js?prefix={prefix_query}\"></script>\
+         <script src=\"{prefix}{PROXY_PREFIX}/selector.js?{query}\"></script>",
+        prefix = shared.path_prefix,
+        prefix_query = percent_encode_query(&shared.path_prefix),
+    );
+    let lower = out.to_ascii_lowercase();
     let inserted = if let Some(index) = lower.rfind("</body>") {
-        format!("{}{}{}", &html[..index], snippet, &html[index..])
+        format!("{}{}{}", &out[..index], snippet, &out[index..])
     } else if let Some(index) = lower.rfind("</html>") {
-        format!("{}{}{}", &html[..index], snippet, &html[index..])
+        format!("{}{}{}", &out[..index], snippet, &out[index..])
     } else {
-        format!("{html}{snippet}")
+        format!("{out}{snippet}")
     };
     inserted.into_bytes()
+}
+
+fn find_tag_end(value: &str) -> Option<usize> {
+    let mut quote = 0u8;
+    for (index, byte) in value.bytes().enumerate() {
+        if quote == 0 {
+            if byte == b'"' || byte == b'\'' {
+                quote = byte;
+            } else if byte == b'>' {
+                return Some(index);
+            }
+        } else if byte == quote {
+            quote = 0;
+        }
+    }
+    None
+}
+
+fn tag_name(lower_tag: &str) -> &str {
+    lower_tag
+        .trim_start_matches('<')
+        .split(|c: char| c.is_whitespace() || c == '/' || c == '>')
+        .next()
+        .unwrap_or("")
+}
+
+fn find_ascii_case_insensitive(haystack: &str, needle: &str) -> Option<usize> {
+    let haystack = haystack.as_bytes();
+    let needle = needle.as_bytes();
+    if needle.is_empty() || haystack.len() < needle.len() {
+        return None;
+    }
+    (0..=haystack.len() - needle.len())
+        .find(|&index| haystack[index..index + needle.len()].eq_ignore_ascii_case(needle))
+}
+
+fn rewrite_tag(tag: &str, shared: &Shared) -> String {
+    let mut out = tag.to_string();
+    for attr in ["src", "href", "action", "poster"] {
+        out = rewrite_attr(&out, attr, |value| rewrite_url(value, shared));
+    }
+    out = rewrite_attr(&out, "srcset", |value| rewrite_srcset(value, shared));
+    rewrite_attr(&out, "style", |value| {
+        let rewritten = rewrite_css(value, shared);
+        (rewritten != value).then_some(rewritten)
+    })
+}
+
+fn rewrite_attr(tag: &str, attr: &str, rewrite: impl Fn(&str) -> Option<String>) -> String {
+    let lower = tag.to_ascii_lowercase();
+    let bytes = tag.as_bytes();
+    let mut out = String::with_capacity(tag.len() + 32);
+    let mut last = 0usize;
+    let mut search = 0usize;
+    while let Some(rel) = lower[search..].find(attr) {
+        let pos = search + rel;
+        let before_ok = pos == 0 || bytes[pos - 1].is_ascii_whitespace() || bytes[pos - 1] == b'<';
+        let mut cursor = pos + attr.len();
+        while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
+            cursor += 1;
+        }
+        if !before_ok || cursor >= bytes.len() || bytes[cursor] != b'=' {
+            search = pos + attr.len();
+            continue;
+        }
+        cursor += 1;
+        while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
+            cursor += 1;
+        }
+        if cursor >= bytes.len() {
+            break;
+        }
+        let quote = matches!(bytes[cursor], b'"' | b'\'').then_some(bytes[cursor]);
+        let (start, end, next) = if let Some(quote) = quote {
+            let start = cursor + 1;
+            let end = tag[start..]
+                .find(quote as char)
+                .map(|offset| start + offset)
+                .unwrap_or(tag.len());
+            (start, end, (end + 1).min(tag.len()))
+        } else {
+            let start = cursor;
+            let mut end = start;
+            while end < bytes.len() && !bytes[end].is_ascii_whitespace() && bytes[end] != b'>' {
+                end += 1;
+            }
+            (start, end, end)
+        };
+        out.push_str(&tag[last..start]);
+        let value = &tag[start..end];
+        match rewrite(value) {
+            Some(new) if new != value => out.push_str(&new),
+            _ => out.push_str(value),
+        }
+        last = end;
+        search = next.max(end);
+    }
+    out.push_str(&tag[last..]);
+    out
+}
+
+fn rewrite_url(value: &str, shared: &Shared) -> Option<String> {
+    let value = value.trim();
+    if value.is_empty() || value.starts_with('#') || value.starts_with(&shared.path_prefix) {
+        return None;
+    }
+    let lower = value.to_ascii_lowercase();
+    for scheme in ["data:", "mailto:", "tel:", "javascript:", "blob:", "about:"] {
+        if lower.starts_with(scheme) {
+            return None;
+        }
+    }
+    if let Some(rest) = value.strip_prefix("//") {
+        let scheme = if shared.upstream.tls { "https" } else { "http" };
+        return rewrite_absolute_url(&format!("{scheme}://{rest}"), shared);
+    }
+    if lower.starts_with("http://") || lower.starts_with("https://") {
+        return rewrite_absolute_url(value, shared);
+    }
+    if value.starts_with('/') {
+        if value == PROXY_PREFIX || value.starts_with(&format!("{PROXY_PREFIX}/")) {
+            return None;
+        }
+        return Some(format!("{}{}", shared.path_prefix, value));
+    }
+    None
+}
+
+fn rewrite_absolute_url(value: &str, shared: &Shared) -> Option<String> {
+    let target = parse_target(value).ok()?;
+    if validate_preview_host(&target.host).is_err() {
+        return None;
+    }
+    let same_origin = target.tls == shared.upstream.tls
+        && target.host.eq_ignore_ascii_case(&shared.upstream.host)
+        && target.port == shared.upstream.port;
+    if !same_origin {
+        return None;
+    }
+    let path = if target.path.is_empty() {
+        "/"
+    } else {
+        target.path.as_str()
+    };
+    Some(format!("{}{}", shared.path_prefix, path))
+}
+
+fn rewrite_srcset(value: &str, shared: &Shared) -> Option<String> {
+    let rewritten: Vec<String> = value
+        .split(',')
+        .map(|part| {
+            let part = part.trim();
+            let mut pieces = part.splitn(2, char::is_whitespace);
+            let url = pieces.next().unwrap_or_default();
+            let descriptor = pieces.next().unwrap_or_default();
+            let url = rewrite_url(url, shared).unwrap_or_else(|| url.to_string());
+            if descriptor.is_empty() {
+                url
+            } else {
+                format!("{url} {descriptor}")
+            }
+        })
+        .collect();
+    let joined = rewritten.join(", ");
+    (joined != value).then_some(joined)
+}
+
+fn rewrite_css(css: &str, shared: &Shared) -> String {
+    let prefix = &shared.path_prefix;
+    let mut out = css.to_string();
+    for (needle, replacement) in [
+        ("url(/", format!("url({prefix}/")),
+        ("url('/", format!("url('{prefix}/")),
+        ("url(\"/", format!("url(\"{prefix}/")),
+        ("@import \"/", format!("@import \"{prefix}/")),
+        ("@import '/", format!("@import '{prefix}/")),
+    ] {
+        out = out.replace(needle, &replacement);
+    }
+    out
 }
 
 fn original_path_for_injection(shared: &Shared) -> String {
@@ -1002,6 +1292,7 @@ mod tests {
             nonce: "nonce".to_string(),
             app_origin: "tauri://localhost".to_string(),
             proxy_origin: "http://127.0.0.1:12345".to_string(),
+            path_prefix: format!("{PROXY_PREFIX}/{TOKEN_SEGMENT}/tok"),
             upstream_origin: upstream_origin(&upstream),
             upstream,
             host_header_expected: "127.0.0.1:12345".to_string(),
@@ -1045,6 +1336,10 @@ mod tests {
         bad.headers
             .push(("Cookie".to_string(), format!("{COOKIE_NAME}=wrong")));
         assert_eq!(handle_request(&bad, &shared).status, 403);
+        // ruta con token malo
+        let mut wrong_path = base.clone();
+        wrong_path.target = format!("{PROXY_PREFIX}/{TOKEN_SEGMENT}/otro/");
+        assert_eq!(handle_request(&wrong_path, &shared).status, 403);
     }
 
     #[test]
@@ -1065,18 +1360,26 @@ mod tests {
     #[test]
     fn rewrite_location_solo_mismo_upstream_loopback() {
         let shared = shared_for("http://localhost:5173");
+        let prefix = &shared.path_prefix;
+        let relative = format!("{prefix}/login");
+        let absolute = format!("http://127.0.0.1:12345{prefix}/app");
         assert_eq!(
             rewrite_location("/login", &shared).as_deref(),
-            Some("/login")
+            Some(relative.as_str())
         );
         assert_eq!(
             rewrite_location("http://localhost:5173/app", &shared).as_deref(),
-            Some("http://127.0.0.1:12345/app")
+            Some(absolute.as_str())
         );
         assert_eq!(rewrite_location("http://evil.com/", &shared), None);
         assert_eq!(rewrite_location("http://localhost:9999/", &shared), None);
         assert_eq!(rewrite_location("//evil.com/", &shared), None);
         assert_eq!(rewrite_location("http://192.168.1.1/", &shared), None);
+        // relativa sin barra: el navegador la resuelve bajo el prefijo
+        assert_eq!(
+            rewrite_location("next?x=1", &shared).as_deref(),
+            Some("next?x=1")
+        );
     }
 
     #[test]
@@ -1101,12 +1404,21 @@ mod tests {
     }
 
     #[test]
-    fn inyecta_selector_solo_html_antes_de_body() {
+    fn reescribe_html_inyecta_selector_y_conserva_relativas() {
         let shared = shared_for("http://localhost:5173/app");
-        let html = b"<html><body><p>hola</p></body></html>".to_vec();
-        let out = inject_selector(&html, &shared);
+        let prefix = &shared.path_prefix;
+        let html = b"<html><head><link rel=\"stylesheet\" href=\"/app.css\"><style>.x{background:url(/bg.png)}</style></head><body><a href=\"/next\">x</a><a href=\"rel\">rel</a><img src=\"/img.png\" srcset=\"/a.png 1x, /b.png 2x\"><script src=\"/app.js\"></script><p>hola</p></body></html>".to_vec();
+        let out = rewrite_html(&html, &shared);
         let s = String::from_utf8(out).unwrap();
-        assert!(s.contains("/__ot__/selector.js?"));
+        assert!(s.contains(&format!("href=\"{prefix}/app.css\"")));
+        assert!(s.contains(&format!("href=\"{prefix}/next\"")));
+        assert!(s.contains("href=\"rel\""));
+        assert!(s.contains(&format!("src=\"{prefix}/img.png\"")));
+        assert!(s.contains(&format!("srcset=\"{prefix}/a.png 1x, {prefix}/b.png 2x\"")));
+        assert!(s.contains(&format!("src=\"{prefix}/app.js\"")));
+        assert!(s.contains(&format!("url({prefix}/bg.png)")));
+        assert!(s.contains(&format!("{prefix}{PROXY_PREFIX}/selector.js?")));
+        assert!(s.contains(&format!("{prefix}{PROXY_PREFIX}/runtime.js?prefix=")));
         assert!(s.contains("parentOrigin=tauri%3A%2F%2Flocalhost"));
         assert!(s.contains("nonce=nonce"));
         // sin <script> inline
@@ -1232,6 +1544,53 @@ mod tests {
             ),
         );
         assert!(reserved.starts_with("HTTP/1.1 404"), "{}", scrub(&reserved));
+
+        proxy.stop();
+    }
+
+    #[test]
+    fn proxy_base_url_carga_directo_con_token_en_ruta() {
+        let port = spawn_upstream();
+        let proxy = start_proxy(&format!("http://127.0.0.1:{port}/"), "tauri://localhost").unwrap();
+        let session = proxy.session();
+        let proxy_port = session.proxy_origin.rsplit(':').next().unwrap().to_string();
+        let addr: SocketAddr = format!("127.0.0.1:{proxy_port}").parse().unwrap();
+        let target = session
+            .base_url
+            .strip_prefix(&session.proxy_origin)
+            .expect("la base_url debe colgar del origen del proxy");
+
+        // La URL del iframe lleva el token en la ruta y entra directamente.
+        assert!(target.starts_with(&format!("{PROXY_PREFIX}/{TOKEN_SEGMENT}/")));
+        assert!(!target.contains("/enter"));
+        let page = proxy_raw_get(
+            addr,
+            &format!(
+                "GET {target} HTTP/1.1\r\nHost: 127.0.0.1:{proxy_port}\r\nConnection: close\r\n\r\n"
+            ),
+        );
+        assert!(page.starts_with("HTTP/1.1 200"), "{}", scrub(&page));
+        assert!(page.contains("<title>Demo</title>"), "{}", scrub(&page));
+        assert!(
+            page.contains(&format!(
+                "{PROXY_PREFIX}/{TOKEN_SEGMENT}/{}/",
+                session.token
+            )),
+            "{}",
+            scrub(&page)
+        );
+        assert!(
+            page.contains("Referrer-Policy: no-referrer"),
+            "{}",
+            scrub(&page)
+        );
+
+        // Sin token en la ruta ni en query/cookie: 403.
+        let no_token = proxy_raw_get(
+            addr,
+            &format!("GET / HTTP/1.1\r\nHost: 127.0.0.1:{proxy_port}\r\nConnection: close\r\n\r\n"),
+        );
+        assert!(no_token.starts_with("HTTP/1.1 403"), "{}", scrub(&no_token));
 
         proxy.stop();
     }
