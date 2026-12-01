@@ -50,7 +50,7 @@ function setup(opts: { confirm?: boolean } = {}) {
       status: vi.fn(async () => []),
       repair,
     } as never,
-    confirm: { confirm: () => opts.confirm ?? true },
+    confirm: { confirm: async () => opts.confirm ?? true },
   });
   const wrapper = ({ children }: { children: ReactNode }) => (
     <AppProvider root={root}>{children}</AppProvider>

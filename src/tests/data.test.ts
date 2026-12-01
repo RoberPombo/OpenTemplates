@@ -100,7 +100,7 @@ describe("CompositionRoot", () => {
           deleted.push(id);
         },
       } as never,
-      confirm: { confirm: () => true },
+      confirm: { confirm: async () => true },
     });
     const result = await root.provideDeleteWorkspace().execute(makeWorkspace());
     expect(result.deleted).toBe(true);

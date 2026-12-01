@@ -44,7 +44,7 @@ function setup(
   const root = new CompositionRoot({
     createChatServer: () => client as unknown as ChatServer,
     sessionFiles,
-    confirm: { confirm: () => props.confirm ?? true },
+    confirm: { confirm: async () => props.confirm ?? true },
   });
   const onOpenSession = vi.fn();
   render(

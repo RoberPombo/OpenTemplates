@@ -281,9 +281,9 @@ export function WorkspaceView({
   async function stopWorkspace() {
     if (
       liveRace &&
-      !root.confirm.confirm(
+      !(await root.confirm.confirm(
         "Hay una carrera en curso. Si paras el workspace, sus corridas se interrumpirán y quedarán como fallidas. ¿Parar igualmente?",
-      )
+      ))
     ) {
       return;
     }
@@ -292,12 +292,12 @@ export function WorkspaceView({
     setActiveProfileId(workspace.profileId ?? profiles[0]?.id ?? null);
     onStop();
   }
-  function requestDelete() {
+  async function requestDelete() {
     if (
       liveRace &&
-      !root.confirm.confirm(
+      !(await root.confirm.confirm(
         "Hay una carrera en curso. Si eliminas el workspace, sus corridas se interrumpirán. Los worktrees de la carrera quedan en la raíz de worktrees para revisarlos o borrarlos a mano. ¿Continuar?",
-      )
+      ))
     ) {
       return;
     }

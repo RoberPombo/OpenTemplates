@@ -34,7 +34,7 @@ function fakeConfirm(answers: boolean[]): ConfirmDialog & { messages: string[] }
   let index = 0;
   return {
     messages,
-    confirm(message: string) {
+    async confirm(message: string) {
       messages.push(message);
       return answers[index++] ?? false;
     },

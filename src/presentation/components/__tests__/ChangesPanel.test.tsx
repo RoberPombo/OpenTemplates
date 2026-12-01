@@ -242,7 +242,7 @@ describe("ChangesPanel — commit y push", () => {
         makeGitFile({ path: "b.txt", staged: false, index: null, worktree: "M" }),
       ],
     });
-    const confirm = { confirm: vi.fn(() => true) };
+    const confirm = { confirm: vi.fn(async () => true) };
     const { git } = setup({ status, confirm });
     await user.click(screen.getByRole("button", { name: "Working tree" }));
     const message = await screen.findByLabelText("Mensaje del commit");

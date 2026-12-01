@@ -180,7 +180,11 @@ export function WorkspaceSessions({
 
   const deleteSession = useCallback(
     async (session: SessionSummary) => {
-      if (!root.confirm.confirm(`¿Eliminar la sesión «${session.title}»? No se puede deshacer.`)) {
+      if (
+        !(await root.confirm.confirm(
+          `¿Eliminar la sesión «${session.title}»? No se puede deshacer.`,
+        ))
+      ) {
         return;
       }
       setError(null);
@@ -206,9 +210,9 @@ export function WorkspaceSessions({
     async (session: SessionSummary) => {
       if (session.id === activeSessionId) return;
       if (
-        !root.confirm.confirm(
+        !(await root.confirm.confirm(
           `¿Archivar la sesión «${session.title}»? Podrás restaurarla desde «Archivadas».`,
-        )
+        ))
       ) {
         return;
       }

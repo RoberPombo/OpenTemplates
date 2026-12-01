@@ -20,7 +20,7 @@ function setup(confirmed = true) {
     candidates: vi.fn(async () => [candidate()]),
     delete: vi.fn(async () => outcome),
   };
-  const confirm = vi.fn(() => confirmed);
+  const confirm = vi.fn(async () => confirmed);
   const useCase = new CleanupContexts(gateway, { confirm });
   return { gateway, confirm, useCase, outcome };
 }

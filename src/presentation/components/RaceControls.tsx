@@ -106,7 +106,7 @@ export function RaceControls({
 
   async function keep(run: RaceRun) {
     if (!race) return;
-    if (!root.confirm.confirm(winnerConfirmText(race, run))) return;
+    if (!(await root.confirm.confirm(winnerConfirmText(race, run)))) return;
     setBusy(true);
     try {
       await keepWinner(run.id);
@@ -116,7 +116,7 @@ export function RaceControls({
   }
 
   async function discardRun(run: RaceRun) {
-    if (!root.confirm.confirm(discardConfirmText(run))) return;
+    if (!(await root.confirm.confirm(discardConfirmText(run)))) return;
     setBusy(true);
     try {
       await discard(run.id);

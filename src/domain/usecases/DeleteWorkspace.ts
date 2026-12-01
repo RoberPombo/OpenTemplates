@@ -23,26 +23,26 @@ export class DeleteWorkspace {
     if (workspace.mode === "worktree") {
       const status = await this.workspaces.worktreeStatus(workspace.id);
       if (
-        !this.confirm.confirm(
+        !(await this.confirm.confirm(
           `¿Eliminar el workspace «${workspace.name}»? Se parará el servidor y se quitará el worktree. La rama «${workspace.branch ?? status.branch ?? "de trabajo"}» se conserva.`,
-        )
+        ))
       ) {
         return { deleted: false };
       }
       if (status.dirty) {
         if (
-          !this.confirm.confirm(
+          !(await this.confirm.confirm(
             "El worktree tiene cambios sin commitear. ¿Eliminarlo igualmente? La rama se conservará.",
-          )
+          ))
         ) {
           return { deleted: false };
         }
         force = true;
       }
     } else if (
-      !this.confirm.confirm(
+      !(await this.confirm.confirm(
         `¿Eliminar el workspace «${workspace.name}»? Se parará el servidor y se quitará de la lista. La carpeta del proyecto no se toca.`,
-      )
+      ))
     ) {
       return { deleted: false };
     }

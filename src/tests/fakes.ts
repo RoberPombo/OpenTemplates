@@ -862,6 +862,6 @@ export function makePreviewGateway(
 
 /** Confirmación fake que registra el mensaje y responde lo que fije el test. */
 export function makeConfirmDialog(accepted = true) {
-  const confirm = vi.fn((_message: string) => accepted);
+  const confirm = vi.fn(async (_message: string) => accepted);
   return { confirm };
 }
