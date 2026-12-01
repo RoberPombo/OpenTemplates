@@ -845,6 +845,8 @@ mod tests {
             &repo,
             &["remote", "add", "origin", remote.to_string_lossy().as_ref()],
         );
+        // CI puede inicializar en `master`; el test necesita una base fija.
+        run_git(&repo, &["branch", "-M", "main"]);
         run_git(&repo, &["push", "-q", "-u", "origin", "main"]);
         run_git(&repo, &["switch", "-q", "-c", "feature/x"]);
         fs::write(repo.join("nuevo.txt"), "contenido\n").unwrap();
