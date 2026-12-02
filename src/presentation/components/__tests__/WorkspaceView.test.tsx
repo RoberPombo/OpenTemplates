@@ -359,3 +359,18 @@ describe("WorkspaceView — reparar worktree missing", () => {
     expect(screen.queryByRole("button", { name: "Reparar" })).not.toBeInTheDocument();
   });
 });
+
+describe("WorkspaceView — Arena", () => {
+  test("monta el botón Arena en el hueco de la barra lateral", async () => {
+    const slot = document.createElement("div");
+    slot.id = "sidebar-arena-slot";
+    document.body.append(slot);
+    try {
+      setup();
+      const button = await screen.findByRole("button", { name: "Arena" });
+      expect(button.parentElement).toBe(slot);
+    } finally {
+      slot.remove();
+    }
+  });
+});

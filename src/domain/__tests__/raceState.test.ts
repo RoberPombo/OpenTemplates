@@ -75,14 +75,14 @@ describe("creación de la carrera", () => {
     });
     expect(
       createRace(input({ models: [MODELS[0], MODELS[1], MODELS[2], MODELS[0], MODELS[1]] })),
-    ).toEqual({ error: "Hay modelos repetidos en la carrera." });
+    ).toEqual({ error: "Hay modelos repetidos en la arena." });
     expect(
       createRace(
         input({
           models: Array.from({ length: 6 }, (_, index) => ({ ...MODELS[0], key: `m${index}` })),
         }),
       ),
-    ).toEqual({ error: "Como mucho 5 modelos por carrera." });
+    ).toEqual({ error: "Como mucho 5 modelos por arena." });
   });
 
   test("crea una corrida por modelo, preparada y sin sesión", () => {

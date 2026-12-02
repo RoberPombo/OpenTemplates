@@ -370,14 +370,12 @@ describe("App — paleta de comandos", () => {
     expect(await screen.findByRole("dialog", { name: "Paleta de comandos" })).toBeInTheDocument();
   });
 
-  test("el botón discreto de comandos también la abre", async () => {
-    const user = userEvent.setup();
+  test("Comandos ya no ocupa la barra lateral; Ajustes sigue ahí", async () => {
     renderApp();
     await screen.findByText("view:Primero");
 
-    await user.click(screen.getByText("Comandos"));
-
-    expect(screen.getByRole("dialog", { name: "Paleta de comandos" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Comandos" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Ajustes" })).toBeInTheDocument();
   });
 });
 

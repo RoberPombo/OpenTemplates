@@ -272,6 +272,20 @@ p {
   white-space: nowrap;
 }
 
+.sidebar-arena-slot {
+  margin-bottom: 6px;
+}
+
+.sidebar-arena-slot:empty {
+  display: none;
+}
+
+.arena-link {
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+}
+
 /* Main */
 
 .main {
@@ -4686,15 +4700,6 @@ p {
 
 /* Paleta de comandos */
 
-.command-trigger {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.command-trigger-key,
 .palette-hint,
 .palette-shortcut,
 .shortcut-list kbd {
@@ -5569,6 +5574,7 @@ p {
 .commands-footer {
   display: flex;
   justify-content: flex-end;
+  gap: 8px;
   margin-top: 14px;
 }
 

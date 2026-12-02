@@ -159,11 +159,11 @@ export function createRace(input: CreateRaceInput): CreateRaceResult {
     return { error: `Elige al menos ${MIN_RACE_RUNS} modelos.` };
   }
   if (input.models.length > MAX_RACE_RUNS) {
-    return { error: `Como mucho ${MAX_RACE_RUNS} modelos por carrera.` };
+    return { error: `Como mucho ${MAX_RACE_RUNS} modelos por arena.` };
   }
   const keys = input.models.map((model) => model.key);
   if (new Set(keys).size !== keys.length) {
-    return { error: "Hay modelos repetidos en la carrera." };
+    return { error: "Hay modelos repetidos en la arena." };
   }
   const now = input.now ?? Date.now();
   const runs: RaceRun[] = input.models.map((model, index) => ({

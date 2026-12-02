@@ -385,7 +385,7 @@ export function useRace({
         }
         const session = await client.session.create({
           location: { directory },
-          title: `Carrera · ${run.model.name}`,
+          title: `Arena · ${run.model.name}`,
           agent,
           model: { id: run.model.id, providerID: run.model.providerID },
         });
@@ -415,7 +415,7 @@ export function useRace({
     (input: StartRaceInput): string | null => {
       if (!catalog) return "El catálogo de modelos todavía no está listo.";
       if (input.modelKeys.length < 2) return "Elige al menos 2 modelos.";
-      if (input.modelKeys.length > 5) return "Como mucho 5 modelos por carrera.";
+      if (input.modelKeys.length > 5) return "Como mucho 5 modelos por arena.";
       const models = input.modelKeys
         .map((key) => catalog.models.find((model) => model.key === key))
         .filter((model): model is ModelOption => Boolean(model));

@@ -96,7 +96,7 @@ export function RaceDialog({
   function selectModels(values: string[]) {
     if (values.length > MAX_RACE_RUNS) {
       setSelectedKeys(values.slice(0, MAX_RACE_RUNS));
-      setFormError(`Como mucho ${MAX_RACE_RUNS} modelos por carrera.`);
+      setFormError(`Como mucho ${MAX_RACE_RUNS} modelos por arena.`);
       return;
     }
     setFormError(null);
@@ -126,7 +126,7 @@ export function RaceDialog({
 
   return (
     <Modal
-      title="Nueva carrera"
+      title="Nueva arena"
       description="El mismo encargo a varios modelos a la vez. Después compara y quédate con uno."
       titleId="race-dialog-title"
       className="race-dialog"
@@ -142,7 +142,7 @@ export function RaceDialog({
           <span className="row">
             <Button onClick={onClose}>Cancelar</Button>
             <Button variant="primary" onClick={launch} disabled={!valid}>
-              Lanzar carrera
+              Lanzar arena
             </Button>
           </span>
         </>
@@ -167,12 +167,10 @@ export function RaceDialog({
           Modelos ({MIN_RACE_RUNS}–{MAX_RACE_RUNS})
         </span>
         <AsyncMultiSearchableSelect
-          aria-label="Modelos de la carrera"
+          aria-label="Modelos de la arena"
           value={selectedKeys}
           options={modelGroups}
-          placeholder={
-            models.length === 0 ? "Cargando modelos…" : "Buscar modelos para la carrera…"
-          }
+          placeholder={models.length === 0 ? "Cargando modelos…" : "Buscar modelos para la arena…"}
           disabled={models.length === 0}
           onValueChange={selectModels}
         />
@@ -186,7 +184,7 @@ export function RaceDialog({
       <div className="field">
         <span>Agente</span>
         <Select
-          aria-label="Agente de la carrera"
+          aria-label="Agente de la arena"
           value={agent}
           options={agentOptions}
           placeholder="El del workspace"

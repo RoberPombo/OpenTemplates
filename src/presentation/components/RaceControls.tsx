@@ -1,9 +1,10 @@
 /**
- * Punto de entrada de las carreras en la cabecera del workspace: botón, diálogo
+ * Punto de entrada de las arenas: botón (portal a la barra lateral), diálogo
  * de lanzamiento y vista de comparación. El estado de ejecución lo lleva
  * `useRace`; aquí solo quedan las confirmaciones y la navegación al chat.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import type { ChatServer } from "../../domain/repositories/ChatGateway";
 import type { Workspace } from "../../types";
 import { discardConfirmText, winnerConfirmText, type RaceRun } from "../../domain/race/races";
@@ -12,6 +13,7 @@ import { useCommandAction } from "../context/CommandActions";
 import { useRace } from "../hooks/useRace";
 import { RaceDialog } from "./RaceDialog";
 import { RaceView } from "./RaceView";
+import { ARENA_SLOT_ID } from "./arenaSlot";
 import { Button } from "./ui";
 
 type Props = {
@@ -64,6 +66,11 @@ export function RaceControls({
   const [dialogOpen, setDialogOpen] = useState(false);
   const [viewOpen, setViewOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [sidebarHost, setSidebarHost] = useState<HTMLElement | null>(null);
+
+  useLayoutEffect(() => {
+    setSidebarHost(document.getElementById(ARENA_SLOT_ID));
+  }, []);
 
   useEffect(() => {
     onLiveChange(hasLiveRace);
@@ -138,22 +145,26 @@ export function RaceControls({
     }
   }
 
+  const arenaButton = (
+    <Button
+      className={`sidebar-link arena-link ${race ? "active" : ""}`}
+      title={
+        race
+          ? hasLiveRace
+            ? "Arena en curso"
+            : "Ver la comparación de la última arena"
+          : "Lanzar el mismo encargo a varios modelos"
+      }
+      onClick={open}
+    >
+      Arena
+      {race && <span className="race-count">{race.runs.length}</span>}
+    </Button>
+  );
+
   return (
     <>
-      <Button
-        className={race ? "active" : ""}
-        title={
-          race
-            ? hasLiveRace
-              ? "Carrera en curso"
-              : "Ver la comparación de la última carrera"
-            : "Lanzar el mismo encargo a varios modelos"
-        }
-        onClick={open}
-      >
-        Carrera
-        {race && <span className="race-count">{race.runs.length}</span>}
-      </Button>
+      {sidebarHost ? createPortal(arenaButton, sidebarHost) : arenaButton}
 
       {dialogOpen && (
         <RaceDialog

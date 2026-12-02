@@ -12,9 +12,10 @@ import { CommandPalette } from "./presentation/components/CommandPalette";
 import { useCommandActions, useCommandAction } from "./presentation/context/CommandActions";
 import { buildPaletteCommands } from "./domain/palette/catalog";
 import { resolvePaletteAction } from "./domain/palette/actions";
-import { effectiveShortcut, formatShortcut, resolveShortcut } from "./domain/palette/keybindings";
+import { resolveShortcut } from "./domain/palette/keybindings";
 import { useShortcuts } from "./presentation/hooks/useShortcuts";
 import { Button } from "./presentation/components/ui";
+import { ARENA_SLOT_ID } from "./presentation/components/arenaSlot";
 import { useUpdater } from "./presentation/hooks/useUpdater";
 import { useAppContext } from "./presentation/context/AppContext";
 import type { ServerInfo, Workspace } from "./types";
@@ -104,7 +105,6 @@ function App() {
   const featuresState = useFeatures(boot?.settings.defaultProfileId ?? null);
   const root = useAppContext();
   const shortcuts = useShortcuts();
-  const paletteShortcut = effectiveShortcut("palette.open", shortcuts.overrides);
   const [creating, setCreating] = useState(false);
   const [creatingFeature, setCreatingFeature] = useState(false);
   const [settings, setSettings] = useState<{
@@ -310,7 +310,7 @@ function App() {
   async function stopWorkspaceFromMenu(workspace: Workspace) {
     if (liveRaces[workspace.id]) {
       const accepted = await root.confirm.confirm(
-        "Hay una carrera en curso. Si paras el workspace, sus corridas se interrumpirán y quedarán como fallidas. ¿Parar igualmente?",
+        "Hay una arena en curso. Si paras el workspace, sus corridas se interrumpirán y quedarán como fallidas. ¿Parar igualmente?",
         { title: "Parar workspace", confirmLabel: "Parar", tone: "danger" },
       );
       if (!accepted) return;
@@ -339,7 +339,7 @@ function App() {
   async function deleteWorkspaceFromMenu(workspace: Workspace) {
     if (liveRaces[workspace.id]) {
       const accepted = await root.confirm.confirm(
-        "Hay una carrera en curso. Si eliminas el workspace, sus corridas se interrumpirán. Los worktrees de la carrera quedan en la raíz de worktrees para revisarlos o borrarlos a mano. ¿Continuar?",
+        "Hay una arena en curso. Si eliminas el workspace, sus corridas se interrumpirán. Los worktrees de la arena quedan en la raíz de worktrees para revisarlos o borrarlos a mano. ¿Continuar?",
         { title: "Eliminar workspace", confirmLabel: "Eliminar", tone: "danger" },
       );
       if (!accepted) return;
@@ -602,18 +602,7 @@ function App() {
         </section>
 
         <div className="sidebar-foot">
-          <Button
-            variant="ghost"
-            className="sidebar-link command-trigger"
-            onClick={() => setPaletteOpen(true)}
-          >
-            <span>Comandos</span>
-            {paletteShortcut && (
-              <kbd className="command-trigger-key">
-                {formatShortcut(paletteShortcut, navigator.platform || "linux")}
-              </kbd>
-            )}
-          </Button>
+          <div id={ARENA_SLOT_ID} className="sidebar-arena-slot" />
           <Button
             variant="ghost"
             className="sidebar-link"
@@ -817,6 +806,10 @@ function App() {
             onAssignShortcut={shortcuts.assign}
             onResetShortcut={shortcuts.reset}
             onResetAllShortcuts={shortcuts.resetAll}
+            onOpenPalette={() => {
+              setSettings(null);
+              setPaletteOpen(true);
+            }}
             initialSection={settings.section}
             onClose={() => setSettings(null)}
           />

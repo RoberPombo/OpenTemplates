@@ -7,13 +7,13 @@
  */
 import { effectiveShortcut, type Shortcut, type ShortcutOverrides } from "./keybindings";
 
-export type PaletteGroup = "Workspace" | "Sesión" | "Paneles" | "Carrera" | "Ir a";
+export type PaletteGroup = "Workspace" | "Sesión" | "Paneles" | "Arena" | "Ir a";
 
 export const PALETTE_GROUPS: readonly PaletteGroup[] = [
   "Workspace",
   "Sesión",
   "Paneles",
-  "Carrera",
+  "Arena",
   "Ir a",
 ] as const;
 
@@ -210,10 +210,10 @@ const DEFINITIONS: readonly Definition[] = [
   },
   {
     id: "race.launch",
-    label: "Lanzar carrera multi-run",
+    label: "Lanzar arena multi-run",
     description: "Enviar el mismo encargo a varios modelos y comparar resultados.",
-    group: "Carrera",
-    keywords: ["carrera", "race", "modelos", "comparar", "multi", "run"],
+    group: "Arena",
+    keywords: ["arena", "carrera", "race", "modelos", "comparar", "multi", "run"],
     requires: "server",
     handler: true,
   },

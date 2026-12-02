@@ -18,6 +18,7 @@ import { Button } from "./ui";
 type Props = {
   overrides: ShortcutOverrides;
   onOpenShortcuts: () => void;
+  onOpenPalette?: () => void;
 };
 
 function platformName(): string {
@@ -28,7 +29,7 @@ function groupCommands(group: string): PaletteCatalogEntry[] {
   return PALETTE_CATALOG.filter((command) => command.group === group);
 }
 
-export function CommandsSettings({ overrides, onOpenShortcuts }: Props) {
+export function CommandsSettings({ overrides, onOpenShortcuts, onOpenPalette }: Props) {
   const platform = platformName();
 
   return (
@@ -73,6 +74,11 @@ export function CommandsSettings({ overrides, onOpenShortcuts }: Props) {
       </div>
 
       <div className="commands-footer">
+        {onOpenPalette && (
+          <Button variant="primary" onClick={onOpenPalette}>
+            Abrir la paleta
+          </Button>
+        )}
         <Button onClick={onOpenShortcuts}>Configurar atajos</Button>
       </div>
     </section>

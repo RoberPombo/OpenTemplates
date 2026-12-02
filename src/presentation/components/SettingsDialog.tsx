@@ -42,6 +42,7 @@ type Props = {
   onAssignShortcut?: (id: string, shortcut: Shortcut, replacedId?: string) => void;
   onResetShortcut?: (id: string) => void;
   onResetAllShortcuts?: () => void;
+  onOpenPalette?: () => void;
   onClose: () => void;
   initialSection?: SettingsSectionId;
 };
@@ -85,6 +86,7 @@ export function SettingsDialog({
   onAssignShortcut = NOOP,
   onResetShortcut = NOOP,
   onResetAllShortcuts = NOOP,
+  onOpenPalette,
   onClose,
   initialSection = "appearance",
 }: Props) {
@@ -226,6 +228,7 @@ export function SettingsDialog({
               <CommandsSettings
                 overrides={shortcutOverrides}
                 onOpenShortcuts={() => setSection("shortcuts")}
+                onOpenPalette={onOpenPalette}
               />
             </div>
           ) : activeSection === "shortcuts" ? (

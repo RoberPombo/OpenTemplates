@@ -89,7 +89,7 @@ export function RaceView({
     <Modal
       title={
         <span className="row">
-          Carrera de modelos
+          Arena de modelos
           <span className={`race-status ${status}`}>{RACE_STATUS_LABELS[status]}</span>
         </span>
       }
@@ -99,7 +99,7 @@ export function RaceView({
       onClose={onClose}
       headerActions={
         <Button onClick={onNewRace} disabled={!canStartAnother || busy}>
-          Nueva carrera
+          Nueva arena
         </Button>
       }
       headerExtra={

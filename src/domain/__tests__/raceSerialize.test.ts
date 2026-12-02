@@ -149,7 +149,7 @@ describe("persistencia y recuperación", () => {
     const race = withSession(makeRace());
     const recovered = recoverRace(race, "boot-b", 9000);
     expect(recovered.runs[0].status).toBe("failed");
-    expect(recovered.runs[0].error).toBe("La app se cerró durante la carrera.");
+    expect(recovered.runs[0].error).toBe("La app se cerró durante la arena.");
     expect(recovered.status).toBe("finished");
     expect(recoverRace(race, "boot-a", 9000)).toBe(race);
   });
