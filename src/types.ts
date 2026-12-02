@@ -165,6 +165,22 @@ export type AppSettings = {
   version: number;
   worktreesRoot?: string | null;
   defaultProfileId?: string | null;
+  suspendInactiveContexts?: boolean;
+  contextIdleMinutes?: number;
+};
+
+export type ContextRuntimeState = "active" | "starting" | "suspended";
+
+export type ContextRuntimeInfo = {
+  contextHash: string;
+  state: ContextRuntimeState;
+  workspaces: string[];
+  features: string[];
+  baseUrl?: string | null;
+  lastActivityAt: number;
+  suspendedAt?: number | null;
+  lastResumeMs?: number | null;
+  lastFreedBytes?: number | null;
 };
 
 export type ServerInfo = {

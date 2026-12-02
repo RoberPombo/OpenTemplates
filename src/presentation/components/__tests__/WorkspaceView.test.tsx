@@ -59,6 +59,7 @@ function setup(
     provideChatGateway: () => client,
     provideTerminalGateway: () => terminals.gateway,
     providePreviewGateway: () => preview.gateway,
+    contexts: { lease: vi.fn(async () => undefined) },
     ...rootExtra,
   } as unknown as CompositionRoot;
   render(
@@ -80,6 +81,50 @@ function setup(
   );
   return { client, store, terminals, preview };
 }
+
+describe("WorkspaceView — estado del contexto", () => {
+  test("sin servidor suspendido muestra el estado y permite reanudar", () => {
+    const onStart = vi.fn();
+    setup([], {
+      server: undefined,
+      starting: false,
+      onStart,
+      runtime: {
+        contextHash: "hash-1",
+        state: "suspended",
+        workspaces: ["w1"],
+        features: [],
+        lastActivityAt: 1,
+        suspendedAt: 2,
+        lastFreedBytes: 4 * 1024 * 1024,
+        lastResumeMs: 120,
+      },
+    });
+
+    expect(screen.getByText("Contexto suspendido")).toBeInTheDocument();
+    expect(screen.getByText(/4 MB liberados/)).toBeInTheDocument();
+    expect(screen.getByText(/120 ms/)).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Reanudar contexto" })).toHaveLength(2);
+  });
+
+  test("sin servidor arrancando muestra el progreso", () => {
+    setup([], {
+      server: undefined,
+      runtime: {
+        contextHash: "hash-1",
+        state: "starting",
+        workspaces: ["w1"],
+        features: [],
+        lastActivityAt: 1,
+      },
+    });
+
+    expect(screen.getByText("Reanudando contexto")).toBeInTheDocument();
+    for (const button of screen.getAllByRole("button", { name: "Reanudando…" })) {
+      expect(button).toBeDisabled();
+    }
+  });
+});
 
 describe("WorkspaceView — panel de cambios", () => {
   test("cambiar de perfil arranca su contexto", async () => {
@@ -150,6 +195,7 @@ describe("WorkspaceView — panel de cambios", () => {
       provideTerminalGateway: () => makeTerminalGateway().gateway,
       providePreviewGateway: () => makePreviewGateway().gateway,
       profiles: profilesGateway,
+      contexts: { lease: vi.fn(async () => undefined) },
     } as unknown as CompositionRoot;
 
     function Harness() {

@@ -6,9 +6,11 @@ agrupa la configuración que opencode carga al arrancar (MCPs, skills, plugins e
 instrucciones) y sirve a todos los workspaces que producen la misma huella; los
 perfiles definen esa configuración por sesión.
 
-Última actualización: 2026-12-02, `develop` en `f1c32b5` (PR #131 mergeado), con
-la verificación manual cerrada: todos los escenarios del checklist en **PASS**
-entre el 2026-11-30 y el 2026-12-02. Versión `0.2.2`.
+Última actualización: 2026-12-02, `develop` en `85c58b8` (PR #132 mergeado),
+más la suspensión de contextos inactivos en `feature/suspension-contextos`. La
+verificación manual anterior está en **PASS** (V-WAY, V-SEL, V-ARCH, V-PROF,
+V-KEY, V-TODO, V-GH-01, V-FEAT-01, V-GH-02, V-GC-01 y V-RACE-01); V-SUSP-01
+queda como escenario manual nuevo. Versión `0.2.2`.
 
 Este documento contiene **solo lo vigente**. La cronología de entregas está en
 [`historial-entregas.md`](historial-entregas.md); el cierre del plan de paridad y
@@ -43,7 +45,34 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
 - El **GC de contextos** es manual: Ajustes → Sistema → Contextos muestra los
   contextos sin uso (hash, raíz, tamaño y última actualización), pide confirmación
   explícita, revalida en Rust y detiene el servidor huérfano antes de borrar. No hay
-  GC automático ni suspensión de contextos inactivos.
+  GC automático.
+- La **suspensión de contextos inactivos** está entregada en
+  `feature/suspension-contextos`. Un contexto con dueños y sin actividad para el
+  timeout configurado (30 min por defecto, desactivable) para su proceso, pero
+  conserva `context.json`, `xdg/`, `opencode.db`, `profile.lock.json` y `logs/`.
+  No se suspende con sesiones activas, permisos, formularios, PTYs ni leases de
+  la UI (vista, chat, terminal, preview, carrera o cambio de perfil). Al abrir
+  el workspace, abrir una sesión o cambiar de perfil se reanuda una sola vez. El
+  estado `active`/`starting`/`suspended`, la RAM liberada y la latencia de
+  reanudación se ven en Ajustes → Sistema → Contextos y en la barra lateral.
+  Persiste en `context.json` (`suspendedAt`, `lastResumeMs`, `lastFreedBytes`) y
+  se hidrata al arrancar, sin arrancar todos los contextos en bloque.
+
+### Estado tras suspensión de contextos
+
+- El supervisor de `context_lifecycle` corre cada 30 s. Solo considera
+  contextos activos con dueños; un contexto huérfano sigue siendo asunto del GC.
+- Antes de suspender consulta `session.active`, permisos, formularios y PTYs del
+  servidor. Si la sonda falla, no suspende.
+- Los leases de la UI tienen TTL de 10 min y se renuevan cada 60 s. La vista del
+  workspace seleccionado mantiene uno, así que no se suspende lo que se está
+  usando.
+- `workspace_status` solo devuelve servidores activos; `context_runtime_status`
+  devuelve las tres fases y es lo que alimenta el estado visible.
+- La parada explícita sigue desenganchando dueños y borrando el handle. Solo la
+  suspensión conserva dueños para reanudar.
+- Límite conocido: un cierre brusco del sistema puede dejar un `opencode serve`
+  huérfano fuera de la app; no se persiguen PIDs entre arranques.
 
 ### Repos, workspaces y worktrees
 
@@ -205,8 +234,8 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
    los tokens dependen de una persona (`seguridad.md` §«Depende de una persona»);
    `github/codeql-action` v4.39.5 espera al cooldown de 7 días (2026-12-01) o al
    PR del bot.
-3. **Suspensión de contextos inactivos** y, si se pide, GC automático. Hoy el GC
-   es manual y no hay suspensión.
+3. **Verificación manual de la suspensión** (V-SUSP-01) y, si se pide, GC
+   automático. La suspensión está entregada; el GC sigue siendo manual.
 4. **Huecos de producto conscientes**: OAuth de MCPs remotos desde la UI,
    catálogos HTTP de skills, logs en la UI y empaquetar opencode como sidecar.
    Fuera de alcance: tareas programadas (#16), acceso remoto y móvil, voz,
@@ -224,26 +253,28 @@ cargo test --locked
 cargo clippy --all-targets --locked -- -D warnings
 ```
 
-Última puerta registrada (2026-12-02, `chore/ejecutar-verificacion`, PR #131):
-`pnpm check` 919 tests en 95 ficheros, `pnpm build` correcto, bundle
-**409,68 kB / 515 kB**, `cargo test --locked` 133 pasan y 2 ignorados, clippy
-limpio. La auditoría de dependencias más reciente sigue siendo la de 2026-11-29
-(`cargo audit`/`pnpm audit` sin vulnerabilidades) y `pnpm analyze` se comprobó en
-el mantenimiento del 2026-11-30 con `rollup-plugin-visualizer` 7.3.0. Los
-escenarios que necesitan GUI y servicios reales no están cubiertos por esa
-puerta; se ejecutaron aparte y están cerrados en el checklist manual (abajo).
+Última puerta registrada (2026-12-02, `feature/suspension-contextos`):
+`pnpm check` 927 tests en 97 ficheros, `pnpm build` correcto con chunk inicial
+**410,90 kB / 515 kB**, `cargo test --locked` 147 pasan y 3 ignorados y
+`cargo clippy --all-targets --locked -- -D warnings` limpio. La auditoría de
+dependencias más reciente sigue siendo la de 2026-11-29 (`cargo audit`/`pnpm
+audit` sin vulnerabilidades) y `pnpm analyze` se comprobó en el mantenimiento del
+2026-11-30 con `rollup-plugin-visualizer` 7.3.0. Los escenarios que necesitan GUI
+y servicios reales no están cubiertos por esa puerta: van al checklist manual,
+incluido V-SUSP-01.
 
 ### Verificación manual cerrada (2026-12-02)
 
 Rama `chore/ejecutar-verificacion` (desde `7ecf526`; [PR
 #131](https://github.com/RoberPombo/OpenTemplates/pull/131)). En Linux/Wayland,
-app `0.2.2` en dev y `opencode` 2.4.2, se ejecutaron todos los escenarios del
-[checklist](verificacion-manual-paridad.md) con **PASS**, entre el 2026-11-30 y
-el 2026-12-02: V-WAY-00/01, V-SEL-01, V-GH-01/02, V-FEAT-01, V-RACE-01,
-V-ARCH-01, V-PROF-01, V-KEY-01, V-GC-01 y V-TODO-01. Incluye una PR real en el
-repo desechable y una feature end-to-end con worktrees. Fechas, plataforma y
-evidencia están en el checklist; las incidencias que salieron se corrigieron en
-la PR #131.
+app `0.2.2` en dev y `opencode` 2.4.2, se ejecutaron los escenarios anteriores
+del [checklist](verificacion-manual-paridad.md) con **PASS**, entre el
+2026-11-30 y el 2026-12-02: V-WAY-00/01, V-SEL-01, V-GH-01/02, V-FEAT-01,
+V-RACE-01, V-ARCH-01, V-PROF-01, V-KEY-01, V-GC-01 y V-TODO-01. Incluye una PR
+real en el repo desechable y una feature end-to-end con worktrees. La suspensión
+añade V-SUSP-01, pendiente de ejecutar con GUI. Fechas, plataforma y evidencia
+están en el checklist; las incidencias que salieron se corrigieron en la PR
+#131.
 
 Residuo operativo: el repo desechable de GitHub sigue sin borrar porque el token
 no tiene `delete_repo`.

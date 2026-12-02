@@ -1267,8 +1267,8 @@ Notas / fallo reproducible: ninguna incidencia nueva en este escenario. El
 `provideCleanupContexts`, `ContextsSection` (Ajustes→Sistema→Contextos),
 `domain/contexts/gc.ts`, `formatBytes`. Plan local de la sesión (no versionado).
 Contextos por huella
-`contexts/<huella>/`, servidor por huella, refcount, GC manual. **Suspensión de
-contextos inactivos sigue pendiente** (no es este escenario).
+`contexts/<huella>/`, servidor por huella, refcount, GC manual. La suspensión de
+contextos inactivos se verifica en V-SUSP-01, no en este escenario.
 
 **Precondiciones.** App real; `opencode` real; appdata con `contexts/<huella>`;
 conocer `workspaces.json`, `features.json`, `state.servers`; poder crear un
@@ -1303,8 +1303,9 @@ vivo); permiso para borrar en repo/appdata desechable; **nada se commitea.**
    `freedBytes`; **un fallo no aborta las demás**; tras borrar la lista recarga
    con espacio liberado + motivos omitidos; `freedBytes`. No `remove_dir_all`
    arbitrario. (Contextos de preview/proxy no afectan; `preview_proxy` limpia.)
-5. Comprobar que **no se borra nada automático**; sin GC programado; la
-   suspensión de contextos inactivos **sigue pendiente**. **Nada se commitea.**
+5. Comprobar que **no se borra nada automático**; sin GC programado. La
+   suspensión de contextos inactivos se verifica en V-SUSP-01. **Nada se
+   commitea.**
 
 **Resultado esperado.** Vista previa sin tocar; candidatos correctos; criterios
 (1)(2)(3); features dueñas; referenciado no borrable; activo bloqueado; huérfano
@@ -1338,7 +1339,71 @@ huérfano vivo a mano; cubierto por `context_gc::tests`.
 - revalida bajo lock + hash unico + rechaza /.. . ruta + no remove_dir_all: PASS (tests; no se intentó ruta maliciosa desde la UI)
 - deleted/skipped(motivo)/errors/freedBytes + fallo no aborta + recarga + liberado: PASS (3 deleted, 68 MB)
 - vacío + error + desmarcar: no ejercitado a mano (tests)
-- sin GC automático + suspensión pendiente: PASS (solo manual; sigue pendiente la suspensión)
+- sin GC automático: PASS (solo manual; la suspensión se prueba en V-SUSP-01)
+```
+
+---
+
+## Escenario V-SUSP-01 — Suspensión y reanudación de contextos inactivos
+
+**Objetivo.** Verificar con app y `opencode` reales que un contexto inactivo se
+suspende sin borrar nada, que no se suspende si hay trabajo y que se reanuda al
+usarlo sin duplicar procesos.
+
+**Referencia.** `docs/handoff.md` §«Estado tras suspensión de contextos»;
+`docs/arquitectura-workspaces.md` §«Suspensión y reanudación»;
+`src-tauri/src/context_lifecycle.rs`, `runner.rs`, `server.rs`, `context.rs`;
+comandos `context_runtime_status`, `context_lease_set`;
+`useContextLease`, `useWorkspaces`, `WorkspaceView`, `ContextsSection`,
+`SystemSection`.
+
+**Precondiciones.** App real, `opencode` real, dos workspaces con huellas
+distintas (o uno principal y otro worktree), permiso para tocar ajustes y appdata
+desechable. Nada se commitea.
+
+**Pasos.**
+
+1. Ajustes → Sistema: activar «Suspender contextos inactivos» y poner 1 minuto.
+   Guardar. Comprobar que el ajuste persiste al reabrir Ajustes.
+2. Arrancar dos workspaces con huellas distintas. Ver ambos `active` en Ajustes →
+   Sistema → Contextos y en la barra lateral.
+3. Dejar seleccionado el workspace A y esperar más de un minuto. A no se
+   suspende (lease de vista); B sí pasa a `suspended` y desaparece su proceso
+   (`pgrep`/gestor de procesos). Su `contexts/<huella>/opencode.db`, `xdg/`,
+   `profile.lock.json` y `logs/` siguen existiendo.
+4. Con B suspendido, crear una sesión de agente larga en B y volver a A. Mientras
+   la sesión siga en marcha, B no se suspende. Repetir con un permiso pendiente,
+   un formulario pendiente y un terminal abierto.
+5. Seleccionar B. Debe reanudarse una sola vez, mostrar `starting` y luego
+   `active`. No debe aparecer un segundo proceso para la misma huella. Abrir una
+   sesión y cambiar de perfil deben reanudar igual.
+6. Revisar las métricas: última RAM liberada y latencia de reanudación visibles
+   en Ajustes y en la tarjeta de contexto suspendido.
+7. Desactivar la suspensión y repetir la espera: ningún contexto debe pararse.
+8. Intentar GC de un contexto suspendido con dueños: no debe aparecer como
+   candidato ni borrarse. Un contexto sin dueños sigue el GC manual normal.
+9. Reiniciar la app con contextos que tenían dueños. Deben aparecer
+   `suspended`, no arrancados en bloque, y conservar las métricas.
+
+**Resultado esperado.** Suspensión sin borrado; guardas de sesión, permisos,
+formularios, terminal y vista; reanudación única sin duplicar procesos; estados
+`active`/`starting`/`suspended`; ajuste desactivable; convivencia con GC;
+persistencia tras reinicio.
+
+**Verificación automatizada relacionada.** `context_lifecycle::tests`,
+`context::tests`, `context_gc::tests`, `useWorkspaces.test.tsx`,
+`useContextLease.test.tsx`, `WorkspaceView.test.tsx`,
+`SettingsLibrarySections.test.tsx`.
+
+**Resultado.**
+
+```
+Resultado:   pendiente
+Fecha:       -
+Quién:       -
+Plataforma:  -
+Evidencia:   -
+Notas / fallo reproducible: -
 ```
 
 ---

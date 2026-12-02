@@ -1,13 +1,14 @@
 # Estado del plan de paridad con OpenChamber / OpenCode Desktop
 
 Instantánea para retomar el trabajo sin releer sesiones. Actualizada: 2026-12-02,
-sobre `develop` en `f1c32b5` (PR #131 mergeado), versión `0.2.2`.
+sobre `develop` en `85c58b8` (PR #132 mergeado), más la suspensión de contextos
+inactivos en `feature/suspension-contextos`; versión `0.2.2`.
 
-**Paridad funcional y verificación manual cerradas**: las 15 features de las
-fases 1 y 2 están entregadas y mergeadas en `develop`, y el checklist manual
-quedó **PASS en todos los escenarios** entre el 2026-11-30 y el 2026-12-02. Lo
-que sigue abierto no son entregas ni comprobaciones pendientes, sino **release**,
-**mantenimiento de dependencias** y **suspensión de contextos**. El estado
+**Paridad funcional cerrada y verificación manual previa en PASS**: las 15
+features de las fases 1 y 2 están entregadas y mergeadas en `develop`, y el
+checklist manual anterior quedó **PASS** entre el 2026-11-30 y el 2026-12-02. Lo
+que sigue abierto es **release**, **mantenimiento de dependencias** y la
+**verificación manual V-SUSP-01** de la suspensión de contextos. El estado
 vigente por áreas está en [`handoff.md`](handoff.md); la cronología, en
 [`historial-entregas.md`](historial-entregas.md); el análisis de origen, en
 [`analisis-openchamber-opencode-desktop.md`](analisis-openchamber-opencode-desktop.md).
@@ -37,8 +38,8 @@ paridad): contextos por huella y perfiles (#60), coordinador de features (#62),
 ajustes unificados (#63), sesiones por step (#116), borrado de features (#117),
 candidatos de bootstrap (#118), issues de GitHub en el alta (#119), archivar
 sesiones (#121), reparar workspaces `missing` (#122), alta rápida de perfiles
-(#123) y GC manual de contextos (#124). El detalle de cada una está en el
-historial.
+(#123), GC manual de contextos (#124) y suspensión de contextos inactivos
+(`feature/suspension-contextos`). El detalle de cada una está en el historial.
 
 Decisiones que conviene no reabrir sin motivo:
 
@@ -58,12 +59,6 @@ Decisiones que conviene no reabrir sin motivo:
 
 ## Qué queda de verdad
 
-La **verificación manual** ya no es un pendiente: se ejecutó entre el 2026-11-30 y
-el 2026-12-02 con app Tauri real, Wayland, `opencode` 2.4.2 y GitHub real. Todos
-los escenarios del [checklist](verificacion-manual-paridad.md) están en **PASS**
-(V-WAY, V-SEL, V-GH-01/02, V-FEAT-01, V-RACE, V-ARCH, V-PROF, V-KEY, V-GC y
-V-TODO); las incidencias que aparecieron se corrigieron en la PR #131. Queda:
-
 1. **Release**. Seguir en `0.x` hasta decidir la `1.0.0`; probar el pipeline
    completo y el updater con una release real. Ver [`releases.md`](releases.md).
 2. **Mantenimiento de dependencias**. Repetir `cargo audit`/`pnpm audit` y revisar
@@ -74,8 +69,10 @@ V-TODO); las incidencias que aparecieron se corrigieron en la PR #131. Queda:
    2026-11-30 con aprobación. Dependabot, GHAS y los tokens de firma dependen de
    una persona: ver [`seguridad.md`](seguridad.md) §«Depende de una persona» y
    [`auditoria-seguridad-2026-11-29.md`](auditoria-seguridad-2026-11-29.md).
-3. **Suspensión de contextos inactivos**. El GC actual es manual; no hay
-   suspensión ni recolección automática.
+3. **Verificación manual de la suspensión (V-SUSP-01)**. La suspensión está
+   entregada y cubierta por tests; falta el escenario con app y `opencode` reales.
+   El resto del checklist anterior ya está en PASS. El GC sigue siendo manual y
+   no hay recolección automática.
 4. **Huecos de producto conscientes**: OAuth de MCPs remotos desde la UI,
    catálogos HTTP de skills, logs en la UI y empaquetar opencode como sidecar.
    La fase 2 del preview (screenshot, consola y HMR) no está autorizada.
@@ -87,17 +84,19 @@ voz, walkthrough del diff y marketplace de templates
 
 ## Puerta y verificación
 
-Última puerta completa registrada (2026-12-02, verificación en
-`chore/ejecutar-verificacion`, PR #131):
+Última puerta registrada (2026-12-02, `feature/suspension-contextos`):
 
-- `pnpm check`: typecheck, lint, formato y **919 tests** en 95 ficheros.
-- `pnpm build` correcto; `pnpm check:bundle` **409,68 kB / 515 kB**.
-- `cargo test --locked`: **133 pasan, 2 ignorados**.
+- `pnpm check`: typecheck, lint, formato y **927 tests** en 97 ficheros.
+- `pnpm build` correcto; chunk inicial **410,90 kB / 515 kB**.
+- `cargo test --locked`: **147 pasan, 3 ignorados**. El ignorado de suspensión
+  real (`suspende_y_reanuda_con_opencode_real`) también pasó ejecutado a mano.
 - `cargo clippy --all-targets --locked -- -D warnings`: limpio.
 
-La parte que CI no cubre —GUI, Wayland, `opencode` real y escritura en GitHub— se
-ejecutó a mano en esa misma rama y quedó en **PASS**. Fechas, plataforma y
-evidencia por escenario están en
+La verificación manual anterior (GUI, Wayland, `opencode` real y GitHub real) se
+ejecutó en `chore/ejecutar-verificacion` (PR #131) y quedó en **PASS** para los
+escenarios V-WAY, V-SEL, V-GH-01/02, V-FEAT-01, V-RACE, V-ARCH, V-PROF, V-KEY,
+V-GC y V-TODO. La suspensión añade **V-SUSP-01**, todavía pendiente de ejecutar
+con GUI. Fechas, plataforma y evidencia por escenario están en
 [`verificacion-manual-paridad.md`](verificacion-manual-paridad.md); los pasos de
 CSP y arranque, en [`seguridad.md`](seguridad.md). La auditoría de dependencias
 más reciente sigue siendo la de 2026-11-29

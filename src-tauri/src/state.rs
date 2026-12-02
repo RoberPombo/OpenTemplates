@@ -44,6 +44,8 @@ pub struct AppState {
     pub profiles: Mutex<Vec<ProfileManifest>>,
     pub settings: Mutex<AppSettings>,
     pub servers: Mutex<HashMap<String, ServerHandle>>,
+    /// Serializa arranques, reanudaciones, suspensiones y paradas.
+    pub lifecycle: tokio::sync::Mutex<()>,
     pub notices: Mutex<Vec<String>>,
     session_tickets: Mutex<HashMap<String, SessionFileTicket>>,
     /// Tickets de activación del proxy de preview (un solo uso, TTL).
@@ -61,7 +63,7 @@ impl AppState {
         let (profiles, profile_notices) = store::load_profiles(&data_dir);
         notices.extend(profile_notices);
         let settings = store::load_settings(&data_dir);
-        Self {
+        let state = Self {
             data_dir,
             workspaces: Mutex::new(workspaces),
             repos: Mutex::new(repos),
@@ -69,11 +71,18 @@ impl AppState {
             profiles: Mutex::new(profiles),
             settings: Mutex::new(settings),
             servers: Mutex::new(HashMap::new()),
+            lifecycle: tokio::sync::Mutex::new(()),
             notices: Mutex::new(notices),
             session_tickets: Mutex::new(HashMap::new()),
             preview_tickets: Mutex::new(HashMap::new()),
             preview_proxies: Mutex::new(HashMap::new()),
+        };
+        // Los procesos no sobreviven al cierre de la app. Los contextos con
+        // dueños vivos se muestran suspendidos hasta que se usen.
+        if let Err(error) = crate::context_lifecycle::hydrate_suspended(&state) {
+            eprintln!("[opentemplates] no se pudieron hidratar contextos suspendidos: {error}");
         }
+        state
     }
 
     /// Emite un token de un solo uso para la ruta canónica elegida en el
@@ -183,7 +192,9 @@ impl AppState {
     pub fn kill_all(&self) {
         if let Ok(mut servers) = self.servers.lock() {
             for (_, mut handle) in servers.drain() {
-                crate::server::terminate(&mut handle.child);
+                if let Some(child) = handle.child.as_mut() {
+                    crate::server::terminate(child);
+                }
             }
         }
     }

@@ -41,6 +41,7 @@ import type {
   ConfigOutcome,
   ContextGcCandidate,
   ContextGcOutcome,
+  ContextRuntimeInfo,
   CreateWorkspaceInput,
   Library,
   McpInfo,
@@ -259,6 +260,19 @@ export class TauriContextsGateway implements ContextsGateway {
 
   delete(hashes: string[]): Promise<ContextGcOutcome> {
     return call(api.deleteContexts(hashes));
+  }
+
+  runtime(): Promise<ContextRuntimeInfo[]> {
+    return call(api.contextRuntimeStatus());
+  }
+
+  lease(input: {
+    contextHash: string;
+    leaseId: string;
+    reason: string;
+    active: boolean;
+  }): Promise<void> {
+    return call(api.contextLeaseSet(input));
   }
 }
 

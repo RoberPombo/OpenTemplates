@@ -75,6 +75,7 @@ function App() {
     worktreesRoot,
     running,
     contexts,
+    runtimeFor,
     selectedId,
     selected,
     recentWorkspaceIds,
@@ -366,6 +367,11 @@ function App() {
   function renderWorkspace(workspace: Workspace) {
     const server = serverFor(workspace.id);
     const isRunning = Boolean(server);
+    const contextState = runtimeFor(
+      workspace.id,
+      contextHashes[workspace.id] ?? workspace.contextHash,
+    )?.state;
+    const dotClass = isRunning || contextState === "active" ? "live" : (contextState ?? "");
     const expanded = expandedId === workspace.id;
     return (
       <div key={workspace.id} className={`workspace-node ${expanded ? "expanded" : ""}`}>
@@ -376,7 +382,18 @@ function App() {
           aria-expanded={expanded}
           onClick={() => activateWorkspace(workspace.id)}
         >
-          <span className={`dot ${isRunning ? "live" : ""}`} />
+          <span
+            className={`dot ${dotClass}`}
+            title={
+              isRunning
+                ? "Contexto activo"
+                : contextState === "suspended"
+                  ? "Contexto suspendido"
+                  : contextState === "starting"
+                    ? "Contexto arrancando"
+                    : undefined
+            }
+          />
           <span
             className="workspace-name"
             onMouseEnter={(event) => showWorkspaceCard(workspace, event.currentTarget)}
@@ -419,7 +436,11 @@ function App() {
             </Suspense>
           ) : (
             <p className="workspace-sessions-empty muted small-text">
-              Arranca el workspace para ver y crear sesiones.
+              {contextState === "suspended"
+                ? "Contexto suspendido. Se reanuda al abrir el workspace."
+                : contextState === "starting"
+                  ? "Arrancando el contexto…"
+                  : "Arranca el workspace para ver y crear sesiones."}
             </p>
           ))}
       </div>
@@ -599,6 +620,7 @@ function App() {
               profiles={profiles}
               onStartProfile={startProfile}
               server={running[selected.id]}
+              runtime={runtimeFor(selected.id, contextHashes[selected.id] ?? selected.contextHash)}
               starting={startingId === selected.id}
               onStart={() => void start(selected.id)}
               onStop={() => void stop(selected.id)}

@@ -8,7 +8,15 @@ import { useAppContext } from "../context/AppContext";
 import { errorText } from "../../domain/shared";
 import { groupWorkspacesByRepo } from "../../domain/workspace/grouping";
 import { prefKeys } from "../../domain/repositories/Preferences";
-import type { Bootstrap, Library, Repo, ServerInfo, ProfileManifest, Workspace } from "../../types";
+import type {
+  Bootstrap,
+  ContextRuntimeInfo,
+  Library,
+  Repo,
+  ServerInfo,
+  ProfileManifest,
+  Workspace,
+} from "../../types";
 
 const EMPTY_LIBRARY: Library = {
   agents: [],
@@ -43,6 +51,7 @@ export function useWorkspaces() {
   const [library, setLibrary] = useState<Library>(EMPTY_LIBRARY);
   const [worktreesRoot, setWorktreesRoot] = useState("");
   const [contexts, setContexts] = useState<ServerInfo[]>([]);
+  const [runtime, setRuntime] = useState<ContextRuntimeInfo[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(() =>
     root.preferences.get(prefKeys.selectedWorkspace),
   );
@@ -54,6 +63,8 @@ export function useWorkspaces() {
     selectedIdRef.current = selectedId;
   }, [selectedId]);
   const [startingId, setStartingId] = useState<string | null>(null);
+  // Claves de suspensión ya reanudadas: evita bucles si el arranque falla.
+  const resumedSuspensions = useRef<Set<string>>(new Set());
   const [notice, setNotice] = useState<string | null>(null);
   const [fatal, setFatal] = useState<string | null>(null);
   // Avisos sin ver por workspace: turnos o peticiones terminadas sin foco.
@@ -79,6 +90,23 @@ export function useWorkspaces() {
     }
     return map;
   }, [contexts, workspaces]);
+
+  const runtimeFor = useCallback(
+    (workspaceId: string, contextHash?: string | null) => {
+      if (contextHash) {
+        const exact = runtime.find(
+          (item) =>
+            item.contextHash === contextHash &&
+            (item.workspaces.includes(workspaceId) || item.features.includes(workspaceId)),
+        );
+        if (exact) return exact;
+      }
+      return runtime.find(
+        (item) => item.workspaces.includes(workspaceId) || item.features.includes(workspaceId),
+      );
+    },
+    [runtime],
+  );
 
   const groups = useMemo(() => groupWorkspacesByRepo(workspaces, repos), [workspaces, repos]);
 
@@ -115,7 +143,12 @@ export function useWorkspaces() {
         rememberWorkspace(next);
       }
       setSelectedId(next);
-      setLibrary(await root.library.library());
+      const [libraryList, states] = await Promise.all([
+        root.library.library(),
+        root.contexts.runtime().catch(() => []),
+      ]);
+      setLibrary(libraryList);
+      setRuntime(states);
     } catch (error) {
       setFatal(errorText(error));
     }
@@ -134,10 +167,11 @@ export function useWorkspaces() {
       // Con la ventana oculta no hace falta sondear: al volver, visibilitychange
       // lanza un ciclo inmediato.
       if (document.visibilityState === "hidden") return;
-      void root.workspaces
-        .status()
-        .then((items) => {
-          if (alive) setContexts(items);
+      void Promise.all([root.workspaces.status(), root.contexts.runtime()])
+        .then(([items, states]) => {
+          if (!alive) return undefined;
+          setContexts(items);
+          setRuntime(states);
           return undefined;
         })
         .catch(() => undefined);
@@ -187,6 +221,22 @@ export function useWorkspaces() {
     },
     [root],
   );
+
+  // Abrir un workspace suspendido lo reanuda una vez. Las claves incluyen la
+  // marca de suspensión para no reintentar en bucle si el arranque falla.
+  useEffect(() => {
+    if (!selected) return;
+    const info = runtimeFor(selected.id, selected.contextHash);
+    if (!info) return;
+    if (info.state !== "suspended") {
+      resumedSuspensions.current.clear();
+      return;
+    }
+    const key = `${info.contextHash}:${info.suspendedAt ?? "?"}`;
+    if (resumedSuspensions.current.has(key)) return;
+    resumedSuspensions.current.add(key);
+    void start(selected.id);
+  }, [selected, runtimeFor, start]);
 
   const stop = useCallback(
     async (id: string) => {
@@ -303,6 +353,8 @@ export function useWorkspaces() {
     worktreesRoot,
     running,
     contexts,
+    runtime,
+    runtimeFor,
     selectedId,
     selected,
     recentWorkspaceIds,

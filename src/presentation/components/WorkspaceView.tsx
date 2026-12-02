@@ -1,5 +1,5 @@
 import { lazy, Profiler, Suspense, useEffect, useMemo, useState } from "react";
-import type { ProfileManifest, ServerInfo, Workspace } from "../../types";
+import type { ContextRuntimeInfo, ProfileManifest, ServerInfo, Workspace } from "../../types";
 import { useAppContext } from "../context/AppContext";
 import { prefKeys } from "../../domain/repositories/Preferences";
 import { folderName } from "../../domain/shared";
@@ -7,6 +7,7 @@ import { sessionProfile } from "../../domain/chat/sessions";
 import { workspaceModeLabel } from "../../domain/workspace/labels";
 import type { ChatGateway } from "../../domain/repositories/ChatGateway";
 import { useCommandAction } from "../context/CommandActions";
+import { useContextLease } from "../hooks/useContextLease";
 import { Chat } from "./Chat";
 import type { InspectorTab } from "./Inspector";
 import { RaceControls } from "./RaceControls";
@@ -36,6 +37,8 @@ type Props = {
   profiles?: ProfileManifest[];
   onStartProfile?: (workspaceId: string, profileId: string) => Promise<ServerInfo>;
   server?: ServerInfo;
+  /** Estado runtime del contexto activo (puede estar suspendido). */
+  runtime?: ContextRuntimeInfo;
   starting: boolean;
   onStart: () => void;
   onStop: () => void;
@@ -95,6 +98,7 @@ export function WorkspaceView({
   profiles = [],
   onStartProfile,
   server: defaultServer,
+  runtime,
   starting,
   onStart,
   onStop,
@@ -229,6 +233,16 @@ export function WorkspaceView({
   /** Sesión que abrió una carrera; se suma a la petición de la barra lateral. */
   const [raceSessionId, setRaceSessionId] = useState<string | null>(null);
   const [liveRace, setLiveRace] = useState(false);
+  useContextLease(
+    activeContextHash,
+    `view:${workspace.id}`,
+    "view",
+    Boolean(activeContextHash) && Boolean(server),
+  );
+  useContextLease(activeContextHash, `race:${workspace.id}`, "race", liveRace);
+  useContextLease(activeContextHash, `profile:${workspace.id}`, "profile", startingProfile);
+  const suspended = !server && runtime?.state === "suspended";
+  const resuming = !server && (starting || runtime?.state === "starting");
   // Los memo se anclan a los valores que definen el cliente (URL y contraseña)
   // para no recrear gateways ni terminales: `server` cambia de identidad en cada
   // sondeo. Recrear el gateway reiniciaría los efectos de chat y terminal.
@@ -417,8 +431,12 @@ export function WorkspaceView({
               {workspace.missing ? " · carpeta no encontrada" : ""}
             </p>
           </div>
-          <span className={`status ${server ? "live" : "off"}`}>
-            {server ? "activo" : "parado"}
+          <span
+            className={`status ${
+              server ? "live" : suspended ? "suspended" : resuming ? "starting" : "off"
+            }`}
+          >
+            {server ? "activo" : resuming ? "arrancando" : suspended ? "suspendido" : "parado"}
           </span>
         </div>
         <div className="row">
@@ -473,8 +491,8 @@ export function WorkspaceView({
               </Button>
             </>
           ) : (
-            <Button variant="primary" onClick={onStart} disabled={starting || workspace.missing}>
-              {starting ? "Arrancando…" : "Arrancar workspace"}
+            <Button variant="primary" onClick={onStart} disabled={resuming || workspace.missing}>
+              {resuming ? "Reanudando…" : suspended ? "Reanudar contexto" : "Arrancar workspace"}
             </Button>
           )}
           <Button
@@ -514,6 +532,7 @@ export function WorkspaceView({
               workspace={chatWorkspace}
               projectName={repoPath ? folderName(repoPath) : undefined}
               scope={server.contextHash ?? "default"}
+              contextHash={server.contextHash}
               profile={activeSessionProfile}
               onSessionChange={(id) => {
                 setSessionId(id);
@@ -549,6 +568,7 @@ export function WorkspaceView({
                 workspace={workspace}
                 client={client}
                 sessionId={sessionId}
+                contextHash={server.contextHash}
                 onClose={togglePreview}
               />
             </Suspense>
@@ -558,6 +578,7 @@ export function WorkspaceView({
               <TerminalDock
                 gateway={terminalGateway}
                 directory={workspace.projectPath}
+                contextHash={server.contextHash}
                 onClose={toggleTerminal}
               />
             </Suspense>
@@ -566,11 +587,29 @@ export function WorkspaceView({
       ) : (
         <div className="start-pane">
           <div className="start-card">
-            <h2>Workspace parado</h2>
+            <h2>
+              {resuming
+                ? "Reanudando contexto"
+                : suspended
+                  ? "Contexto suspendido"
+                  : "Workspace parado"}
+            </h2>
             <p className="muted">
-              Al arrancarlo se lanza un proceso de opencode con su propia configuración. Nada de lo
-              que hagas aquí afecta a los demás workspaces.
+              {suspended
+                ? "El proceso se paró por inactividad para liberar recursos. La configuración, la DB y las sesiones siguen intactas; se reanuda al abrirlo o al pulsar Reanudar."
+                : resuming
+                  ? "Se está levantando el proceso de opencode de este contexto."
+                  : "Al arrancarlo se lanza un proceso de opencode con su propia configuración. Nada de lo que hagas aquí afecta a los demás workspaces."}
             </p>
+            {suspended && (runtime?.lastFreedBytes || runtime?.lastResumeMs) && (
+              <p className="muted small-text">
+                {runtime.lastFreedBytes
+                  ? `Última suspensión: ${Math.round(runtime.lastFreedBytes / 1024 / 1024)} MB liberados.`
+                  : ""}
+                {runtime.lastFreedBytes && runtime.lastResumeMs ? " " : ""}
+                {runtime.lastResumeMs ? `Última reanudación: ${runtime.lastResumeMs} ms.` : ""}
+              </p>
+            )}
             <div className="start-stats">
               <div>
                 <strong>{workspace.mcpNames.length}</strong>
@@ -594,8 +633,8 @@ export function WorkspaceView({
               </div>
             </div>
             <div className="row">
-              <Button variant="primary" onClick={onStart} disabled={starting || workspace.missing}>
-                {starting ? "Arrancando…" : "Arrancar workspace"}
+              <Button variant="primary" onClick={onStart} disabled={resuming || workspace.missing}>
+                {resuming ? "Reanudando…" : suspended ? "Reanudar contexto" : "Arrancar workspace"}
               </Button>
               <Button onClick={() => onOpenSettings?.(client)}>Configurar</Button>
             </div>

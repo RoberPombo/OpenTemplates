@@ -65,7 +65,27 @@ function setup(
   const list = vi.fn(async () => stored);
   const deleteProfile = vi.fn(async () => undefined);
   const agentsMd = vi.fn(async () => "# AGENTS");
-  const saveSettings = vi.fn(async (settings: { worktreesRoot?: string | null }) => settings);
+  const getSettings = vi.fn(async () => ({
+    version: 2,
+    worktreesRoot: "/wt",
+    defaultProfileId: null,
+    suspendInactiveContexts: true,
+    contextIdleMinutes: 30,
+  }));
+  const saveSettings = vi.fn(async (settings: Record<string, unknown>) => settings);
+  const lease = vi.fn(async () => undefined);
+  const contextRuntime = vi.fn(async () => [
+    {
+      contextHash: "hash-suspendido",
+      state: "suspended" as const,
+      workspaces: ["w1"],
+      features: [],
+      lastActivityAt: 1,
+      suspendedAt: 2,
+      lastResumeMs: 123,
+      lastFreedBytes: 4 * 1024 * 1024,
+    },
+  ]);
   const confirm = vi.fn(() => true);
   const pickDirectory = vi.fn(async () => "/nuevo/repo");
   const contextCandidate = {
@@ -110,11 +130,16 @@ function setup(
       delete: deleteProfile,
       agentsMd,
     } as never,
-    settings: { save: saveSettings } as never,
+    settings: { get: getSettings, save: saveSettings } as never,
     modelCatalog: { list: listModels } as never,
     confirm: { confirm } as never,
     folderPicker: { pickDirectory } as never,
-    contexts: { candidates: contextCandidates, delete: deleteContexts } as never,
+    contexts: {
+      candidates: contextCandidates,
+      delete: deleteContexts,
+      runtime: contextRuntime,
+      lease,
+    } as never,
     library: {
       mcps: async () => library.mcps,
       skills: async () => library.skills,
@@ -155,11 +180,14 @@ function setup(
     list,
     deleteProfile,
     agentsMd,
+    getSettings,
     saveSettings,
     confirm,
     pickDirectory,
     contextCandidates,
     deleteContexts,
+    contextRuntime,
+    lease,
     onReposChanged,
     onProfilesChanged,
     onWorktreesRootChanged,
@@ -273,6 +301,9 @@ describe("SettingsDialog — contextos", () => {
     expect(await screen.findByLabelText("Borrar el contexto contexto-sin-uso")).toBeInTheDocument();
     expect(screen.getByText(/workspaces inexistentes: w-borrado/)).toBeInTheDocument();
     expect(screen.getByText(/se liberarán 2\.0 kB/)).toBeInTheDocument();
+    expect(screen.getByText(/hash-suspendido/)).toBeInTheDocument();
+    expect(screen.getByText(/liberó 4\.0 MB/)).toBeInTheDocument();
+    expect(screen.getByText(/reanudación 123 ms/)).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Liberar 2.0 kB" }));
 
@@ -304,12 +335,36 @@ describe("SettingsDialog — ajustes", () => {
     await user.type(input, "/nuevo/wt");
     await user.click(screen.getByRole("button", { name: "Guardar ajustes" }));
 
-    expect(saveSettings).toHaveBeenCalledWith({
-      version: 2,
-      worktreesRoot: "/nuevo/wt",
-      defaultProfileId: null,
-    });
+    expect(saveSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        version: 2,
+        worktreesRoot: "/nuevo/wt",
+        defaultProfileId: null,
+        suspendInactiveContexts: true,
+        contextIdleMinutes: 30,
+      }),
+    );
     expect(onWorktreesRootChanged).toHaveBeenCalledWith("/nuevo/wt");
     expect(await screen.findByText("Ajustes guardados.")).toBeInTheDocument();
+  });
+
+  test("guarda la suspensión sin perder los demás ajustes", async () => {
+    const user = userEvent.setup();
+    const { saveSettings } = setup([profile], "system");
+
+    const checkbox = await screen.findByLabelText("Suspender contextos inactivos");
+    const minutes = screen.getByLabelText("Minutos sin actividad");
+    await user.clear(minutes);
+    await user.type(minutes, "45");
+    await user.click(checkbox);
+    await user.click(screen.getByRole("button", { name: "Guardar ajustes" }));
+
+    expect(saveSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        worktreesRoot: "/wt",
+        suspendInactiveContexts: false,
+        contextIdleMinutes: 45,
+      }),
+    );
   });
 });

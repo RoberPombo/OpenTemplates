@@ -1,6 +1,7 @@
+use std::collections::HashMap;
 use std::path::Path;
 use std::process::Stdio;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
@@ -8,10 +9,31 @@ use tokio::sync::oneshot;
 
 use crate::model::{ServerInfo, Workspace};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContextProcessState {
+    /// Proceso vivo y sirviendo.
+    Active,
+    /// Proceso en arranque; no hay hijo todavía.
+    Starting,
+    /// Sin proceso, pero conserva dueños y se puede reanudar.
+    Suspended,
+}
+
+#[derive(Debug, Clone)]
+pub struct ContextLease {
+    /// Motivo del lease (`view`, `execution`, `requests`, `terminal`...).
+    #[allow(dead_code)]
+    pub reason: String,
+    pub seen_at: u64,
+}
+
+/// Estado en memoria de una huella. Puede tener proceso (`Active`), estar
+/// arrancando (`Starting`) o conservar dueños sin proceso (`Suspended`).
 pub struct ServerHandle {
     pub port: u16,
     pub password: String,
-    pub child: Child,
+    pub child: Option<Child>,
+    pub state: ContextProcessState,
     /// Huella del contexto que sirve el proceso.
     pub context_hash: String,
     /// Workspaces que tienen este contexto arrancado.
@@ -20,12 +42,118 @@ pub struct ServerHandle {
     pub features: Vec<String>,
     pub model: Option<String>,
     pub models: Vec<String>,
+    pub last_activity_at: u64,
+    pub suspended_at: Option<u64>,
+    pub last_resume_ms: Option<u64>,
+    pub last_freed_bytes: Option<u64>,
+    /// Leases de actividad de la UI, indexados por id de lease.
+    pub leases: HashMap<String, ContextLease>,
+}
+
+pub fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
 }
 
 impl ServerHandle {
+    pub fn starting(context_hash: &str) -> Self {
+        Self {
+            port: 0,
+            password: String::new(),
+            child: None,
+            state: ContextProcessState::Starting,
+            context_hash: context_hash.to_string(),
+            workspaces: Vec::new(),
+            features: Vec::new(),
+            model: None,
+            models: Vec::new(),
+            last_activity_at: now_ms(),
+            suspended_at: None,
+            last_resume_ms: None,
+            last_freed_bytes: None,
+            leases: HashMap::new(),
+        }
+    }
+
+    pub fn suspended(
+        context_hash: &str,
+        workspaces: Vec<String>,
+        features: Vec<String>,
+        suspended_at: Option<u64>,
+        last_resume_ms: Option<u64>,
+        last_freed_bytes: Option<u64>,
+    ) -> Self {
+        Self {
+            port: 0,
+            password: String::new(),
+            child: None,
+            state: ContextProcessState::Suspended,
+            context_hash: context_hash.to_string(),
+            workspaces,
+            features,
+            model: None,
+            models: Vec::new(),
+            last_activity_at: suspended_at.unwrap_or_else(now_ms),
+            suspended_at,
+            last_resume_ms,
+            last_freed_bytes,
+            leases: HashMap::new(),
+        }
+    }
+
+    /// Reutiliza dueños y métricas del handle anterior para arrancarlo de nuevo.
+    pub fn into_starting(mut self) -> Self {
+        self.state = ContextProcessState::Starting;
+        self.child = None;
+        self.port = 0;
+        self.password.clear();
+        self.last_activity_at = now_ms();
+        self
+    }
+
     /// Sin dueños: el proceso se puede parar.
     pub fn is_empty(&self) -> bool {
         self.workspaces.is_empty() && self.features.is_empty()
+    }
+
+    pub fn set_lease(&mut self, lease_id: &str, reason: &str, active: bool) {
+        let now = now_ms();
+        if active {
+            self.leases.insert(
+                lease_id.to_string(),
+                ContextLease {
+                    reason: reason.to_string(),
+                    seen_at: now,
+                },
+            );
+        } else {
+            self.leases.remove(lease_id);
+        }
+        self.last_activity_at = now;
+    }
+
+    /// Elimina leases caducados y devuelve cuántos quedan vivos.
+    pub fn prune_leases(&mut self, now: u64, ttl_ms: u64) -> usize {
+        self.leases
+            .retain(|_, lease| now.saturating_sub(lease.seen_at) <= ttl_ms);
+        self.leases.len()
+    }
+
+    pub fn take_child(&mut self) -> Option<Child> {
+        self.child.take()
+    }
+
+    pub fn mark_suspended(&mut self, now: u64, freed_bytes: Option<u64>) {
+        self.state = ContextProcessState::Suspended;
+        self.suspended_at = Some(now);
+        if let Some(bytes) = freed_bytes {
+            self.last_freed_bytes = Some(bytes);
+        }
+        self.port = 0;
+        self.password.clear();
+        self.leases.clear();
     }
 }
 
@@ -217,12 +345,18 @@ pub async fn spawn(
         ServerHandle {
             port,
             password,
-            child,
+            child: Some(child),
+            state: ContextProcessState::Active,
             context_hash: context_hash.to_string(),
             workspaces: vec![workspace.id.clone()],
             features: Vec::new(),
             model: workspace.model.clone(),
             models: workspace.models.clone(),
+            last_activity_at: now_ms(),
+            suspended_at: None,
+            last_resume_ms: None,
+            last_freed_bytes: None,
+            leases: HashMap::new(),
         },
         info,
     ))
@@ -240,17 +374,30 @@ pub fn terminate(child: &mut Child) {
 }
 
 pub async fn stop(mut handle: ServerHandle) {
-    terminate(&mut handle.child);
-    if tokio::time::timeout(Duration::from_secs(5), handle.child.wait())
+    if let Some(mut child) = handle.take_child() {
+        stop_child(&mut child).await;
+    }
+}
+
+/// Para un hijo ya extraído del handle. No toca dueños ni estado.
+pub async fn stop_child(child: &mut Child) {
+    terminate(child);
+    if tokio::time::timeout(Duration::from_secs(5), child.wait())
         .await
         .is_err()
     {
-        let _ = handle.child.start_kill();
+        let _ = child.start_kill();
     }
 }
 
 pub fn is_alive(handle: &mut ServerHandle) -> bool {
-    matches!(handle.child.try_wait(), Ok(None))
+    if handle.state != ContextProcessState::Active {
+        return false;
+    }
+    handle
+        .child
+        .as_mut()
+        .is_some_and(|child| matches!(child.try_wait(), Ok(None)))
 }
 
 #[cfg(test)]

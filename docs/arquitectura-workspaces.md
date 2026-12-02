@@ -218,6 +218,31 @@ aislado del contexto. Cerrar el dock no lo mata: solo cierra el WebSocket.
 - Nunca loguear stdout en crudo: el servidor imprime la password si no se le pasa.
   Pasarla siempre por entorno y redactarla.
 
+## Suspensión y reanudación
+
+- Un contexto activo con dueños puede suspenderse tras un tiempo sin actividad
+  (30 min por defecto, configurable y desactivable). Suspender para el proceso
+  `opencode serve`, pero no borra `xdg/`, `opencode.db`, `profile.lock.json`,
+  `logs/` ni los dueños de `context.json`. No es GC.
+- El estado en memoria de cada huella es `active`, `starting` o `suspended`.
+  `workspace_status` sigue devolviendo solo servidores activos;
+  `context_runtime_status` expone las tres fases.
+- Antes de suspender se consultan `session.active`, permisos, formularios y PTYs
+  del propio servidor. Si la sonda falla, no se suspende. La UI mantiene leases
+  con TTL para vista, ejecución de chat, solicitudes pendientes, terminal,
+  preview, carrera y cambio de perfil.
+- La vista del workspace seleccionado mantiene un lease: no se suspende lo que
+  el usuario está mirando. Los demás contextos sí, aunque una sesión de fondo
+  los mantiene vivos por la sonda.
+- Al abrir un workspace, una sesión o cambiar de perfil, `ensure_server`
+  reutiliza el activo, espera si está arrancando o reanuda el suspendido
+  conservando dueños. Un mutex de ciclo de vida serializa las transiciones para
+  no duplicar procesos.
+- `context.json` guarda `suspendedAt`, `lastResumeMs` y `lastFreedBytes`. Al
+  arrancar la app se hidratan como suspendidos los contextos con dueños vivos;
+  no se arrancan todos. La RAM liberada es el RSS del proceso opencode antes de
+  SIGTERM (cota inferior: no incluye MCPs hijos).
+
 ## Límites y riesgos
 
 - **`/etc/opencode`** es configuración de sistema y se sigue cargando. Si algún día
@@ -244,7 +269,8 @@ aislado del contexto. Cerrar el dock no lo mata: solo cierra el WebSocket.
 5. Chat mínimo con `@opencode/client` y SSE.
 6. Persistencia de selecciones y estados de conexión.
 
-Después: OAuth de MCPs, importación de la config global, suspensión por inactividad.
+Después: OAuth de MCPs, importación de la config global y recolección automática
+si se pide (la suspensión por inactividad ya está implementada).
 
 ## Estado
 
@@ -263,6 +289,8 @@ Implementado en este repo:
 - [x] Terminal por contexto con `pty.*` y WebSocket con ticket.
 - [x] Carreras multi-run: N sesiones en un proceso, cada una en su directorio
       (worktree opcional), con comparación y elección de ganadora.
+- [x] Suspensión de contextos inactivos con reanudación bajo demanda, estado
+      visible y convivencia con el GC manual.
 
 Pendiente:
 
@@ -272,4 +300,3 @@ Pendiente:
 - [ ] Catálogos HTTP de skills en la biblioteca.
 - [ ] Mostrar logs del servidor en la UI.
 - [ ] Sidecar empaquetado (hoy usa `opencode` del PATH o `OPENCODE_BIN`).
-- [ ] Suspensión de contextos inactivos.

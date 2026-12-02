@@ -5,6 +5,7 @@ mod commands;
 mod config;
 mod context;
 mod context_gc;
+mod context_lifecycle;
 mod feature_delete;
 mod feature_runner;
 mod features;
@@ -66,6 +67,10 @@ pub fn run() {
             migrate_legacy_data_dir(&data_dir);
             std::fs::create_dir_all(&data_dir)?;
             app.manage(AppState::load(data_dir));
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                context_lifecycle::supervise(handle).await;
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -105,6 +110,8 @@ pub fn run() {
             commands::start_profile,
             commands::stop_workspace,
             commands::workspace_status,
+            commands::context_runtime_status,
+            commands::context_lease_set,
             commands::context_candidates,
             commands::delete_contexts,
             commands::worktree_status,
