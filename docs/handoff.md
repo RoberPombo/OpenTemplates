@@ -6,11 +6,12 @@ agrupa la configuración que opencode carga al arrancar (MCPs, skills, plugins e
 instrucciones) y sirve a todos los workspaces que producen la misma huella; los
 perfiles definen esa configuración por sesión.
 
-Última actualización: 2026-12-02, `develop` en `85c58b8` (PR #132 mergeado),
-más la suspensión de contextos inactivos en `feature/suspension-contextos`. La
-verificación manual anterior está en **PASS** (V-WAY, V-SEL, V-ARCH, V-PROF,
-V-KEY, V-TODO, V-GH-01, V-FEAT-01, V-GH-02, V-GC-01 y V-RACE-01); V-SUSP-01
-queda como escenario manual nuevo. Versión `0.2.2`.
+Última actualización: 2026-12-03, `develop` en `fc72475` (suspensión de
+contextos, PR #133 mergeado), más la rama `feature/ui-modales-arena` (modales,
+riel derecho, tipografía, comandos y Arena; PR pendiente). La verificación
+manual anterior está en **PASS** (V-WAY, V-SEL, V-ARCH, V-PROF, V-KEY, V-TODO,
+V-GH-01, V-FEAT-01, V-GH-02, V-GC-01 y V-RACE-01); V-SUSP-01 queda como escenario
+manual nuevo. Versión `0.2.2`.
 
 Este documento contiene **solo lo vigente**. La cronología de entregas está en
 [`historial-entregas.md`](historial-entregas.md); el cierre del plan de paridad y
@@ -123,6 +124,10 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
 
 ### Inspector, git y PR
 
+- Inspector y paneles del workspace en un riel vertical a la derecha: Resumen,
+  Cambios, Ficheros, Terminal y Vista. Un único panel abierto a la izquierda del
+  riel; terminal y vista ya no se abren como docks inferiores. La terminal se
+  autoinicia al abrir su panel si no hay ninguna viva.
 - Inspector con pestañas de consumo (`session.stats`, rangos, desglose por modelo
   y presupuesto), estado de git, diff, ficheros, MCPs y recursos.
 - Flujo git sobre el panel de cambios: stage selectivo, commit asistido (mensaje
@@ -135,7 +140,7 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
 
 ### Preview
 
-- Dock inferior por workspace con URL o puerto, selector de dispositivos, sondeo,
+- Panel derecho por workspace con URL o puerto, selector de dispositivos, sondeo,
   «Reintentar» y envío del contexto al agente. Solo se embeben servidores locales:
   la CSP acota `frame-src` a `localhost`/`127.0.0.1` y el iframe no recibe IPC de
   Tauri.
@@ -146,13 +151,23 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
 
 ### Ajustes, atajos y temas
 
-- Ajustes unificados en un diálogo con navegación lateral.
+- Ajustes unificados en un diálogo con navegación lateral. Los modales usan un
+  componente común sobre Base UI Dialog; las confirmaciones también son modales
+  de la app (no `window.confirm`).
 - Paleta de comandos con `Ctrl/Cmd+K` y catálogo declarativo de acciones; editor
   de atajos por usuario con detección de conflictos, acciones reservadas,
   «Sustituir», «Asignar Esc» y restaurar por defecto. Se persiste en
-  `opentemplates:shortcuts` y no rompe la escritura en campos de texto.
+  `opentemplates:shortcuts` y no rompe la escritura en campos de texto. Ajustes →
+  Comandos lista el catálogo y abre la paleta; Parar y Eliminar workspace también
+  están ahí y se les puede asignar atajo.
+- Tipografía en Apariencia: familia de interfaz y código, escala de interfaz y
+  chat, grosor y tamaños de terminal y código. Se guarda en
+  `opentemplates:typography` y se aplica al momento; el CSS usa `rem`.
 - Temas claro, oscuro y Pitch Black con tokens de tema. Notificaciones y flags
   experimentales se configuran en Ajustes; `experimental.todo` es por workspace.
+- La entrada **Arena** (antes Carrera) vive en el pie de la barra lateral, encima
+  de Ajustes; el menú contextual del workspace agrupa las acciones de ciclo de
+  vida.
 
 ### Plataforma, release y seguridad
 

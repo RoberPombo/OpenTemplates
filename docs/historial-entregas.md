@@ -1201,3 +1201,30 @@ Gate: `pnpm check` 919 tests en 95 ficheros; `pnpm build`; `pnpm check:bundle` 4
 --locked` 133 pasan + 2 ignorados; clippy limpio. Detalle y evidencia por escenario en
 `docs/verificacion-manual-paridad.md`. Queda pendiente borrar el repo desechable de GitHub (el token no tiene
 `delete_repo`).
+
+## UI: modales, paneles, tipografía y Arena (2026-12-03)
+
+Rama `feature/ui-modales-arena` desde `origin/develop` `fc72475`. PR pendiente. Sin release.
+
+- **Modales unificados** sobre Base UI Dialog (`presentation/components/ui/Modal.tsx`): centrado real,
+  foco atrapado, Escape, clic fuera y mismo pie en todos los diálogos. Las confirmaciones del puerto
+  `ConfirmDialog` se pintan con `AppConfirmDialog` + `ConfirmHost`; ya no se usa `window.confirm`. El modal
+  de confirmación y los diálogos pesados se cargan bajo demanda.
+- **Riel derecho del workspace** (`DockRail`): Resumen, Cambios, Ficheros, Terminal y Vista. Un único panel
+  abierto a la izquierda del riel; terminal y vista dejan de ocupar la parte inferior. La terminal se
+  autoinicia al abrir el dock si no hay ninguna viva.
+- **Menú contextual del workspace** con clic derecho: Abrir, Arrancar/Reanudar/Parar, Reparar worktree y
+  Eliminar. Se retiraron de la cabecera el botón Parar y la × de eliminar. El menú nativo del webview
+  («Inspeccionar elemento») queda desactivado.
+- **Apariencia → Densidad y tipografía**: familia de interfaz y código, escala de interfaz y chat, grosor,
+  tamaño del terminal y del código. Se aplica al momento; xterm actualiza sin recrear la pestaña. Los
+  tamaños del CSS pasan a `rem` para que la escala sea real.
+- **Ajustes → Comandos**: catálogo de la paleta con sus atajos y acceso a la paleta. Parar y Eliminar
+  workspace entran en el catálogo y sus atajos se asignan desde Atajos. El botón Comandos sale del pie de
+  la barra lateral.
+- **Carrera pasa a Arena** y su entrada se monta en el pie de la barra lateral, encima de Ajustes. Se
+  actualizan títulos, botones, avisos y el grupo del catálogo; los identificadores internos se conservan.
+
+Gate: `pnpm check` 945 tests; `pnpm build` OK; `pnpm check:bundle` 397.56 kB / 515 kB; `cargo test
+--locked` 147 pasan + 3 ignorados. Verificación visual del modal, del riel y de los controles de tipografía
+con Chrome (escala 115 % y chat 125 %).
