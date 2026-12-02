@@ -1187,3 +1187,17 @@ de dependencias».
 PR #130 (`chore/mantenimiento-dependencias`): `chore(deps): actualizar @opencode/client a 2.4.2 y trocear
 WorkspaceView`, `docs: registrar el mantenimiento de dependencias` y `chore(deps): aplicar los majors sha2 0.11 y
 rollup-plugin-visualizer 7`.
+
+## Verificación manual de paridad (2026-12-02)
+
+Rama `chore/ejecutar-verificacion` (desde `7ecf526`), mergeada en `develop` como PR #131 (`f1c32b5`). Ejecutada en
+Linux/Wayland con app 0.2.2 en dev y `opencode` 2.4.2: **todos los escenarios del checklist en PASS**
+(V-WAY-00/01, V-SEL-01, V-GH-01/02, V-FEAT-01, V-RACE-01, V-ARCH-01, V-PROF-01, V-KEY-01, V-GC-01 y V-TODO-01),
+incluida una PR real y una feature end-to-end en un repo desechable. Las incidencias aparecidas se corrigieron en la
+misma PR: tecla física `Backquote`, token del proxy en la ruta sin fuga al prompt, `window.confirm` asíncrono, push
+con upstream heredado, reconciliación de la carrera y variante `primary` del botón de ganadora.
+
+Gate: `pnpm check` 919 tests en 95 ficheros; `pnpm build`; `pnpm check:bundle` 409,68 kB / 515 kB; `cargo test
+--locked` 133 pasan + 2 ignorados; clippy limpio. Detalle y evidencia por escenario en
+`docs/verificacion-manual-paridad.md`. Queda pendiente borrar el repo desechable de GitHub (el token no tiene
+`delete_repo`).
