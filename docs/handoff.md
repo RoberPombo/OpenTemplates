@@ -6,10 +6,11 @@ agrupa la configuración que opencode carga al arrancar (MCPs, skills, plugins e
 instrucciones) y sirve a todos los workspaces que producen la misma huella; los
 perfiles definen esa configuración por sesión.
 
-Última actualización: 2026-12-02, rama `feature/suspension-contextos` sobre
-`develop` (`f1c32b5`). La verificación manual anterior sigue en verde (V-WAY,
-V-SEL, V-ARCH, V-PROF, V-KEY, V-TODO, V-GH-01, V-FEAT-01, V-GH-02, V-GC-01 y
-V-RACE-01); V-SUSP-01 queda como escenario manual nuevo. Versión `0.2.2`.
+Última actualización: 2026-12-02, `develop` en `85c58b8` (PR #132 mergeado),
+más la suspensión de contextos inactivos en `feature/suspension-contextos`. La
+verificación manual anterior está en **PASS** (V-WAY, V-SEL, V-ARCH, V-PROF,
+V-KEY, V-TODO, V-GH-01, V-FEAT-01, V-GH-02, V-GC-01 y V-RACE-01); V-SUSP-01
+queda como escenario manual nuevo. Versión `0.2.2`.
 
 Este documento contiene **solo lo vigente**. La cronología de entregas está en
 [`historial-entregas.md`](historial-entregas.md); el cierre del plan de paridad y
@@ -129,8 +130,8 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
   editar base, título, cuerpo y borrador, ver checks, revisiones y comentarios, y
   enviar al agente un resumen recortado. Las guardas impiden `--force` y
   `--no-verify`; un hook fallido detiene la operación.
-- La tarjeta de PR se validó con dobles y `gh` simulado; la PR real sigue en el
-  checklist manual (V-GH-02).
+- La tarjeta de PR se validó con dobles y `gh` simulado, y con una PR real en el
+  repo desechable durante el V-GH-02 (2026-12-01).
 
 ### Preview
 
@@ -217,18 +218,15 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
 - El template dejó de asociarse al repo o al workspace: es un perfil por sesión,
   con un servidor por (raíz, huella de contexto). Ver
   [`modelo-templates-repos.md`](modelo-templates-repos.md).
+- El motor es opencode. Pi se evaluó el 2026-11-30 y no compensa sustituirlo
+  ahora; los análisis quedaron en `docs/archivo/` y las condiciones para revisarlo
+  están en [`decision-motor-pi-2026-12-02.md`](decision-motor-pi-2026-12-02.md).
 
 ## Pendientes reales
 
-1. **Verificación manual** con app Tauri real, entorno gráfico, `opencode` y
-   GitHub reales. El checklist reproducible es
-   [`verificacion-manual-paridad.md`](verificacion-manual-paridad.md): V-WAY-00/
-   V-WAY-01, V-SEL-01, V-GH-01/V-GH-02, V-FEAT-01, V-RACE-01, V-ARCH-01,
-   V-PROF-01, V-KEY-01, V-GC-01 y V-TODO-01. No se cuenta como verificado lo que
-   no se ejecuta; la PR real exige permiso explícito y repo desechable.
-2. **Release**: decidir cuándo salir de `0.x` y probar el pipeline completo
+1. **Release**: decidir cuándo salir de `0.x` y probar el pipeline completo
    (`releases.md`). La versión actual es `0.2.2`.
-3. **Mantenimiento de dependencias**: repetir `cargo audit`/`pnpm audit` y revisar
+2. **Mantenimiento de dependencias**: repetir `cargo audit`/`pnpm audit` y revisar
    los 4 crates *unmaintained*. Los majors ya están cerrados: `@opencode/client`
    2.4.2 (2026-11-29, +2.76 kB absorbidos con `WorkspaceView` en `lazy()`, bundle
    inicial 409,53 kB / 515) y `sha2` 0.11.2 + `rollup-plugin-visualizer` 7.3.0
@@ -236,9 +234,9 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
    los tokens dependen de una persona (`seguridad.md` §«Depende de una persona»);
    `github/codeql-action` v4.39.5 espera al cooldown de 7 días (2026-12-01) o al
    PR del bot.
-4. **Verificación manual de la suspensión** (V-SUSP-01) y, si se pide, GC
+3. **Verificación manual de la suspensión** (V-SUSP-01) y, si se pide, GC
    automático. La suspensión está entregada; el GC sigue siendo manual.
-5. **Huecos de producto conscientes**: OAuth de MCPs remotos desde la UI,
+4. **Huecos de producto conscientes**: OAuth de MCPs remotos desde la UI,
    catálogos HTTP de skills, logs en la UI y empaquetar opencode como sidecar.
    Fuera de alcance: tareas programadas (#16), acceso remoto y móvil, voz,
    walkthrough del diff y marketplace de templates.
@@ -258,88 +256,28 @@ cargo clippy --all-targets --locked -- -D warnings
 Última puerta registrada (2026-12-02, `feature/suspension-contextos`):
 `pnpm check` 927 tests en 97 ficheros, `pnpm build` correcto con chunk inicial
 **410,90 kB / 515 kB**, `cargo test --locked` 147 pasan y 3 ignorados y
-`cargo clippy --all-targets --locked -- -D warnings` limpio. Los escenarios que
-necesitan GUI y servicios reales no están
-cubiertos por esa puerta: van al checklist manual, incluido V-SUSP-01.
+`cargo clippy --all-targets --locked -- -D warnings` limpio. La auditoría de
+dependencias más reciente sigue siendo la de 2026-11-29 (`cargo audit`/`pnpm
+audit` sin vulnerabilidades) y `pnpm analyze` se comprobó en el mantenimiento del
+2026-11-30 con `rollup-plugin-visualizer` 7.3.0. Los escenarios que necesitan GUI
+y servicios reales no están cubiertos por esa puerta: van al checklist manual,
+incluido V-SUSP-01.
 
-### Verificación manual en curso (2026-11-30)
+### Verificación manual cerrada (2026-12-02)
 
-Rama `chore/ejecutar-verificacion` (desde `7ecf526`; commits y
-[PR #131](https://github.com/RoberPombo/OpenTemplates/pull/131)). En Wayland
-con `opencode` 2.4.2:
+Rama `chore/ejecutar-verificacion` (desde `7ecf526`; [PR
+#131](https://github.com/RoberPombo/OpenTemplates/pull/131)). En Linux/Wayland,
+app `0.2.2` en dev y `opencode` 2.4.2, se ejecutaron los escenarios anteriores
+del [checklist](verificacion-manual-paridad.md) con **PASS**, entre el
+2026-11-30 y el 2026-12-02: V-WAY-00/01, V-SEL-01, V-GH-01/02, V-FEAT-01,
+V-RACE-01, V-ARCH-01, V-PROF-01, V-KEY-01, V-GC-01 y V-TODO-01. Incluye una PR
+real en el repo desechable y una feature end-to-end con worktrees. La suspensión
+añade V-SUSP-01, pendiente de ejecutar con GUI. Fechas, plataforma y evidencia
+están en el checklist; las incidencias que salieron se corrigieron en la PR
+#131.
 
-- `V-WAY-00` **PASS** y `V-WAY-01` **PASS** (terminal + preview, CSP local/remota,
-  estados de probe, persistencia y prompt al agente). Incidencia corregida:
-  `Ctrl+`` no abría el terminal con teclado español porque se comparaba el
-  carácter (`º`) y no la tecla física; ahora `shortcutMatches` acepta
-  `KeyboardEvent.code === "Backquote"` para el atajo `` ` ``.
-- `V-SEL-01` **PASS** tras corregir tres incidencias:
-  1. `start_proxy` emitía `?token=` y el listener solo aceptaba `?__ot_token=`.
-  2. La cookie de sesión no funciona en un iframe cross-site (WebKit bloquea
-     cookies de terceros y `SameSite=Strict` no aplica). El token pasó a la
-     **ruta** (`/__ot__/t/<token>/…`), con reescritura de URLs absolutas del
-     HTML/CSS, runtime para `fetch`/XHR y `Referrer-Policy: no-referrer`.
-  3. El prompt al agente filtraba el token; ahora usa la ruta del upstream y
-     `sanitizePreviewElement` elimina el prefijo del proxy por si acaso.
-  El token sigue visible en la URL del iframe (mitigado con `no-referrer`, sin
-  reenviarlo upstream y limpiándolo del prompt); HMR/WS, service workers y
-  módulos ESM dinámicos siguen fuera de la fase 1.
-- `V-ARCH-01` **PASS** tras corregir la confirmación: `window.confirm` en Tauri
-  devuelve `Promise<boolean>` y el puerto `ConfirmDialog` era síncrono, así que
-  cancelar se interpretaba como aceptar en **todas** las confirmaciones
-  destructivas. Ahora el puerto es asíncrono, `WindowConfirmDialog` espera la
-  Promise y los 18 usos hacen `await`. Archivar, restaurar y el filtro funcionan.
-- `V-PROF-01` **PASS** en UI/persistencia: «Perfiles», alta rápida con
-  validación, duplicar el activo (copia `AGENTS.md`), cambio de perfil del
-  workspace con lista de sesiones y badge, borrado con confirmación y vuelta al
-  perfil original. El `AGENTS.md` global conserva su SHA-256. La migración y el
-  modelo por sesión no se re-ejecutaron a mano; van cubiertos por tests.
-- `V-KEY-01` **PASS**: paleta con búsqueda sin tildes, navegación y Escape;
-  atajos por defecto (incluido `Ctrl+`` en teclado español), foco en composer sin
-  interceptar Enter, Escape con orden terminal→preview; editor con captura,
-  conflicto Sustituir/Cancelar, rechazo de teclas sueltas/Shift/reservados,
-  Asignar Esc, Restaurar y persistencia tras reiniciar.
-- `V-TODO-01` **PASS**: con `experimental.todo` activo y workspace reiniciado, un
-  agente real llamó a `todowrite`; el pill mostró progreso y lista expandible, y
-  desapareció al desactivar el flag sin tocar el chat.
-- `V-GH-01` **PASS** contra un repo privado desechable: solo issues abiertas,
-  búsqueda y cambio de repo, `ISSUE.md` con aviso de dato importado, token falso
-  redactado como `[credencial oculta]` y cuerpo largo recortado con marca. No se
-  escribió nada en GitHub. Repo pendiente de borrar al cerrar los escenarios GH.
-- `V-FEAT-01` **PASS** end-to-end en el repo desechable: alta + issue + bootstrap
-  (`copy` de `.npmrc`), provisión con worktree/artefactos, coordinador con
-  `DECOMPOSITION.md` válido y pasos expandidos, gates de plan/verify, steps
-  recon/plan/implement/verify/integrate y borrado con preview/forceDirty. El
-  implement generó `package.json` + `test/` (`npm test` 2 pass) y el integrate
-  hizo commit local `57e89a1` sin push. Al lanzar integrate cambió el contexto y
-  la sesión de verify dio «Session not found» al reabrirse: limitación conocida.
-  El borrado quitó worktree y carpeta; la rama se conservó por tener upstream
-  `origin/main` (protección).
-- `V-RACE-01` **PASS** tras configurar dos modelos: carrera con worktrees, dos
-  corridas terminadas, ganadora fusionada en el workspace con `race.txt` staged
-  sin commit y perdedora limpiada. Dos incidencias corregidas: (1) al crear los
-  worktrees se perdía `session.idle` y la carrera quedaba «ejecutando»; se añadió
-  reconciliación periódica vía `session.get`; (2) limpiar una perdedora cuya
-  sesión ya no existía marcaba error; ahora es idempotente; (3) el botón
-  «Quedarse con esta» usaba una clase en vez de la variante `primary` y no se
-  leía; corregido con test. `empty`/`conflict`/`failed` no se provocaron a mano
-  (tests).
-- `V-GH-02` **PASS** con PR real [#5](https://github.com/RoberPombo/opentemplates-verificacion/pull/5)
-  en el repo desechable: commit explícito, hook roto detiene sin push, push `-u`,
-  PR con base `main`/head `test-github`, título/cuerpo generados y editables,
-  comentario enviado al agente. Incidencia corregida: una rama con upstream
-  heredado (`origin/main`) hacía `git push` normal y fallaba; ahora `pushTarget`
-  y `git.rs` detectan el desajuste y publican con `push -u origin <rama>`. PR
-  cerrada, rama remota borrada y clon local eliminado; el repo de GitHub queda
-  pendiente de borrar porque el token no tiene `delete_repo`.
-- `V-GC-01` **PASS**: vista previa de contextos sin efectos, cancelar no borra y
-  el borrado confirmado de 3 huérfanos liberó 68 MB (11→8 contextos) sin tocar
-  los 2 workspaces vivos. Sin GC automático; la suspensión de contextos sigue
-  pendiente.
-
-Puerta tras los cambios: `pnpm check` 919 tests, `pnpm build`, `pnpm check:bundle`
-409,68 kB / 515 kB, `cargo test --locked` 133 pasan + 2 ignorados, `cargo clippy`
-limpio.
+Residuo operativo: el repo desechable de GitHub sigue sin borrar porque el token
+no tiene `delete_repo`.
 
 
 ## Cómo trabajar

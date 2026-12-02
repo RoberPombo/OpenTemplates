@@ -59,6 +59,9 @@ La CSP no se puede validar en CI: hace falta abrir la ventana de Tauri.
 4. Repetir con una URL remota (por ejemplo `https://example.com`) y comprobar que
    el iframe no carga por la CSP. Ese bloqueo es el comportamiento esperado.
 
+Estado: ejecutado con **PASS** en V-WAY-01 (2026-11-30, Wayland); evidencia en
+[`verificacion-manual-paridad.md`](verificacion-manual-paridad.md).
+
 ## Preview: modelo de confianza y SSRF (#83)
 
 El sondeo del preview (`preview_probe`) corre en Rust, fuera del sandbox del

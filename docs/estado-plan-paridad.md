@@ -1,12 +1,14 @@
 # Estado del plan de paridad con OpenChamber / OpenCode Desktop
 
 Instantánea para retomar el trabajo sin releer sesiones. Actualizada: 2026-12-02,
-sobre `develop` en `f1c32b5`, más la suspensión de contextos inactivos en
-`feature/suspension-contextos`; versión `0.2.2`.
+sobre `develop` en `85c58b8` (PR #132 mergeado), más la suspensión de contextos
+inactivos en `feature/suspension-contextos`; versión `0.2.2`.
 
-**Paridad funcional cerrada**: las 15 features de las fases 1 y 2 están
-entregadas y mergeadas en `develop`. Lo que sigue abierto no son entregas de la
-lista, sino **verificación manual**, **release** y **mantenimiento**. El estado
+**Paridad funcional cerrada y verificación manual previa en PASS**: las 15
+features de las fases 1 y 2 están entregadas y mergeadas en `develop`, y el
+checklist manual anterior quedó **PASS** entre el 2026-11-30 y el 2026-12-02. Lo
+que sigue abierto es **release**, **mantenimiento de dependencias** y la
+**verificación manual V-SUSP-01** de la suspensión de contextos. El estado
 vigente por áreas está en [`handoff.md`](handoff.md); la cronología, en
 [`historial-entregas.md`](historial-entregas.md); el análisis de origen, en
 [`analisis-openchamber-opencode-desktop.md`](analisis-openchamber-opencode-desktop.md).
@@ -51,21 +53,15 @@ Decisiones que conviene no reabrir sin motivo:
 - Los permisos se responden en el dock; no se relajan en el perfil.
 - El perfil es por sesión y el servidor va por (raíz, huella), no por workspace.
   Ver [`modelo-templates-repos.md`](modelo-templates-repos.md).
+- El motor es opencode. Pi se evaluó el 2026-11-30 y no compensa sustituirlo
+  ahora; las condiciones para revisarlo están en
+  [`decision-motor-pi-2026-12-02.md`](decision-motor-pi-2026-12-02.md).
 
 ## Qué queda de verdad
 
-1. **Verificación manual**. Necesita app Tauri real, entorno gráfico, `opencode`
-   real y GitHub real. Checklist reproducible en
-   [`verificacion-manual-paridad.md`](verificacion-manual-paridad.md):
-   V-WAY-00/V-WAY-01 (arranque y preview en Wayland), V-SEL-01 (selector),
-   V-GH-01 (issues), V-GH-02 (PR real, con permiso y repo desechable), V-FEAT-01
-   (flujo completo de feature), V-RACE-01 (carrera), V-ARCH-01 (archivar),
-   V-PROF-01 (perfiles), V-KEY-01 (atajos), V-GC-01 (GC de contextos),
-   V-SUSP-01 (suspensión y reanudación) y V-TODO-01 (pill de todos contra un
-   agente real). Nada se da por verificado sin ejecutarlo.
-2. **Release**. Seguir en `0.x` hasta decidir la `1.0.0`; probar el pipeline
+1. **Release**. Seguir en `0.x` hasta decidir la `1.0.0`; probar el pipeline
    completo y el updater con una release real. Ver [`releases.md`](releases.md).
-3. **Mantenimiento de dependencias**. Repetir `cargo audit`/`pnpm audit` y revisar
+2. **Mantenimiento de dependencias**. Repetir `cargo audit`/`pnpm audit` y revisar
    los 4 crates *unmaintained* sin fix (`chrono`, `zbus_names`, `zvariant`,
    `zvariant_derive`). Los majors ya están cerrados: `@opencode/client 2.4.2`
    (+2.76 kB absorbidos con `WorkspaceView` en `lazy()`; bundle inicial
@@ -73,11 +69,11 @@ Decisiones que conviene no reabrir sin motivo:
    2026-11-30 con aprobación. Dependabot, GHAS y los tokens de firma dependen de
    una persona: ver [`seguridad.md`](seguridad.md) §«Depende de una persona» y
    [`auditoria-seguridad-2026-11-29.md`](auditoria-seguridad-2026-11-29.md).
-4. **Verificación manual de la suspensión**. La suspensión de contextos
-   inactivos está entregada y cubierta por tests; falta el escenario V-SUSP-01
-   con app y `opencode` reales. El GC sigue siendo manual y no hay recolección
-   automática.
-5. **Huecos de producto conscientes**: OAuth de MCPs remotos desde la UI,
+3. **Verificación manual de la suspensión (V-SUSP-01)**. La suspensión está
+   entregada y cubierta por tests; falta el escenario con app y `opencode` reales.
+   El resto del checklist anterior ya está en PASS. El GC sigue siendo manual y
+   no hay recolección automática.
+4. **Huecos de producto conscientes**: OAuth de MCPs remotos desde la UI,
    catálogos HTTP de skills, logs en la UI y empaquetar opencode como sidecar.
    La fase 2 del preview (screenshot, consola y HMR) no está autorizada.
 
@@ -96,9 +92,15 @@ voz, walkthrough del diff y marketplace de templates
   real (`suspende_y_reanuda_con_opencode_real`) también pasó ejecutado a mano.
 - `cargo clippy --all-targets --locked -- -D warnings`: limpio.
 
-Esa puerta no cubre GUI, Wayland, `opencode` real ni escritura en GitHub: eso es
-el checklist manual. En esta máquina la ventana no abre (fallo del host, no de la
-app); los pasos de CSP y arranque están en [`seguridad.md`](seguridad.md).
+La verificación manual anterior (GUI, Wayland, `opencode` real y GitHub real) se
+ejecutó en `chore/ejecutar-verificacion` (PR #131) y quedó en **PASS** para los
+escenarios V-WAY, V-SEL, V-GH-01/02, V-FEAT-01, V-RACE, V-ARCH, V-PROF, V-KEY,
+V-GC y V-TODO. La suspensión añade **V-SUSP-01**, todavía pendiente de ejecutar
+con GUI. Fechas, plataforma y evidencia por escenario están en
+[`verificacion-manual-paridad.md`](verificacion-manual-paridad.md); los pasos de
+CSP y arranque, en [`seguridad.md`](seguridad.md). La auditoría de dependencias
+más reciente sigue siendo la de 2026-11-29
+([`auditoria-seguridad-2026-11-29.md`](auditoria-seguridad-2026-11-29.md)).
 
 ## Cómo retomar
 
