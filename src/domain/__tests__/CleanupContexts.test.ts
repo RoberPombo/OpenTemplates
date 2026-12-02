@@ -35,8 +35,8 @@ describe("CleanupContexts", () => {
       candidate({ hash: "h2", sizeBytes: 1024 }),
     ]);
 
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("2 contextos"));
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("3.0 kB"));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("2 contextos"), expect.anything());
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("3.0 kB"), expect.anything());
     expect(gateway.delete).toHaveBeenCalledWith(["h1", "h2"]);
     expect(result).toEqual(outcome);
   });

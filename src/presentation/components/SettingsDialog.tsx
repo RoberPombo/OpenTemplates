@@ -19,6 +19,8 @@ import type { Shortcut, ShortcutOverrides } from "../../domain/palette/keybindin
 import { NOTIFICATIONS_ON, notificationsEnabled } from "../../domain/chat/notifications";
 import type { Library, ProfileManifest, Repo, Workspace } from "../../types";
 import type { ChatGateway as WorkspaceClient } from "../../domain/repositories/ChatGateway";
+import { Button } from "./ui";
+import { Modal } from "./ui/Modal";
 
 export type { SettingsSectionId } from "./settings/navigation";
 
@@ -151,245 +153,232 @@ export function SettingsDialog({
   const showStatus = Boolean(workspace) && isWorkspaceSection(activeSection);
 
   return (
-    <div className="modal-backdrop" role="presentation" onMouseDown={onClose}>
-      <div
-        className="modal settings"
-        role="presentation"
-        onMouseDown={(event) => event.stopPropagation()}
-      >
-        <header className="modal-head">
-          <div>
-            <h2>Ajustes</h2>
-            <p className="muted small-text">
-              {workspace
-                ? `${workspace.name} · ${workspace.projectPath}`
-                : "Preferencias de la aplicación"}
-            </p>
-          </div>
-          <button className="ghost" onClick={onClose}>
-            Cerrar
-          </button>
-        </header>
-
-        <div className="settings-shell">
-          <aside className="settings-nav" aria-label="Secciones de ajustes">
-            <input
-              className="text-input settings-nav-search"
-              value={navQuery}
-              placeholder="Buscar configuración"
-              aria-label="Buscar configuración"
-              onChange={(event) => setNavQuery(event.target.value)}
-            />
-            {groups.map((group) => (
-              <div key={group.label} className="settings-nav-group">
-                <span className="settings-nav-label">{group.label}</span>
-                {group.items.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className={`settings-nav-item ${activeSection === item.id ? "active" : ""}`}
-                    aria-current={activeSection === item.id ? "page" : undefined}
-                    onClick={() => {
-                      setSection(item.id);
-                      clearFeedback();
-                    }}
-                  >
-                    <NavIcon name={item.icon} />
-                    <span>{item.label}</span>
-                  </button>
-                ))}
-              </div>
-            ))}
-          </aside>
-
-          <div className="settings-main">
-            {!workspace && isWorkspaceSection(activeSection) ? (
-              <div className="settings-pane">
-                <SectionHead
-                  title="Sin workspace"
-                  description="Selecciona un workspace en la barra lateral para configurar su modelo, skills, MCPs y presupuesto."
-                />
-              </div>
-            ) : activeSection === "appearance" ? (
-              <div className="settings-pane">
-                <AppearanceSettings />
-              </div>
-            ) : activeSection === "shortcuts" ? (
-              <div className="settings-pane">
-                <ShortcutsSettings
-                  overrides={shortcutOverrides}
-                  onAssign={onAssignShortcut}
-                  onReset={onResetShortcut}
-                  onResetAll={onResetAllShortcuts}
-                />
-              </div>
-            ) : activeSection === "notifications" ? (
-              <div className="settings-pane">
-                <SectionHead
-                  title="Notificaciones"
-                  meta={notifications ? "activadas" : "desactivadas"}
-                  description="Preferencia global. Solo avisa si la ventana no tiene el foco; pide permiso al sistema la primera vez."
-                />
-                <label className={`check ${notifications ? "on" : ""}`}>
-                  <input
-                    type="checkbox"
-                    checked={notifications}
-                    aria-label="Avisarme cuando el agente termine o espere algo"
-                    onChange={() => void toggleNotifications()}
-                  />
-                  <span className="check-main">
-                    <span className="check-title">
-                      Avisarme cuando el agente termine o espere algo
-                    </span>
-                    <span className="check-sub">
-                      Se aplica a todos los workspaces de esta instalación.
-                    </span>
-                  </span>
-                </label>
-                {notificationError && <div className="inline-error">{notificationError}</div>}
-              </div>
-            ) : activeSection === "model" ? (
-              <div className="settings-pane">
-                <SectionHead
-                  title="Modelo"
-                  meta="opcional"
-                  description="Modelo por defecto de este workspace. Vacío = el de la configuración global."
-                />
-                <input
-                  className="text-input"
-                  value={model}
-                  placeholder="provider/modelo (vacío = el de la config global)"
-                  onChange={(event) => changeModel(event.target.value)}
-                />
-              </div>
-            ) : activeSection === "skills" ? (
-              <SkillsSection skills={skills} selected={selectedSkills} onToggle={toggleSkill} />
-            ) : activeSection === "mcps" ? (
-              <McpsSection
-                mcps={mcps}
-                selected={selectedMcps}
-                statuses={statuses}
-                onToggle={toggleMcp}
-              />
-            ) : activeSection === "budget" ? (
-              <div className="settings-pane">
-                <SectionHead
-                  title="Presupuesto"
-                  meta="mensual · opcional"
-                  description="El Inspector avisa cuando el coste del rango supera este importe. Se guarda al editarlo como preferencia de este workspace: vacío significa sin límite y no toca la configuración del servidor."
-                />
-                <input
-                  className="text-input"
-                  type="number"
-                  inputMode="decimal"
-                  min="0"
-                  step="0.01"
-                  aria-label="Presupuesto mensual en dólares"
-                  placeholder="p. ej. 20"
-                  value={budgetText}
-                  onChange={(event) => changeBudget(event.target.value)}
-                />
-                {budgetError && <div className="inline-error">{budgetError}</div>}
-              </div>
-            ) : activeSection === "experimental" ? (
-              <div className="settings-pane">
-                <SectionHead
-                  title="Experimental"
-                  meta={experimentalTodo ? "activado" : "desactivado"}
-                  description="Funciones del servidor opencode que aún no son estables. Este ajuste solo afecta a este workspace."
-                />
-                <label className={`check ${experimentalTodo ? "on" : ""}`}>
-                  <input
-                    type="checkbox"
-                    checked={experimentalTodo}
-                    aria-label="Activar todos del agente (experimental)"
-                    onChange={(event) => changeExperimentalTodo(event.target.checked)}
-                  />
-                  <span className="check-main">
-                    <span className="check-title">Todos del agente</span>
-                    <span className="check-sub">
-                      Activa la herramienta experimental <code>todowrite</code> y el pill de
-                      progreso del chat. Se aplica al reiniciar el workspace. El flag forma parte
-                      del contexto: al activarlo se estrena contexto y las sesiones anteriores no
-                      aparecen en esta vista hasta desactivarlo.
-                    </span>
-                  </span>
-                </label>
-              </div>
-            ) : activeSection === "workspace-profile" ? (
-              <div className="settings-pane">
-                <SectionHead
-                  title="Perfil"
-                  meta={
-                    workspace?.profileId
-                      ? `${workspace.profileId} · v${workspace.profileVersion ?? "?"}`
-                      : "sin perfil"
-                  }
-                  description="La selección está congelada por workspace. Reaplicar toma la versión actual del perfil; editar el perfil no cambia este workspace por sí solo."
-                />
-                {workspace?.profileId ? (
-                  <button className="ghost" onClick={() => void reapply()} disabled={reapplying}>
-                    {reapplying ? "Reaplicando…" : "Reaplicar perfil"}
-                  </button>
-                ) : (
-                  <p className="muted small-text">
-                    Este workspace no tiene perfil. Puedes crearlos y editarlos en Biblioteca →
-                    Perfiles.
-                  </p>
-                )}
-              </div>
-            ) : activeSection === "contexts" ? (
-              <ContextsSection />
-            ) : activeSection === "repos" ? (
-              <ReposSection repos={repos} workspaces={workspaces} onReposChanged={onReposChanged} />
-            ) : activeSection === "profiles" ? (
-              <ProfilesSection
-                profiles={profiles}
-                library={library}
-                onProfilesChanged={onProfilesChanged}
-              />
-            ) : (
-              <SystemSection
-                worktreesRoot={worktreesRoot}
-                defaultProfileId={defaultProfileId}
-                onWorktreesRootChanged={onWorktreesRootChanged}
-              />
-            )}
-
-            {showStatus && (warnings.length > 0 || error || applied) && (
-              <div className="settings-status">
-                {warnings.length > 0 && (
-                  <div className="warning-box">
-                    {warnings.map((warning) => (
-                      <p key={warning}>{warning}</p>
-                    ))}
-                  </div>
-                )}
-                {error && <div className="inline-error">{error}</div>}
-                {applied && !error && (
-                  <div className="ok-box">Cambios aplicados a este workspace.</div>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {canApply && (
-          <footer className="modal-foot">
+    <Modal
+      title="Ajustes"
+      description={
+        workspace ? `${workspace.name} · ${workspace.projectPath}` : "Preferencias de la aplicación"
+      }
+      className="settings"
+      bodyClassName="settings-body"
+      onClose={onClose}
+      footer={
+        canApply ? (
+          <>
             <span className="muted">
               {applied ? "Aplicado" : "Los cambios afectan solo a este workspace"}
             </span>
-            <div className="row">
-              <button className="ghost" onClick={onClose}>
-                Cancelar
-              </button>
-              <button className="primary" onClick={() => void apply()} disabled={applying}>
+            <span className="row">
+              <Button onClick={onClose}>Cancelar</Button>
+              <Button variant="primary" onClick={() => void apply()} disabled={applying}>
                 {applying ? "Aplicando…" : "Aplicar"}
-              </button>
+              </Button>
+            </span>
+          </>
+        ) : undefined
+      }
+    >
+      <div className="settings-shell">
+        <aside className="settings-nav" aria-label="Secciones de ajustes">
+          <input
+            className="text-input settings-nav-search"
+            value={navQuery}
+            placeholder="Buscar configuración"
+            aria-label="Buscar configuración"
+            onChange={(event) => setNavQuery(event.target.value)}
+          />
+          {groups.map((group) => (
+            <div key={group.label} className="settings-nav-group">
+              <span className="settings-nav-label">{group.label}</span>
+              {group.items.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`settings-nav-item ${activeSection === item.id ? "active" : ""}`}
+                  aria-current={activeSection === item.id ? "page" : undefined}
+                  onClick={() => {
+                    setSection(item.id);
+                    clearFeedback();
+                  }}
+                >
+                  <NavIcon name={item.icon} />
+                  <span>{item.label}</span>
+                </button>
+              ))}
             </div>
-          </footer>
-        )}
+          ))}
+        </aside>
+
+        <div className="settings-main">
+          {!workspace && isWorkspaceSection(activeSection) ? (
+            <div className="settings-pane">
+              <SectionHead
+                title="Sin workspace"
+                description="Selecciona un workspace en la barra lateral para configurar su modelo, skills, MCPs y presupuesto."
+              />
+            </div>
+          ) : activeSection === "appearance" ? (
+            <div className="settings-pane">
+              <AppearanceSettings />
+            </div>
+          ) : activeSection === "shortcuts" ? (
+            <div className="settings-pane">
+              <ShortcutsSettings
+                overrides={shortcutOverrides}
+                onAssign={onAssignShortcut}
+                onReset={onResetShortcut}
+                onResetAll={onResetAllShortcuts}
+              />
+            </div>
+          ) : activeSection === "notifications" ? (
+            <div className="settings-pane">
+              <SectionHead
+                title="Notificaciones"
+                meta={notifications ? "activadas" : "desactivadas"}
+                description="Preferencia global. Solo avisa si la ventana no tiene el foco; pide permiso al sistema la primera vez."
+              />
+              <label className={`check ${notifications ? "on" : ""}`}>
+                <input
+                  type="checkbox"
+                  checked={notifications}
+                  aria-label="Avisarme cuando el agente termine o espere algo"
+                  onChange={() => void toggleNotifications()}
+                />
+                <span className="check-main">
+                  <span className="check-title">
+                    Avisarme cuando el agente termine o espere algo
+                  </span>
+                  <span className="check-sub">
+                    Se aplica a todos los workspaces de esta instalación.
+                  </span>
+                </span>
+              </label>
+              {notificationError && <div className="inline-error">{notificationError}</div>}
+            </div>
+          ) : activeSection === "model" ? (
+            <div className="settings-pane">
+              <SectionHead
+                title="Modelo"
+                meta="opcional"
+                description="Modelo por defecto de este workspace. Vacío = el de la configuración global."
+              />
+              <input
+                className="text-input"
+                value={model}
+                placeholder="provider/modelo (vacío = el de la config global)"
+                onChange={(event) => changeModel(event.target.value)}
+              />
+            </div>
+          ) : activeSection === "skills" ? (
+            <SkillsSection skills={skills} selected={selectedSkills} onToggle={toggleSkill} />
+          ) : activeSection === "mcps" ? (
+            <McpsSection
+              mcps={mcps}
+              selected={selectedMcps}
+              statuses={statuses}
+              onToggle={toggleMcp}
+            />
+          ) : activeSection === "budget" ? (
+            <div className="settings-pane">
+              <SectionHead
+                title="Presupuesto"
+                meta="mensual · opcional"
+                description="El Inspector avisa cuando el coste del rango supera este importe. Se guarda al editarlo como preferencia de este workspace: vacío significa sin límite y no toca la configuración del servidor."
+              />
+              <input
+                className="text-input"
+                type="number"
+                inputMode="decimal"
+                min="0"
+                step="0.01"
+                aria-label="Presupuesto mensual en dólares"
+                placeholder="p. ej. 20"
+                value={budgetText}
+                onChange={(event) => changeBudget(event.target.value)}
+              />
+              {budgetError && <div className="inline-error">{budgetError}</div>}
+            </div>
+          ) : activeSection === "experimental" ? (
+            <div className="settings-pane">
+              <SectionHead
+                title="Experimental"
+                meta={experimentalTodo ? "activado" : "desactivado"}
+                description="Funciones del servidor opencode que aún no son estables. Este ajuste solo afecta a este workspace."
+              />
+              <label className={`check ${experimentalTodo ? "on" : ""}`}>
+                <input
+                  type="checkbox"
+                  checked={experimentalTodo}
+                  aria-label="Activar todos del agente (experimental)"
+                  onChange={(event) => changeExperimentalTodo(event.target.checked)}
+                />
+                <span className="check-main">
+                  <span className="check-title">Todos del agente</span>
+                  <span className="check-sub">
+                    Activa la herramienta experimental <code>todowrite</code> y el pill de progreso
+                    del chat. Se aplica al reiniciar el workspace. El flag forma parte del contexto:
+                    al activarlo se estrena contexto y las sesiones anteriores no aparecen en esta
+                    vista hasta desactivarlo.
+                  </span>
+                </span>
+              </label>
+            </div>
+          ) : activeSection === "workspace-profile" ? (
+            <div className="settings-pane">
+              <SectionHead
+                title="Perfil"
+                meta={
+                  workspace?.profileId
+                    ? `${workspace.profileId} · v${workspace.profileVersion ?? "?"}`
+                    : "sin perfil"
+                }
+                description="La selección está congelada por workspace. Reaplicar toma la versión actual del perfil; editar el perfil no cambia este workspace por sí solo."
+              />
+              {workspace?.profileId ? (
+                <button className="ghost" onClick={() => void reapply()} disabled={reapplying}>
+                  {reapplying ? "Reaplicando…" : "Reaplicar perfil"}
+                </button>
+              ) : (
+                <p className="muted small-text">
+                  Este workspace no tiene perfil. Puedes crearlos y editarlos en Biblioteca →
+                  Perfiles.
+                </p>
+              )}
+            </div>
+          ) : activeSection === "contexts" ? (
+            <ContextsSection />
+          ) : activeSection === "repos" ? (
+            <ReposSection repos={repos} workspaces={workspaces} onReposChanged={onReposChanged} />
+          ) : activeSection === "profiles" ? (
+            <ProfilesSection
+              profiles={profiles}
+              library={library}
+              onProfilesChanged={onProfilesChanged}
+            />
+          ) : (
+            <SystemSection
+              worktreesRoot={worktreesRoot}
+              defaultProfileId={defaultProfileId}
+              onWorktreesRootChanged={onWorktreesRootChanged}
+            />
+          )}
+
+          {showStatus && (warnings.length > 0 || error || applied) && (
+            <div className="settings-status">
+              {warnings.length > 0 && (
+                <div className="warning-box">
+                  {warnings.map((warning) => (
+                    <p key={warning}>{warning}</p>
+                  ))}
+                </div>
+              )}
+              {error && <div className="inline-error">{error}</div>}
+              {applied && !error && (
+                <div className="ok-box">Cambios aplicados a este workspace.</div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
-    </div>
+    </Modal>
   );
 }

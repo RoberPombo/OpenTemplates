@@ -150,7 +150,6 @@ function setup(
         server={server}
         sessionId={sessionId}
         onUpdated={onUpdated}
-        onClose={vi.fn()}
       />
     </AppProvider>,
   );

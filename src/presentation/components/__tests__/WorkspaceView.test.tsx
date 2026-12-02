@@ -14,6 +14,26 @@ import {
   makeWorkspace,
 } from "../../../tests/fakes";
 
+vi.mock("@xterm/xterm", () => {
+  class Terminal {
+    cols = 80;
+    rows = 24;
+    write = vi.fn();
+    open = vi.fn();
+    loadAddon = vi.fn();
+    focus = vi.fn();
+    dispose = vi.fn();
+    onData = vi.fn(() => ({ dispose: vi.fn() }));
+  }
+  return { Terminal };
+});
+
+vi.mock("@xterm/addon-fit", () => ({
+  FitAddon: class {
+    fit() {}
+  },
+}));
+
 const server: ServerInfo = {
   workspaceId: "w1",
   baseUrl: "http://127.0.0.1:4096",
@@ -246,26 +266,20 @@ describe("WorkspaceView — panel de cambios", () => {
     expect(screen.queryByRole("tab", { name: "Cambios" })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Cambios" }));
-    expect(await screen.findByRole("tab", { name: "Cambios" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    expect(await screen.findByLabelText("Panel: Cambios")).toBeInTheDocument();
     await waitFor(() => expect(client.session.diff).toHaveBeenCalledWith({ sessionID: "s1" }));
     expect(await screen.findByText("notas.txt")).toBeInTheDocument();
     expect(store.get("opentemplates:panel")).toBe("1");
     expect(store.get("opentemplates:panel-tab:w1")).toBe("cambios");
   });
 
-  test("las pestañas cambian entre resumen, cambios y ficheros", async () => {
+  test("el riel cambia entre resumen, cambios y ficheros", async () => {
     const user = userEvent.setup();
     const { client } = setup();
-    await user.click(screen.getByRole("button", { name: "Panel" }));
-    expect(await screen.findByRole("tab", { name: "Resumen" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-    await user.click(screen.getByRole("tab", { name: "Ficheros" }));
-    expect(screen.getByRole("tab", { name: "Ficheros" })).toHaveAttribute("aria-selected", "true");
+    await user.click(screen.getByRole("button", { name: "Resumen" }));
+    expect(await screen.findByLabelText("Panel: Resumen")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Ficheros" }));
+    expect(await screen.findByLabelText("Panel: Ficheros")).toBeInTheDocument();
     await waitFor(() => expect(client.file.list).toHaveBeenCalled());
   });
 
@@ -297,7 +311,8 @@ describe("WorkspaceView — panel de cambios", () => {
     expect(
       await screen.findByRole("region", { name: "Terminal del workspace" }),
     ).toBeInTheDocument();
-    expect(await screen.findByText(/No hay terminales/)).toBeInTheDocument();
+    expect(await screen.findByRole("tab", { name: "Terminal 1" })).toBeInTheDocument();
+    expect(terminals.create).toHaveBeenCalledTimes(1);
     expect(store.get("opentemplates:terminal")).toBe("1");
 
     await user.click(screen.getByRole("button", { name: "Terminal" }));

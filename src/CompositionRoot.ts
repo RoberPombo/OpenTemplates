@@ -20,7 +20,7 @@ import {
   TauriWorkspaceGateway,
 } from "./data/TauriGateways";
 import { LocalStoragePreferences } from "./data/LocalStoragePreferences";
-import { WindowConfirmDialog } from "./data/WindowConfirmDialog";
+import { AppConfirmDialog } from "./data/AppConfirmDialog";
 import { TauriFolderPicker } from "./data/TauriFolderPicker";
 import { TauriUpdateGateway } from "./data/TauriUpdateGateway";
 import { TauriNotificationGateway } from "./data/TauriNotificationGateway";
@@ -126,7 +126,7 @@ export class CompositionRoot {
     this.modelCatalog = overrides.modelCatalog ?? new TauriModelCatalogGateway();
     this.resources = overrides.resources ?? new TauriResourcesGateway();
     this.preferences = overrides.preferences ?? new LocalStoragePreferences();
-    this.confirm = overrides.confirm ?? new WindowConfirmDialog();
+    this.confirm = overrides.confirm ?? new AppConfirmDialog();
     this.folderPicker = overrides.folderPicker ?? new TauriFolderPicker();
     this.updates = overrides.updates ?? new TauriUpdateGateway();
     this.notifications = overrides.notifications ?? new TauriNotificationGateway();

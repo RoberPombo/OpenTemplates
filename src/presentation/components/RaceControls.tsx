@@ -106,7 +106,13 @@ export function RaceControls({
 
   async function keep(run: RaceRun) {
     if (!race) return;
-    if (!(await root.confirm.confirm(winnerConfirmText(race, run)))) return;
+    if (
+      !(await root.confirm.confirm(winnerConfirmText(race, run), {
+        title: "Quedarse con una corrida",
+        confirmLabel: "Quedarse",
+      }))
+    )
+      return;
     setBusy(true);
     try {
       await keepWinner(run.id);
@@ -116,7 +122,14 @@ export function RaceControls({
   }
 
   async function discardRun(run: RaceRun) {
-    if (!(await root.confirm.confirm(discardConfirmText(run)))) return;
+    if (
+      !(await root.confirm.confirm(discardConfirmText(run), {
+        title: "Descartar corrida",
+        confirmLabel: "Descartar",
+        tone: "danger",
+      }))
+    )
+      return;
     setBusy(true);
     try {
       await discard(run.id);

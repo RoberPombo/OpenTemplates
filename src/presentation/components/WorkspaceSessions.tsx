@@ -183,6 +183,7 @@ export function WorkspaceSessions({
       if (
         !(await root.confirm.confirm(
           `¿Eliminar la sesión «${session.title}»? No se puede deshacer.`,
+          { title: "Eliminar sesión", confirmLabel: "Eliminar", tone: "danger" },
         ))
       ) {
         return;
@@ -212,6 +213,7 @@ export function WorkspaceSessions({
       if (
         !(await root.confirm.confirm(
           `¿Archivar la sesión «${session.title}»? Podrás restaurarla desde «Archivadas».`,
+          { title: "Archivar sesión", confirmLabel: "Archivar" },
         ))
       ) {
         return;

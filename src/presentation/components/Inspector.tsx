@@ -32,9 +32,7 @@ type Props = {
   server: ServerInfo;
   sessionId: string | null;
   onUpdated: (workspace: Workspace, warnings: string[]) => void;
-  onClose: () => void;
   tab?: InspectorTab;
-  onTabChange?: (tab: InspectorTab) => void;
 };
 
 function resetText(at: number) {
@@ -72,9 +70,7 @@ export function Inspector({
   server,
   sessionId,
   onUpdated,
-  onClose,
   tab = "resumen",
-  onTabChange,
 }: Props) {
   const root = useAppContext();
   const [savingMcp, setSavingMcp] = useState<string | null>(null);
@@ -299,33 +295,7 @@ export function Inspector({
   }
 
   return (
-    <aside className={`inspector ${tab === "resumen" ? "" : "inspector-wide"}`}>
-      <header className="inspector-head">
-        <strong>Panel</strong>
-        <button className="icon-button" title="Ocultar panel" onClick={onClose}>
-          ×
-        </button>
-      </header>
-      <div className="inspector-tabs" role="tablist" aria-label="Secciones del panel">
-        {(
-          [
-            ["resumen", "Resumen"],
-            ["cambios", "Cambios"],
-            ["ficheros", "Ficheros"],
-          ] as const
-        ).map(([id, label]) => (
-          <button
-            type="button"
-            key={id}
-            role="tab"
-            aria-selected={tab === id}
-            className={tab === id ? "active" : ""}
-            onClick={() => onTabChange?.(id)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+    <div className="inspector">
       {tab === "cambios" ? (
         <ChangesPanel
           client={client}
@@ -676,6 +646,6 @@ export function Inspector({
           )}
         </div>
       )}
-    </aside>
+    </div>
   );
 }

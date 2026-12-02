@@ -25,8 +25,8 @@ beforeEach(() => {
 
 // Contrato de los adaptadores: se conservan los tests de mapeo de argumentos camelCase
 // y de normalización de errores porque son comportamiento propio del adaptador, no una
-// delegación 1:1. Los tests de simple reenvío (p. ej. WindowConfirmDialog → window.confirm)
-// se retiraron: se rompen con cualquier refactor sin detectar un fallo real.
+// delegación 1:1. Los tests de simple reenvío (p. ej. un adaptador que solo llama
+// a window.confirm) se retiraron: se rompen con cualquier refactor sin detectar un fallo real.
 describe("TauriGateways — mapeo de comandos y argumentos", () => {
   test("mapea llamadas del workspace a los comandos con args camelCase", async () => {
     invoke.mockResolvedValue(undefined);

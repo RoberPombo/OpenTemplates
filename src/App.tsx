@@ -6,6 +6,7 @@ import { useFeatures } from "./presentation/hooks/useFeatures";
 import { CreateWorkspace } from "./presentation/components/CreateWorkspace";
 import type { SettingsSectionId } from "./presentation/components/SettingsDialog";
 import { UpdateDialog } from "./presentation/components/UpdateDialog";
+import { ConfirmHost } from "./presentation/components/ConfirmHost";
 import { CommandPalette } from "./presentation/components/CommandPalette";
 import { useCommandActions } from "./presentation/context/CommandActions";
 import { buildPaletteCommands } from "./domain/palette/catalog";
@@ -773,6 +774,7 @@ function App() {
           <PerformanceCapture />
         </Suspense>
       )}
+      <ConfirmHost dialog={root.confirm} />
     </div>
   );
 }

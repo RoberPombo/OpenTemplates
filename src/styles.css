@@ -1965,39 +1965,77 @@ p {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 20;
-  display: grid;
-  place-items: center;
+  z-index: 70;
   padding: 28px;
   background: var(--overlay);
   backdrop-filter: blur(4px);
+  animation: modal-fade 140ms ease-out;
 }
 
 .modal {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 71;
   display: flex;
   flex-direction: column;
-  width: min(880px, 100%);
+  width: min(880px, calc(100vw - 56px));
   max-height: 88vh;
+  transform: translate(-50%, -50%);
   border: 1px solid var(--line-strong);
   border-radius: 16px;
   background: var(--surface);
+  color: var(--text);
   box-shadow: 0 30px 80px color-mix(in srgb, var(--shadow-color) 55%, transparent);
+  animation: modal-rise 150ms ease-out;
+}
+
+@keyframes modal-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes modal-rise {
+  from {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% + 10px));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modal-backdrop,
+  .modal {
+    animation: none;
+  }
 }
 
 .modal.settings {
-  width: min(1120px, 100%);
+  width: min(1120px, calc(100vw - 56px));
   overflow: hidden;
 }
 
 .modal.update {
-  width: min(520px, 100%);
-  margin: auto;
+  width: min(520px, calc(100vw - 56px));
   padding: 0;
   color: inherit;
 }
 
+.modal.confirm-dialog {
+  width: min(460px, calc(100vw - 56px));
+}
+
+.confirm-message {
+  margin: 0;
+  color: var(--text-soft);
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .modal.new-profile-dialog {
-  width: min(460px, 100%);
+  width: min(460px, calc(100vw - 56px));
 }
 
 .new-profile-dialog .modal-foot {
@@ -2024,6 +2062,7 @@ p {
 .modal-head,
 .modal-foot {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
@@ -2032,6 +2071,15 @@ p {
 
 .modal-head {
   border-bottom: 1px solid var(--line);
+}
+
+.modal-head-copy {
+  min-width: 0;
+}
+
+.modal-head-actions {
+  flex: none;
+  align-items: flex-start;
 }
 
 .modal-head h2 {
@@ -2045,8 +2093,18 @@ p {
 }
 
 .modal-body {
+  min-height: 0;
   padding: 20px 22px;
   overflow-y: auto;
+}
+
+.modal-body.settings-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
 }
 
 .field {
@@ -2213,6 +2271,155 @@ p {
   min-width: 0;
 }
 
+/* Riel derecho de paneles (Resumen, Cambios, Ficheros, Terminal, Vista) */
+
+.workspace-dock {
+  display: flex;
+  flex: none;
+  min-height: 0;
+  border-left: 1px solid var(--line);
+}
+
+.dock-panel {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 360px;
+  min-width: 280px;
+  min-height: 0;
+  max-width: min(760px, 58vw);
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.dock-panel.dock-cambios,
+.dock-panel.dock-ficheros {
+  width: min(430px, 36vw);
+}
+
+.dock-panel.dock-terminal {
+  width: min(540px, 42vw);
+}
+
+.dock-panel.dock-vista {
+  width: min(720px, 46vw);
+}
+
+.dock-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 10px 9px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 12px;
+}
+
+.dock-head strong {
+  font-weight: 600;
+}
+
+.dock-rail {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 46px;
+  padding: 8px 0;
+  background: color-mix(in srgb, var(--surface-2) 45%, transparent);
+}
+
+.dock-panel + .dock-rail {
+  border-left: 1px solid var(--line);
+}
+
+.dock-rail-button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  transition:
+    background 120ms ease,
+    color 120ms ease,
+    border-color 120ms ease;
+}
+
+.dock-rail-button svg {
+  width: 18px;
+  height: 18px;
+}
+
+.dock-rail-button:hover {
+  border-color: var(--line);
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.dock-rail-button.active {
+  border-color: color-mix(in srgb, var(--accent) 34%, transparent);
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  color: var(--accent-text);
+}
+
+.dock-panel .inspector {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border-left: 0;
+  background: transparent;
+}
+
+.dock-panel .terminal-dock {
+  flex: 1;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  border-top: 0;
+}
+
+.dock-panel .preview-dock {
+  flex: 1;
+  width: 100%;
+  max-height: none;
+  min-height: 0;
+  border-top: 0;
+}
+
+.dock-panel .preview-message {
+  max-width: 24vw;
+}
+
+.dock-panel .preview-frame-scroll {
+  padding: 8px;
+}
+
+@media (max-width: 1100px) {
+  .dock-panel {
+    width: 320px;
+  }
+
+  .dock-panel.dock-cambios,
+  .dock-panel.dock-ficheros {
+    width: min(380px, 36vw);
+  }
+
+  .dock-panel.dock-terminal {
+    width: min(460px, 42vw);
+  }
+
+  .dock-panel.dock-vista {
+    width: min(560px, 46vw);
+  }
+}
+
 .ghost.active {
   color: var(--accent);
   border-color: var(--accent-dim);
@@ -2227,15 +2434,6 @@ p {
   min-height: 0;
   border-left: 1px solid var(--line);
   background: var(--surface);
-}
-
-.inspector-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--line);
-  font-size: 12px;
 }
 
 .inspector-body {
@@ -2543,32 +2741,6 @@ p {
 }
 
 /* Panel de cambios y ficheros */
-.inspector-wide {
-  width: 460px;
-}
-.inspector-tabs {
-  display: flex;
-  flex: none;
-  gap: 2px;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--line);
-}
-.inspector-tabs button {
-  flex: 1;
-  padding: 6px 8px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 11px;
-}
-.inspector-tabs button:hover {
-  color: var(--text);
-}
-.inspector-tabs button.active {
-  background: var(--surface-2);
-  color: var(--text);
-}
 .changes-panel,
 .files-panel {
   display: flex;
@@ -3112,9 +3284,6 @@ p {
   .inspector {
     width: 264px;
   }
-  .inspector-wide {
-    width: 380px;
-  }
 }
 
 /* Scrollbars */
@@ -3202,11 +3371,11 @@ p {
 }
 
 .modal.wizard {
-  width: min(820px, 100%);
+  width: min(820px, calc(100vw - 56px));
 }
 
 .modal.manage {
-  width: min(1040px, 100%);
+  width: min(1040px, calc(100vw - 56px));
 }
 
 .wizard-steps {
@@ -4116,7 +4285,7 @@ p {
 }
 
 .modal.goal-dialog {
-  width: min(580px, 100%);
+  width: min(580px, calc(100vw - 56px));
 }
 
 .goal-body {
@@ -4181,7 +4350,7 @@ p {
 }
 
 .race-dialog {
-  width: min(620px, 100%);
+  width: min(620px, calc(100vw - 56px));
 }
 
 .race-body {
@@ -4227,7 +4396,7 @@ p {
 }
 
 .race-modal {
-  width: min(1280px, 100%);
+  width: min(1280px, calc(100vw - 56px));
   max-height: 90vh;
 }
 
@@ -5708,7 +5877,7 @@ p {
 }
 
 .feature-dialog {
-  width: min(760px, 100%);
+  width: min(760px, calc(100vw - 56px));
 }
 
 .feature-form-row {

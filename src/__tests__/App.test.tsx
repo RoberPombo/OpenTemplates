@@ -295,10 +295,10 @@ describe("App — ciclo de vida", () => {
 describe("App — borrado con política", () => {
   test("adhoc: confirma y borra; la selección salta al siguiente", async () => {
     const user = userEvent.setup();
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     renderApp();
     await screen.findByText("view:Primero");
     await user.click(screen.getByText("delete"));
+    await user.click(await screen.findByRole("button", { name: "Eliminar" }));
     await waitFor(() => expect(screen.queryByText("Primero")).toBeNull());
     expect(apiMock.deleteWorkspace).toHaveBeenCalledWith("w1", {
       removeWorktree: false,
@@ -306,7 +306,6 @@ describe("App — borrado con política", () => {
     });
     expect(screen.getByText("view:Segundo")).toBeInTheDocument();
     expect(localStorage.getItem("opentemplates:selected")).toBe("w2");
-    confirm.mockRestore();
   });
 
   test("worktree sucio: doble confirmación activa force", async () => {
@@ -318,28 +317,26 @@ describe("App — borrado con política", () => {
       branch: "dev",
       path: "/wt",
     });
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     renderApp();
     await screen.findByText("view:Segundo");
     await user.click(screen.getByText("delete"));
+    await user.click(await screen.findByRole("button", { name: "Eliminar" }));
+    await user.click(await screen.findByRole("button", { name: "Eliminar" }));
     await waitFor(() => expect(screen.queryByText("Segundo")).toBeNull());
-    expect(confirm).toHaveBeenCalledTimes(2);
     expect(apiMock.deleteWorkspace).toHaveBeenCalledWith("w2", {
       removeWorktree: true,
       force: true,
     });
-    confirm.mockRestore();
   });
 
   test("confirmación rechazada no borra", async () => {
     const user = userEvent.setup();
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     renderApp();
     await screen.findByText("view:Primero");
     await user.click(screen.getByText("delete"));
+    await user.click(await screen.findByRole("button", { name: "Cancelar" }));
     expect(screen.getByText("view:Primero")).toBeInTheDocument();
     expect(apiMock.deleteWorkspace).not.toHaveBeenCalled();
-    confirm.mockRestore();
   });
 });
 

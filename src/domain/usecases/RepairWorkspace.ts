@@ -9,6 +9,11 @@ import type { ConfirmDialog } from "../repositories/Dialogs";
 import type { WorkspaceGateway } from "../repositories/WorkspaceGateway";
 import type { ConfigOutcome, Workspace } from "../../types";
 
+const REPAIR_OPTIONS = {
+  title: "Reparar workspace",
+  confirmLabel: "Reparar",
+} as const;
+
 export type RepairWorkspaceResult =
   | { repaired: false }
   | { repaired: true; outcome: ConfigOutcome };
@@ -33,7 +38,7 @@ export class RepairWorkspace {
       `Se recreará el worktree en «${path}» sobre la rama «${branch}».\n` +
       "Si la rama ya no existe, se recrea desde la base guardada o la rama principal del repo.\n" +
       "No se borra nada; si la ruta existe y tiene contenido, la reparación fallará sin tocarla.";
-    if (!(await this.confirm.confirm(message))) {
+    if (!(await this.confirm.confirm(message, REPAIR_OPTIONS))) {
       return { repaired: false };
     }
     const outcome = await this.workspaces.repair(workspace.id);

@@ -400,6 +400,7 @@ export function ChangesPanel({ client, workspace, sessionId, git, pullRequests, 
       const extra = (check.unstaged ?? []).length > 8 ? "\n…" : "";
       const accepted = await confirm.confirm(
         `${check.error}\n\n${preview}${extra}\n\n¿Commitear solo lo preparado?`,
+        { title: "Commit incompleto", confirmLabel: "Commitear" },
       );
       if (!accepted) return;
       const confirmed = checkCommit(gitStatus, message, { confirmedUnstaged: true });

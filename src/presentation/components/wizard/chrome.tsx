@@ -1,8 +1,7 @@
 /** Piezas visuales compartidas del wizard: marco, campos, pasos y pie del modal. */
-// oxlint-disable jsx-a11y/prefer-tag-over-role, jsx-a11y/no-noninteractive-element-interactions -- el modal conserva la estructura visual del resto de diálogos; foco y Escape se gestionan en el contenedor.
-import { useEffect, useId, useRef, type ReactNode } from "react";
-import { useDialogDismiss } from "../../hooks/useDialogDismiss";
+import { useId, type ReactNode } from "react";
 import { TextInput } from "../ui";
+import { Modal } from "../ui/Modal";
 
 export const WIZARD_STEPS = ["Repo", "Profile", "Nombre", "Resumen"];
 
@@ -19,44 +18,20 @@ export function WizardShell({
   error: string | null;
   children: ReactNode;
 }) {
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const dismiss = useDialogDismiss(onClose);
-
-  useEffect(() => {
-    dialogRef.current?.focus();
-  }, []);
-
   return (
-    <div className="modal-backdrop" role="presentation" onMouseDown={onClose}>
-      <div
-        ref={dialogRef}
-        className="modal wizard"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="wizard-title"
-        tabIndex={-1}
-        onMouseDown={(event) => event.stopPropagation()}
-        onKeyDown={dismiss}
-      >
-        <header className="modal-head">
-          <div>
-            <h2 id="wizard-title">Nuevo workspace</h2>
-            <p className="muted small-text">
-              Repo, perfil y modo de trabajo. La config queda aislada.
-            </p>
-          </div>
-          <button className="ghost" onClick={onClose}>
-            Cerrar
-          </button>
-        </header>
-        {stepper}
-        <div className="modal-body wizard-body">
-          {children}
-          {error && <div className="inline-error">{error}</div>}
-        </div>
-        {footer}
-      </div>
-    </div>
+    <Modal
+      title="Nuevo workspace"
+      description="Repo, perfil y modo de trabajo. La config queda aislada."
+      titleId="wizard-title"
+      className="wizard"
+      bodyClassName="wizard-body"
+      onClose={onClose}
+      subheader={stepper}
+      footer={footer}
+    >
+      {children}
+      {error && <div className="inline-error">{error}</div>}
+    </Modal>
   );
 }
 
@@ -161,13 +136,13 @@ export function WizardFooter({
   onCreate: () => void;
 }) {
   return (
-    <footer className="modal-foot">
+    <>
       <span className="muted">
         {step === steps - 1
           ? "Se materializa la config y, si procede, se crea el worktree"
           : `Paso ${step + 1} de ${steps}`}
       </span>
-      <div className="row">
+      <span className="row">
         {step > 0 && (
           <button className="ghost" onClick={onBack} disabled={submitting}>
             Atrás
@@ -182,7 +157,7 @@ export function WizardFooter({
             {submitting ? "Creando…" : "Crear workspace"}
           </button>
         )}
-      </div>
-    </footer>
+      </span>
+    </>
   );
 }
