@@ -8,9 +8,9 @@
 | Documento | Para qué |
 |---|---|
 | [`handoff.md`](handoff.md) | Estado **vigente** por áreas: contextos y perfiles, workspaces, features, chat, inspector, preview, ajustes y plataforma |
-| [`estado-plan-paridad.md`](estado-plan-paridad.md) | Cierre del plan de paridad: 15/15 features entregadas y lo que queda de verdad (verificación, release, dependencias) |
+| [`estado-plan-paridad.md`](estado-plan-paridad.md) | Cierre del plan de paridad: 15/15 features entregadas, verificación manual cerrada y lo que queda de verdad (release, dependencias y contextos) |
 | [`historial-entregas.md`](historial-entregas.md) | Cronología de entregas y PRs; solo crece, no se reescribe |
-| [`verificacion-manual-paridad.md`](verificacion-manual-paridad.md) | Checklist reproducible de lo que necesita app, Wayland, `opencode` y GitHub reales |
+| [`verificacion-manual-paridad.md`](verificacion-manual-paridad.md) | Checklist reproducible y resultados **PASS** de lo que necesita app, Wayland, `opencode` y GitHub reales |
 
 ## Verificación, seguridad y calidad
 
@@ -33,6 +33,7 @@
 | [`eleccion-stack.md`](eleccion-stack.md) | Elección de stack de UI con medición de memoria |
 | [`rendimiento-ui-y-decisiones.md`](rendimiento-ui-y-decisiones.md) | Enfoque de rendimiento de la UI y decisiones pendientes |
 | [`chat-historial-incremental-2026-11-26.md`](chat-historial-incremental-2026-11-26.md) | Historial de chat incremental y límites de la API de opencode |
+| [`decision-motor-pi-2026-12-02.md`](decision-motor-pi-2026-12-02.md) | Decisión de mantener opencode como motor: por qué Pi no compensa ahora y cuándo revisarlo (análisis en `archivo/`) |
 
 ## Producto y operación
 
@@ -52,5 +53,8 @@
   `chat-historial-…`): no se reescriben; si cambia el estado, se añade un informe
   nuevo y se enlaza desde el handoff o el estado. Solo se corrigen enlaces o una
   afirmación de estado que haya quedado falsa.
+- **Archivo** (`archivo/`): informes conservados que ya no son estado vigente;
+  se enlazan desde la nota de decisión o el documento que los cita, no
+  directamente como si fueran actuales.
 - Los cambios de estructura de esta carpeta se anotan en
   [`handoff.md`](handoff.md).

@@ -1,11 +1,13 @@
 # Estado del plan de paridad con OpenChamber / OpenCode Desktop
 
-Instantánea para retomar el trabajo sin releer sesiones. Actualizada: 2026-11-29,
-sobre `develop` en `77e85e0` (PR #128 mergeado), versión `0.2.2`.
+Instantánea para retomar el trabajo sin releer sesiones. Actualizada: 2026-12-02,
+sobre `develop` en `f1c32b5` (PR #131 mergeado), versión `0.2.2`.
 
-**Paridad funcional cerrada**: las 15 features de las fases 1 y 2 están
-entregadas y mergeadas en `develop`. Lo que sigue abierto no son entregas de la
-lista, sino **verificación manual**, **release** y **mantenimiento**. El estado
+**Paridad funcional y verificación manual cerradas**: las 15 features de las
+fases 1 y 2 están entregadas y mergeadas en `develop`, y el checklist manual
+quedó **PASS en todos los escenarios** entre el 2026-11-30 y el 2026-12-02. Lo
+que sigue abierto no son entregas ni comprobaciones pendientes, sino **release**,
+**mantenimiento de dependencias** y **suspensión de contextos**. El estado
 vigente por áreas está en [`handoff.md`](handoff.md); la cronología, en
 [`historial-entregas.md`](historial-entregas.md); el análisis de origen, en
 [`analisis-openchamber-opencode-desktop.md`](analisis-openchamber-opencode-desktop.md).
@@ -50,21 +52,21 @@ Decisiones que conviene no reabrir sin motivo:
 - Los permisos se responden en el dock; no se relajan en el perfil.
 - El perfil es por sesión y el servidor va por (raíz, huella), no por workspace.
   Ver [`modelo-templates-repos.md`](modelo-templates-repos.md).
+- El motor es opencode. Pi se evaluó el 2026-11-30 y no compensa sustituirlo
+  ahora; las condiciones para revisarlo están en
+  [`decision-motor-pi-2026-12-02.md`](decision-motor-pi-2026-12-02.md).
 
 ## Qué queda de verdad
 
-1. **Verificación manual**. Necesita app Tauri real, entorno gráfico, `opencode`
-   real y GitHub real. Checklist reproducible en
-   [`verificacion-manual-paridad.md`](verificacion-manual-paridad.md):
-   V-WAY-00/V-WAY-01 (arranque y preview en Wayland), V-SEL-01 (selector),
-   V-GH-01 (issues), V-GH-02 (PR real, con permiso y repo desechable), V-FEAT-01
-   (flujo completo de feature), V-RACE-01 (carrera), V-ARCH-01 (archivar),
-   V-PROF-01 (perfiles), V-KEY-01 (atajos), V-GC-01 (GC de contextos) y
-   V-TODO-01 (pill de todos contra un agente real). Nada se da por verificado sin
-   ejecutarlo.
-2. **Release**. Seguir en `0.x` hasta decidir la `1.0.0`; probar el pipeline
+La **verificación manual** ya no es un pendiente: se ejecutó entre el 2026-11-30 y
+el 2026-12-02 con app Tauri real, Wayland, `opencode` 2.4.2 y GitHub real. Todos
+los escenarios del [checklist](verificacion-manual-paridad.md) están en **PASS**
+(V-WAY, V-SEL, V-GH-01/02, V-FEAT-01, V-RACE, V-ARCH, V-PROF, V-KEY, V-GC y
+V-TODO); las incidencias que aparecieron se corrigieron en la PR #131. Queda:
+
+1. **Release**. Seguir en `0.x` hasta decidir la `1.0.0`; probar el pipeline
    completo y el updater con una release real. Ver [`releases.md`](releases.md).
-3. **Mantenimiento de dependencias**. Repetir `cargo audit`/`pnpm audit` y revisar
+2. **Mantenimiento de dependencias**. Repetir `cargo audit`/`pnpm audit` y revisar
    los 4 crates *unmaintained* sin fix (`chrono`, `zbus_names`, `zvariant`,
    `zvariant_derive`). Los majors ya están cerrados: `@opencode/client 2.4.2`
    (+2.76 kB absorbidos con `WorkspaceView` en `lazy()`; bundle inicial
@@ -72,9 +74,9 @@ Decisiones que conviene no reabrir sin motivo:
    2026-11-30 con aprobación. Dependabot, GHAS y los tokens de firma dependen de
    una persona: ver [`seguridad.md`](seguridad.md) §«Depende de una persona» y
    [`auditoria-seguridad-2026-11-29.md`](auditoria-seguridad-2026-11-29.md).
-4. **Suspensión de contextos inactivos**. El GC actual es manual; no hay
+3. **Suspensión de contextos inactivos**. El GC actual es manual; no hay
    suspensión ni recolección automática.
-5. **Huecos de producto conscientes**: OAuth de MCPs remotos desde la UI,
+4. **Huecos de producto conscientes**: OAuth de MCPs remotos desde la UI,
    catálogos HTTP de skills, logs en la UI y empaquetar opencode como sidecar.
    La fase 2 del preview (screenshot, consola y HMR) no está autorizada.
 
@@ -85,20 +87,21 @@ voz, walkthrough del diff y marketplace de templates
 
 ## Puerta y verificación
 
-Última puerta registrada (2026-11-30, mantenimiento en
-`chore/mantenimiento-dependencias`):
+Última puerta completa registrada (2026-12-02, verificación en
+`chore/ejecutar-verificacion`, PR #131):
 
-- `pnpm check`: typecheck, lint, formato y **913 tests** en 95 ficheros.
-- `pnpm build` correcto; `pnpm check:bundle` **409,53 kB / 515 kB**
-  (`@opencode/client` 2.4.2 con `WorkspaceView` lazy); `pnpm analyze` correcto
-  con `rollup-plugin-visualizer` 7.3.0.
-- `cargo test --locked`: **131 pasan, 2 ignorados**.
+- `pnpm check`: typecheck, lint, formato y **919 tests** en 95 ficheros.
+- `pnpm build` correcto; `pnpm check:bundle` **409,68 kB / 515 kB**.
+- `cargo test --locked`: **133 pasan, 2 ignorados**.
 - `cargo clippy --all-targets --locked -- -D warnings`: limpio.
-- `cargo audit` y `pnpm audit`: 0 vulnerabilidades.
 
-Esa puerta no cubre GUI, Wayland, `opencode` real ni escritura en GitHub: eso es
-el checklist manual. En esta máquina la ventana no abre (fallo del host, no de la
-app); los pasos de CSP y arranque están en [`seguridad.md`](seguridad.md).
+La parte que CI no cubre —GUI, Wayland, `opencode` real y escritura en GitHub— se
+ejecutó a mano en esa misma rama y quedó en **PASS**. Fechas, plataforma y
+evidencia por escenario están en
+[`verificacion-manual-paridad.md`](verificacion-manual-paridad.md); los pasos de
+CSP y arranque, en [`seguridad.md`](seguridad.md). La auditoría de dependencias
+más reciente sigue siendo la de 2026-11-29
+([`auditoria-seguridad-2026-11-29.md`](auditoria-seguridad-2026-11-29.md)).
 
 ## Cómo retomar
 
