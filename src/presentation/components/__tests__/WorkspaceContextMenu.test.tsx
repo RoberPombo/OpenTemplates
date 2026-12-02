@@ -2,6 +2,7 @@ import { describe, expect, test, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { WorkspaceContextMenu } from "../WorkspaceContextMenu";
+import { disableNativeContextMenu } from "../../nativeContextMenu";
 import { makeWorkspace } from "../../../tests/fakes";
 
 function setup(overrides: Partial<Parameters<typeof WorkspaceContextMenu>[0]> = {}) {
@@ -75,5 +76,15 @@ describe("WorkspaceContextMenu", () => {
       "aria-disabled",
       "true",
     );
+  });
+
+  test("el menú propio sigue abriéndose con el menú nativo desactivado", async () => {
+    const cleanup = disableNativeContextMenu(document);
+    setup();
+
+    await openMenu();
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+
+    cleanup();
   });
 });
