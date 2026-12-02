@@ -190,6 +190,22 @@ p {
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
+.dot.suspended {
+  background: transparent;
+  border: 1px solid var(--muted);
+}
+
+.dot.starting {
+  background: var(--accent);
+  animation: pulse-dot 1.2s ease-in-out infinite;
+}
+
+@keyframes pulse-dot {
+  50% {
+    opacity: 0.35;
+  }
+}
+
 .workspace-meta {
   display: flex;
   flex-direction: column;
@@ -340,6 +356,17 @@ p {
   color: var(--accent);
   border-color: color-mix(in srgb, var(--accent) 35%, transparent);
   background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.status.suspended {
+  color: var(--muted);
+  border-style: dashed;
+}
+
+.status.starting {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 25%, transparent);
+  animation: pulse-dot 1.2s ease-in-out infinite;
 }
 
 /* Buttons */

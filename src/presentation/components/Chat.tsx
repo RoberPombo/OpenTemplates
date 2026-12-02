@@ -40,6 +40,8 @@ type Props = {
   onSessionOpened?: () => void;
   /** Sesión ya creada por la app (coordinador); evita crear otra al montar. */
   initialSessionId?: string | null;
+  /** Huella del contexto activo, para leases de actividad. */
+  contextHash?: string | null;
 };
 
 const EFFORT_LABELS: Record<string, string> = {
@@ -67,6 +69,7 @@ export function Chat({
   openSessionId,
   onSessionOpened,
   initialSessionId,
+  contextHash,
 }: Props) {
   const {
     sessionId,
@@ -130,6 +133,7 @@ export function Chat({
     openSessionId,
     onSessionOpened,
     initialSessionId,
+    contextHash,
   });
 
   const bottomRef = useRef<HTMLDivElement | null>(null);

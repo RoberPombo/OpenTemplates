@@ -9,6 +9,8 @@ const apiMock = vi.hoisted(() => ({
   listMcps: vi.fn(),
   listSkills: vi.fn(),
   workspaceStatus: vi.fn(),
+  contextRuntimeStatus: vi.fn(),
+  contextLeaseSet: vi.fn(),
   startWorkspace: vi.fn(),
   stopWorkspace: vi.fn(),
   worktreeStatus: vi.fn(),
@@ -165,6 +167,8 @@ beforeEach(() => {
     mcps: [],
   });
   apiMock.workspaceStatus.mockResolvedValue([]);
+  apiMock.contextRuntimeStatus.mockResolvedValue([]);
+  apiMock.contextLeaseSet.mockResolvedValue(undefined);
   apiMock.deleteWorkspace.mockResolvedValue(undefined);
   apiMock.worktreeStatus.mockResolvedValue({
     exists: true,

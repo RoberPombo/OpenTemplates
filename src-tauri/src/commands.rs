@@ -9,15 +9,16 @@ use tauri_plugin_dialog::DialogExt;
 use crate::config;
 use crate::context;
 use crate::context_gc::{self, ContextCandidate, ContextGcError, ContextGcOutcome, ContextGcSkip};
+use crate::context_lifecycle;
 use crate::git;
 use crate::library;
 use crate::model::{
-    AppSettings, Bootstrap, ConfigOutcome, CreatePullRequestInput, CreateWorkspaceInput, Feature,
-    FeatureArtifact, FeatureDeleteOutcome, FeatureDeletePreview, FeatureProvisionOutcome, GhStatus,
-    GitCommitResult, GitCommitSummary, GitHubIssue, GitMergeResult, GitPushResult, GitStatusOutput,
-    Library, McpInfo, ModelCost, ModelDetail, ModelLimit, ProfileManifest, PullRequestCheck,
-    PullRequestInfo, Repo, ServerInfo, SkillInfo, SkillRef, Workspace, WorkspaceMode,
-    WorktreeStatus,
+    AppSettings, Bootstrap, ConfigOutcome, ContextRuntimeInfo, CreatePullRequestInput,
+    CreateWorkspaceInput, Feature, FeatureArtifact, FeatureDeleteOutcome, FeatureDeletePreview,
+    FeatureProvisionOutcome, GhStatus, GitCommitResult, GitCommitSummary, GitHubIssue,
+    GitMergeResult, GitPushResult, GitStatusOutput, Library, McpInfo, ModelCost, ModelDetail,
+    ModelLimit, ProfileManifest, PullRequestCheck, PullRequestInfo, Repo, ServerInfo, SkillInfo,
+    SkillRef, Workspace, WorkspaceMode, WorktreeStatus,
 };
 use crate::preview::{self, PreviewProbe};
 use crate::preview_proxy::{self, PreviewProxySession};
@@ -1257,6 +1258,7 @@ pub async fn delete_workspace(
         None
     };
 
+    let _guard = state.lifecycle.lock().await;
     let mut stopped = Vec::new();
     let mut detached = Vec::new();
     if let Ok(mut servers) = state.servers.lock() {
@@ -1475,6 +1477,7 @@ pub async fn start_workspace(state: State<'_, AppState>, id: String) -> Result<S
 
 #[tauri::command]
 pub async fn stop_workspace(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let _guard = state.lifecycle.lock().await;
     let mut stopped = Vec::new();
     let mut hashes = Vec::new();
     {
@@ -1517,24 +1520,67 @@ pub async fn stop_workspace(state: State<'_, AppState>, id: String) -> Result<()
 
 #[tauri::command]
 pub fn workspace_status(state: State<'_, AppState>) -> Result<Vec<ServerInfo>, String> {
-    let mut servers = state.servers.lock().map_err(|_| "estado bloqueado")?;
-    let dead: Vec<String> = servers
-        .iter_mut()
-        .filter_map(|(hash, handle)| (!server::is_alive(handle)).then(|| hash.clone()))
-        .collect();
-    for hash in dead {
-        servers.remove(&hash);
-    }
+    let now = server::now_ms();
+    let mut degraded = Vec::new();
     let mut result = Vec::new();
-    for handle in servers.values_mut() {
-        let workspace_ids = handle.workspaces.clone();
-        for workspace_id in workspace_ids {
-            if let Some(info) = info_of(&workspace_id, handle) {
-                result.push(info);
+    {
+        let mut servers = state.servers.lock().map_err(|_| "estado bloqueado")?;
+        for (hash, handle) in servers.iter_mut() {
+            if handle.state != server::ContextProcessState::Active {
+                continue;
             }
+            if !server::is_alive(handle) {
+                if handle.is_empty() {
+                    degraded.push((hash.clone(), true));
+                    continue;
+                }
+                handle.take_child();
+                handle.mark_suspended(now, handle.last_freed_bytes);
+                degraded.push((hash.clone(), false));
+                continue;
+            }
+            let workspace_ids = handle.workspaces.clone();
+            for workspace_id in workspace_ids {
+                if let Some(info) = info_of(&workspace_id, handle) {
+                    result.push(info);
+                }
+            }
+        }
+        let remove: Vec<String> = degraded
+            .iter()
+            .filter(|(_, empty)| *empty)
+            .map(|(hash, _)| hash.clone())
+            .collect();
+        for hash in remove {
+            servers.remove(&hash);
+        }
+    }
+    for (hash, empty) in degraded {
+        if !empty {
+            let _ = context::mark_suspended(&state.data_dir, &hash, now, None);
         }
     }
     Ok(result)
+}
+
+/// Estado de todos los contextos, incluidos suspendidos y en arranque.
+#[tauri::command]
+pub fn context_runtime_status(
+    state: State<'_, AppState>,
+) -> Result<Vec<ContextRuntimeInfo>, String> {
+    context_lifecycle::runtime_status(&state)
+}
+
+/// Alta, renovación o baja de un lease de actividad de la UI.
+#[tauri::command]
+pub async fn context_lease_set(
+    state: State<'_, AppState>,
+    context_hash: String,
+    lease_id: String,
+    reason: String,
+    active: bool,
+) -> Result<(), String> {
+    context_lifecycle::set_lease(&state, &context_hash, &lease_id, &reason, active).await
 }
 
 /// Referencias vivas que protegen un contexto: ids de workspaces y features,
@@ -1559,7 +1605,16 @@ fn live_context_hashes(state: &AppState) -> Result<HashSet<String>, String> {
     let mut servers = state.servers.lock().map_err(|_| "estado bloqueado")?;
     let mut live = HashSet::new();
     for (hash, handle) in servers.iter_mut() {
-        if server::is_alive(handle) {
+        let keeps_owners = !handle.is_empty();
+        let alive = server::is_alive(handle);
+        if alive
+            || handle.state == server::ContextProcessState::Starting
+            || (keeps_owners
+                && matches!(
+                    handle.state,
+                    server::ContextProcessState::Suspended | server::ContextProcessState::Active
+                ))
+        {
             live.insert(hash.clone());
         }
     }
@@ -1585,6 +1640,7 @@ pub async fn delete_contexts(
     state: State<'_, AppState>,
     hashes: Vec<String>,
 ) -> Result<ContextGcOutcome, String> {
+    let _guard = state.lifecycle.lock().await;
     let mut outcome = ContextGcOutcome::default();
     let mut seen = HashSet::new();
     for hash in hashes {
@@ -1605,17 +1661,19 @@ pub async fn delete_contexts(
             match context_gc::plan_delete(&state.data_dir, &hash, &refs, presence) {
                 Ok(plan) => {
                     let removed = servers.remove(&hash);
-                    let orphan = if presence == context_gc::ServerPresence::Orphan {
+                    let stoppable = if presence == context_gc::ServerPresence::Orphan {
                         removed
                     } else {
-                        None
+                        // Un suspendido sin dueños no tiene proceso; solo hay
+                        // que soltar su handle antes de borrar la carpeta.
+                        removed.filter(|handle| handle.state == server::ContextProcessState::Active)
                     };
-                    Ok((plan, orphan))
+                    Ok((plan, stoppable))
                 }
                 Err(reason) => Err(reason),
             }
         };
-        let (plan, orphan) = match decision {
+        let (plan, stoppable) = match decision {
             Ok(decision) => decision,
             Err(reason) => {
                 outcome.skipped.push(ContextGcSkip { hash, reason });
@@ -1624,7 +1682,7 @@ pub async fn delete_contexts(
         };
 
         if plan == context_gc::DeletePlan::StopServerThenDelete
-            && let Some(handle) = orphan
+            && let Some(handle) = stoppable
         {
             server::stop(handle).await;
         }
@@ -1908,6 +1966,9 @@ pub fn save_settings(
         }
         fs::create_dir_all(root)
             .map_err(|e| format!("No se pudo crear {}: {e}", root.display()))?;
+    }
+    if !(1..=1440).contains(&settings.context_idle_minutes) {
+        return Err("Los minutos de inactividad deben estar entre 1 y 1440".into());
     }
     let mut stored = settings;
     stored.version = crate::store::STORE_VERSION;

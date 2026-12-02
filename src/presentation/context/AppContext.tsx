@@ -21,3 +21,8 @@ export function useAppContext(): CompositionRoot {
   }
   return root;
 }
+
+/** Para piezas opcionales que también se montan en pruebas aisladas. */
+export function useOptionalAppContext(): CompositionRoot | null {
+  return useContext(AppContext);
+}

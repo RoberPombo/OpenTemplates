@@ -4,7 +4,7 @@ import type { Feature } from "../domain/features/model";
 import type { FeatureArtifact, FeatureRunnerInfo } from "../domain/features/coordinator";
 import type { FeatureProvisionOutcome } from "../domain/features/provision";
 import type { FeatureDeleteOutcome, FeatureDeletePreview } from "../domain/features/deletion";
-import type { ContextGcCandidate, ContextGcOutcome } from "../types";
+import type { ContextGcCandidate, ContextGcOutcome, ContextRuntimeInfo } from "../types";
 import type {
   GitCommit,
   GitCommitResult,
@@ -105,6 +105,13 @@ export const api = {
     invoke<ServerInfo>("start_profile", { workspaceId, profileId }),
   stopWorkspace: (id: string) => invoke<void>("stop_workspace", { id }),
   workspaceStatus: () => invoke<ServerInfo[]>("workspace_status"),
+  contextRuntimeStatus: () => invoke<ContextRuntimeInfo[]>("context_runtime_status"),
+  contextLeaseSet: (input: {
+    contextHash: string;
+    leaseId: string;
+    reason: string;
+    active: boolean;
+  }) => invoke<void>("context_lease_set", input),
   contextCandidates: () => invoke<ContextGcCandidate[]>("context_candidates"),
   deleteContexts: (hashes: string[]) => invoke<ContextGcOutcome>("delete_contexts", { hashes }),
   worktreeStatus: (id: string) => invoke<WorktreeStatus>("worktree_status", { id }),

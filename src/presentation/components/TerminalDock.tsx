@@ -5,6 +5,7 @@
  */
 import type { TerminalGateway } from "../../domain/repositories/TerminalGateway";
 import type { TerminalTab } from "../../domain/terminal/terminals";
+import { useContextLease } from "../hooks/useContextLease";
 import { useTerminal } from "../hooks/useTerminal";
 import { Button } from "./ui";
 import { TerminalPane } from "./TerminalPane";
@@ -12,6 +13,7 @@ import { TerminalPane } from "./TerminalPane";
 type Props = {
   gateway: TerminalGateway;
   directory: string;
+  contextHash?: string | null;
   onClose: () => void;
 };
 
@@ -23,9 +25,15 @@ const stateLabel: Record<TerminalTab["state"], string> = {
   exited: "terminada",
 };
 
-export function TerminalDock({ gateway, directory, onClose }: Props) {
+export function TerminalDock({ gateway, directory, contextHash, onClose }: Props) {
   const terminal = useTerminal({ gateway, directory });
   const active = terminal.tabs.find((tab) => tab.id === terminal.activeId) ?? null;
+  useContextLease(
+    contextHash,
+    `terminal:${directory}`,
+    "terminal",
+    terminal.tabs.some((tab) => tab.state !== "exited"),
+  );
 
   return (
     <section className="terminal-dock" aria-label="Terminal del workspace">

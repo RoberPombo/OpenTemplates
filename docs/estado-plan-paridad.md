@@ -1,7 +1,8 @@
 # Estado del plan de paridad con OpenChamber / OpenCode Desktop
 
-Instantánea para retomar el trabajo sin releer sesiones. Actualizada: 2026-11-29,
-sobre `develop` en `77e85e0` (PR #128 mergeado), versión `0.2.2`.
+Instantánea para retomar el trabajo sin releer sesiones. Actualizada: 2026-12-02,
+sobre `develop` en `f1c32b5`, más la suspensión de contextos inactivos en
+`feature/suspension-contextos`; versión `0.2.2`.
 
 **Paridad funcional cerrada**: las 15 features de las fases 1 y 2 están
 entregadas y mergeadas en `develop`. Lo que sigue abierto no son entregas de la
@@ -35,8 +36,8 @@ paridad): contextos por huella y perfiles (#60), coordinador de features (#62),
 ajustes unificados (#63), sesiones por step (#116), borrado de features (#117),
 candidatos de bootstrap (#118), issues de GitHub en el alta (#119), archivar
 sesiones (#121), reparar workspaces `missing` (#122), alta rápida de perfiles
-(#123) y GC manual de contextos (#124). El detalle de cada una está en el
-historial.
+(#123), GC manual de contextos (#124) y suspensión de contextos inactivos
+(`feature/suspension-contextos`). El detalle de cada una está en el historial.
 
 Decisiones que conviene no reabrir sin motivo:
 
@@ -59,9 +60,9 @@ Decisiones que conviene no reabrir sin motivo:
    V-WAY-00/V-WAY-01 (arranque y preview en Wayland), V-SEL-01 (selector),
    V-GH-01 (issues), V-GH-02 (PR real, con permiso y repo desechable), V-FEAT-01
    (flujo completo de feature), V-RACE-01 (carrera), V-ARCH-01 (archivar),
-   V-PROF-01 (perfiles), V-KEY-01 (atajos), V-GC-01 (GC de contextos) y
-   V-TODO-01 (pill de todos contra un agente real). Nada se da por verificado sin
-   ejecutarlo.
+   V-PROF-01 (perfiles), V-KEY-01 (atajos), V-GC-01 (GC de contextos),
+   V-SUSP-01 (suspensión y reanudación) y V-TODO-01 (pill de todos contra un
+   agente real). Nada se da por verificado sin ejecutarlo.
 2. **Release**. Seguir en `0.x` hasta decidir la `1.0.0`; probar el pipeline
    completo y el updater con una release real. Ver [`releases.md`](releases.md).
 3. **Mantenimiento de dependencias**. Repetir `cargo audit`/`pnpm audit` y revisar
@@ -72,8 +73,10 @@ Decisiones que conviene no reabrir sin motivo:
    2026-11-30 con aprobación. Dependabot, GHAS y los tokens de firma dependen de
    una persona: ver [`seguridad.md`](seguridad.md) §«Depende de una persona» y
    [`auditoria-seguridad-2026-11-29.md`](auditoria-seguridad-2026-11-29.md).
-4. **Suspensión de contextos inactivos**. El GC actual es manual; no hay
-   suspensión ni recolección automática.
+4. **Verificación manual de la suspensión**. La suspensión de contextos
+   inactivos está entregada y cubierta por tests; falta el escenario V-SUSP-01
+   con app y `opencode` reales. El GC sigue siendo manual y no hay recolección
+   automática.
 5. **Huecos de producto conscientes**: OAuth de MCPs remotos desde la UI,
    catálogos HTTP de skills, logs en la UI y empaquetar opencode como sidecar.
    La fase 2 del preview (screenshot, consola y HMR) no está autorizada.
@@ -85,16 +88,13 @@ voz, walkthrough del diff y marketplace de templates
 
 ## Puerta y verificación
 
-Última puerta registrada (2026-11-30, mantenimiento en
-`chore/mantenimiento-dependencias`):
+Última puerta registrada (2026-12-02, `feature/suspension-contextos`):
 
-- `pnpm check`: typecheck, lint, formato y **913 tests** en 95 ficheros.
-- `pnpm build` correcto; `pnpm check:bundle` **409,53 kB / 515 kB**
-  (`@opencode/client` 2.4.2 con `WorkspaceView` lazy); `pnpm analyze` correcto
-  con `rollup-plugin-visualizer` 7.3.0.
-- `cargo test --locked`: **131 pasan, 2 ignorados**.
+- `pnpm check`: typecheck, lint, formato y **927 tests** en 97 ficheros.
+- `pnpm build` correcto; chunk inicial **410,90 kB / 515 kB**.
+- `cargo test --locked`: **147 pasan, 3 ignorados**. El ignorado de suspensión
+  real (`suspende_y_reanuda_con_opencode_real`) también pasó ejecutado a mano.
 - `cargo clippy --all-targets --locked -- -D warnings`: limpio.
-- `cargo audit` y `pnpm audit`: 0 vulnerabilidades.
 
 Esa puerta no cubre GUI, Wayland, `opencode` real ni escritura en GitHub: eso es
 el checklist manual. En esta máquina la ventana no abre (fallo del host, no de la

@@ -5,13 +5,14 @@
 //! workspaces y features. Así el coordinador no necesita un workspace propio ni
 //! aparece en las listas de workspaces.
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use tauri::State;
 
 use crate::config;
 use crate::context;
 use crate::model::{ServerInfo, Workspace};
-use crate::server::{self, ServerHandle};
+use crate::server::{self, ContextProcessState, ServerHandle};
 use crate::state::AppState;
 
 /// Dueño de un contexto/servidor arrancado.
@@ -117,19 +118,26 @@ pub fn materialize(
 }
 
 pub fn info_for(owner: &Owner, handle: &mut ServerHandle) -> Option<ServerInfo> {
+    if !server::is_alive(handle) {
+        return None;
+    }
     Some(ServerInfo {
         workspace_id: owner.id().to_string(),
         context_hash: handle.context_hash.clone(),
         base_url: format!("http://127.0.0.1:{}", handle.port),
         password: handle.password.clone(),
         port: handle.port,
-        pid: handle.child.id().unwrap_or(0),
+        pid: handle
+            .child
+            .as_ref()
+            .and_then(|child| child.id())
+            .unwrap_or(0),
         model: handle.model.clone(),
         models: handle.models.clone(),
     })
 }
 
-/// Arranca (o reutiliza) el servidor del contexto y registra al dueño.
+/// Arranca, reutiliza o reanuda el servidor del contexto y registra al dueño.
 pub async fn ensure_server(
     state: &AppState,
     workspace: &Workspace,
@@ -137,33 +145,107 @@ pub async fn ensure_server(
     context_dir: &Path,
     owner: Owner,
 ) -> Result<ServerInfo, String> {
-    let mut dead = None;
-    {
-        let mut servers = state.servers.lock().map_err(|_| "estado bloqueado")?;
-        let alive = servers.get_mut(hash).map(server::is_alive).unwrap_or(false);
-        if alive {
-            let handle = servers.get_mut(hash).expect("servidor comprobado");
-            owner.attach(handle);
-            return info_for(&owner, handle).ok_or_else(|| "El servidor no tiene PID".into());
-        }
-        if servers.contains_key(hash) {
-            dead = servers.remove(hash);
-        }
-    }
-    if let Some(handle) = dead {
-        server::stop(handle).await;
-    }
+    // Un solo proceso por huella: las transiciones se serializan.
+    let _guard = state.lifecycle.lock().await;
 
-    let bin = find_opencode_bin().ok_or_else(bin_error)?;
-    let (mut handle, _) = server::spawn(workspace, context_dir, &bin, hash).await?;
-    owner.attach(&mut handle);
-    let info = info_for(&owner, &mut handle).ok_or("El servidor no tiene PID")?;
+    let previous = {
+        let mut servers = state.servers.lock().map_err(|_| "estado bloqueado")?;
+        match crate::context_lifecycle::plan_start(servers.get(hash)) {
+            crate::context_lifecycle::StartPlan::Reuse => {
+                let handle = servers.get_mut(hash).expect("servidor comprobado");
+                if server::is_alive(handle) {
+                    owner.attach(handle);
+                    handle.last_activity_at = server::now_ms();
+                    return info_for(&owner, handle)
+                        .ok_or_else(|| "El servidor no tiene PID".to_string());
+                }
+                // El proceso murió sin pasar por la suspensión: se reanuda.
+                servers.remove(hash)
+            }
+            crate::context_lifecycle::StartPlan::Wait => {
+                return Err("El contexto está arrancando. Espera a que termine.".into());
+            }
+            crate::context_lifecycle::StartPlan::Resume { .. }
+            | crate::context_lifecycle::StartPlan::Spawn => servers.remove(hash),
+        }
+    };
+    let had_previous = previous.is_some();
+    let mut starting = match previous {
+        Some(handle) => handle.into_starting(),
+        None => ServerHandle::starting(hash),
+    };
+    owner.attach(&mut starting);
     state
         .servers
         .lock()
         .map_err(|_| "estado bloqueado")?
-        .insert(hash.to_string(), handle);
-    Ok(info)
+        .insert(hash.to_string(), starting);
+
+    let started = Instant::now();
+    let result = async {
+        let bin = find_opencode_bin().ok_or_else(bin_error)?;
+        server::spawn(workspace, context_dir, &bin, hash).await
+    }
+    .await;
+
+    match result {
+        Ok((mut spawned, _)) => {
+            let elapsed = started.elapsed().as_millis() as u64;
+            let placeholder = state
+                .servers
+                .lock()
+                .map_err(|_| "estado bloqueado")?
+                .remove(hash)
+                .ok_or_else(|| "El contexto desapareció durante el arranque".to_string())?;
+            for id in placeholder.workspaces {
+                if !spawned.workspaces.iter().any(|current| current == &id) {
+                    spawned.workspaces.push(id);
+                }
+            }
+            for id in placeholder.features {
+                if !spawned.features.iter().any(|current| current == &id) {
+                    spawned.features.push(id);
+                }
+            }
+            owner.attach(&mut spawned);
+            spawned.leases = placeholder.leases;
+            if had_previous {
+                spawned.last_resume_ms = Some(elapsed);
+            }
+            spawned.last_activity_at = server::now_ms();
+            let info = info_for(&owner, &mut spawned)
+                .ok_or_else(|| "El servidor no tiene PID".to_string())?;
+            state
+                .servers
+                .lock()
+                .map_err(|_| "estado bloqueado")?
+                .insert(hash.to_string(), spawned);
+            if had_previous {
+                let _ = context::mark_resumed(&state.data_dir, hash, elapsed);
+            }
+            Ok(info)
+        }
+        Err(error) => {
+            let placeholder = state
+                .servers
+                .lock()
+                .map_err(|_| "estado bloqueado")?
+                .remove(hash);
+            if had_previous && let Some(mut handle) = placeholder {
+                handle.state = ContextProcessState::Suspended;
+                handle.suspended_at = Some(server::now_ms());
+                handle.port = 0;
+                handle.password.clear();
+                state
+                    .servers
+                    .lock()
+                    .map_err(|_| "estado bloqueado")?
+                    .insert(hash.to_string(), handle);
+                let _ = context::mark_suspended(&state.data_dir, hash, server::now_ms(), None);
+            }
+            Err(error)
+        }
+    }
 }
 
 /// Estado del servidor si el dueño está enganchado a uno vivo. Con `hash`,
@@ -195,6 +277,7 @@ pub fn status_for_owner_hash(
 
 /// Suelta al dueño y para el proceso solo si ya no queda nadie usándolo.
 pub async fn stop_owner(state: State<'_, AppState>, owner: Owner) -> Result<(), String> {
+    let _guard = state.lifecycle.lock().await;
     let mut stopped = None;
     let mut hashes = Vec::new();
     {

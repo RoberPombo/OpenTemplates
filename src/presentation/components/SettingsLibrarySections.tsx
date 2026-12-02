@@ -3,7 +3,14 @@ import { useAppContext } from "../context/AppContext";
 import { errorText } from "../../domain/shared";
 import { parseModelRef } from "../../domain/chat/selection";
 import { slugify } from "../../domain/workspace/wizard";
-import type { AssetInfo, Library, ProfileManifest, Repo, Workspace } from "../../types";
+import type {
+  AppSettings,
+  AssetInfo,
+  Library,
+  ProfileManifest,
+  Repo,
+  Workspace,
+} from "../../types";
 import type { ModelDetails } from "../../domain/models/details";
 import { ModelInfoCard } from "./ModelInfoCard";
 import { AsyncMultiSearchableSelect, Select } from "./ui";
@@ -746,21 +753,47 @@ export function SystemSection({
 }) {
   const composition = useAppContext();
   const [worktreesDraft, setWorktreesDraft] = useState(worktreesRoot);
+  const [settings, setSettings] = useState<AppSettings | null>(null);
+  const [suspendEnabled, setSuspendEnabled] = useState(true);
+  const [idleMinutes, setIdleMinutes] = useState(30);
   const [settingsSaved, setSettingsSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    void composition.settings
+      .get()
+      .then((loaded) => {
+        if (!alive) return undefined;
+        setSettings(loaded);
+        setSuspendEnabled(loaded.suspendInactiveContexts ?? true);
+        setIdleMinutes(loaded.contextIdleMinutes ?? 30);
+        return undefined;
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [composition]);
 
   async function saveSettings() {
     try {
       setBusy(true);
       setError(null);
       const saved = await composition.settings.save({
+        ...(settings ?? {}),
         version: 2,
         worktreesRoot: worktreesDraft.trim() || null,
         defaultProfileId: defaultProfileId ?? null,
+        suspendInactiveContexts: suspendEnabled,
+        contextIdleMinutes: idleMinutes,
       });
       const root = saved.worktreesRoot ?? worktreesRoot;
       setWorktreesDraft(root);
+      setSettings(saved);
+      setSuspendEnabled(saved.suspendInactiveContexts ?? true);
+      setIdleMinutes(saved.contextIdleMinutes ?? 30);
       onWorktreesRootChanged(root);
       setSettingsSaved(true);
     } catch (err) {
@@ -796,6 +829,52 @@ export function SystemSection({
         </div>
         <span className="field-hint">Ruta absoluta. Vacío = valor por defecto en app data.</span>
       </div>
+
+      <div className="settings-section-head">
+        <div className="section-head">
+          <h3>Contextos inactivos</h3>
+        </div>
+        <p className="muted small-text">
+          Al suspenderse, el proceso de opencode se para pero la configuración, la DB y las sesiones
+          del contexto se conservan. Se reanuda al abrirlo.
+        </p>
+      </div>
+      <label className={`check ${suspendEnabled ? "on" : ""}`}>
+        <input
+          type="checkbox"
+          checked={suspendEnabled}
+          aria-label="Suspender contextos inactivos"
+          onChange={(event) => {
+            setSuspendEnabled(event.target.checked);
+            setSettingsSaved(false);
+          }}
+        />
+        <span className="check-main">
+          <span className="check-title">Suspender contextos inactivos</span>
+          <span className="check-sub">
+            No se suspende un contexto con sesiones en marcha, permisos, formularios, terminal
+            abierto ni el workspace que estás viendo.
+          </span>
+        </span>
+      </label>
+      <div className="field">
+        <label htmlFor="system-idle-minutes">Minutos sin actividad</label>
+        <input
+          id="system-idle-minutes"
+          className="text-input"
+          type="number"
+          min={1}
+          max={1440}
+          value={idleMinutes}
+          disabled={!suspendEnabled}
+          onChange={(event) => {
+            setIdleMinutes(Number(event.target.value));
+            setSettingsSaved(false);
+          }}
+        />
+        <span className="field-hint">Entre 1 y 1440 minutos.</span>
+      </div>
+
       {defaultProfileId && (
         <p className="muted small-text">
           Perfil por defecto de los workspaces nuevos: <code>{defaultProfileId}</code>.

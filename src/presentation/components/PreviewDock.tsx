@@ -29,6 +29,7 @@ import {
   type PreviewProxySession,
 } from "../../domain/preview/element";
 import { errorText } from "../../domain/shared/errors";
+import { useContextLease } from "../hooks/useContextLease";
 import { usePreview } from "../hooks/usePreview";
 import { Button } from "./ui";
 
@@ -38,6 +39,7 @@ type Props = {
   workspace: Workspace;
   client: ChatServer | null;
   sessionId: string | null;
+  contextHash?: string | null;
   onClose: () => void;
 };
 
@@ -49,8 +51,10 @@ export function PreviewDock({
   workspace,
   client,
   sessionId,
+  contextHash,
   onClose,
 }: Props) {
+  useContextLease(contextHash, `preview:${workspace.id}`, "preview", true);
   const preview = usePreview({
     gateway,
     preferences,

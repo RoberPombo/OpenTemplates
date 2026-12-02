@@ -247,6 +247,20 @@ pub struct AppSettings {
     pub worktrees_root: Option<String>,
     #[serde(default, alias = "defaultTemplateId")]
     pub default_profile_id: Option<String>,
+    /// Suspende los contextos sin actividad para liberar su proceso.
+    #[serde(default = "default_suspend_inactive")]
+    pub suspend_inactive_contexts: bool,
+    /// Minutos sin actividad antes de suspender un contexto.
+    #[serde(default = "default_context_idle_minutes")]
+    pub context_idle_minutes: u32,
+}
+
+fn default_suspend_inactive() -> bool {
+    true
+}
+
+fn default_context_idle_minutes() -> u32 {
+    30
 }
 
 impl Default for AppSettings {
@@ -255,6 +269,8 @@ impl Default for AppSettings {
             version: 2,
             worktrees_root: None,
             default_profile_id: None,
+            suspend_inactive_contexts: default_suspend_inactive(),
+            context_idle_minutes: default_context_idle_minutes(),
         }
     }
 }
@@ -296,6 +312,29 @@ pub struct Library {
     pub plugins: Vec<AssetInfo>,
     pub skills: Vec<SkillInfo>,
     pub mcps: Vec<McpInfo>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ContextRuntimeState {
+    Active,
+    Starting,
+    Suspended,
+}
+
+/// Estado runtime de una huella, incluya o no un proceso vivo.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContextRuntimeInfo {
+    pub context_hash: String,
+    pub state: ContextRuntimeState,
+    pub workspaces: Vec<String>,
+    pub features: Vec<String>,
+    pub base_url: Option<String>,
+    pub last_activity_at: u64,
+    pub suspended_at: Option<u64>,
+    pub last_resume_ms: Option<u64>,
+    pub last_freed_bytes: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize)]

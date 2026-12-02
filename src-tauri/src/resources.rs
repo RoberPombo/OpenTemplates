@@ -121,6 +121,10 @@ mod linux {
         (total, total.saturating_sub(available))
     }
 
+    pub fn rss_bytes(pid: u32) -> Option<u64> {
+        read_proc(pid).map(|sample| sample.rss_bytes)
+    }
+
     pub async fn snapshot(workspace_pid: Option<u32>) -> ResourceUsage {
         let app_pid = std::process::id();
         let first_app = read_proc(app_pid);
@@ -172,6 +176,19 @@ mod linux {
                 memory_used_bytes: memory_used,
             },
         }
+    }
+}
+
+/// RSS actual de un proceso. En plataformas sin `/proc` devuelve `None`.
+pub fn process_memory_bytes(pid: u32) -> Option<u64> {
+    #[cfg(target_os = "linux")]
+    {
+        linux::rss_bytes(pid)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = pid;
+        None
     }
 }
 

@@ -97,10 +97,26 @@ pub enum DeletePlan {
 }
 
 pub fn server_presence(handle: &mut ServerHandle) -> ServerPresence {
-    if !server::is_alive(handle) {
-        return ServerPresence::Absent;
+    if handle.state == server::ContextProcessState::Starting {
+        return ServerPresence::Active;
     }
-    if handle.workspaces.is_empty() && handle.features.is_empty() {
+    if handle.state == server::ContextProcessState::Suspended {
+        return if handle.is_empty() {
+            ServerPresence::Absent
+        } else {
+            ServerPresence::Active
+        };
+    }
+    if !server::is_alive(handle) {
+        return if handle.is_empty() {
+            ServerPresence::Absent
+        } else {
+            // Un proceso muerto con dueños se degrada a suspendido; hasta que
+            // el estado lo refleje, no se borra su carpeta.
+            ServerPresence::Active
+        };
+    }
+    if handle.is_empty() {
         ServerPresence::Orphan
     } else {
         ServerPresence::Active
@@ -222,9 +238,10 @@ pub fn plan_delete(
 ) -> Result<DeletePlan, String> {
     validate_for_delete(data_dir, hash, refs)?;
     match presence {
-        ServerPresence::Active => {
-            Err("El contexto tiene un servidor activo y no se puede borrar".into())
-        }
+        ServerPresence::Active => Err(
+            "El contexto tiene un servidor activo o está suspendido con dueños y no se puede borrar"
+                .into(),
+        ),
         ServerPresence::Orphan => Ok(DeletePlan::StopServerThenDelete),
         ServerPresence::Absent => Ok(DeletePlan::Delete),
     }
@@ -266,6 +283,9 @@ mod tests {
             workspaces: workspaces.iter().map(|id| id.to_string()).collect(),
             created_at: 1,
             updated_at: 2,
+            suspended_at: None,
+            last_resume_ms: None,
+            last_freed_bytes: None,
         };
         fs::write(
             dir.join("context.json"),
@@ -278,16 +298,17 @@ mod tests {
     }
 
     fn handle(child: tokio::process::Child, hash: &str, workspaces: &[&str]) -> ServerHandle {
-        ServerHandle {
-            port: 0,
-            password: String::new(),
-            child,
-            context_hash: hash.to_string(),
-            workspaces: workspaces.iter().map(|id| id.to_string()).collect(),
-            features: Vec::new(),
-            model: None,
-            models: Vec::new(),
-        }
+        let mut handle = ServerHandle::suspended(
+            hash,
+            workspaces.iter().map(|id| id.to_string()).collect(),
+            Vec::new(),
+            None,
+            None,
+            None,
+        );
+        handle.state = server::ContextProcessState::Active;
+        handle.child = Some(child);
+        handle
     }
 
     #[test]
@@ -340,6 +361,38 @@ mod tests {
         assert!(collect_candidates(&data_dir, &refs, &HashSet::new()).is_empty());
 
         let _ = fs::remove_dir_all(&data_dir);
+    }
+
+    #[test]
+    fn un_contexto_suspendido_con_duennos_no_es_candidato_ni_se_borra() {
+        let data_dir = temp_root("suspendido");
+        let hash = "hash-suspendido";
+        let dir = write_context(&data_dir, hash, "/repo", &["w1"]);
+        let refs = LiveRefs::new(["w1".to_string()], ["hash-suspendido".to_string()]);
+        let live: HashSet<String> = std::iter::once(hash.to_string()).collect();
+
+        assert!(collect_candidates(&data_dir, &refs, &live).is_empty());
+        let mut handle =
+            ServerHandle::suspended(hash, vec!["w1".into()], Vec::new(), Some(1), None, None);
+        assert_eq!(server_presence(&mut handle), ServerPresence::Active);
+        let error = plan_delete(&data_dir, hash, &refs, ServerPresence::Active).unwrap_err();
+        assert!(error.contains("asociado") || error.contains("servidor activo"));
+        assert!(dir.exists());
+
+        let _ = fs::remove_dir_all(&data_dir);
+    }
+
+    #[test]
+    fn un_suspendido_sin_duennos_no_bloquea_el_gc() {
+        let mut handle = ServerHandle::suspended(
+            "hash-suspendido",
+            Vec::new(),
+            Vec::new(),
+            Some(1),
+            None,
+            None,
+        );
+        assert_eq!(server_presence(&mut handle), ServerPresence::Absent);
     }
 
     #[test]

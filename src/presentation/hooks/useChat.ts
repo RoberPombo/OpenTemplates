@@ -46,6 +46,7 @@ import { useChatGoal } from "./useChatGoal";
 import { useChatRequests } from "./useChatRequests";
 import { useChatSessions } from "./useChatSessions";
 import { useChatTransfer } from "./useChatTransfer";
+import { useContextLease } from "./useContextLease";
 
 type UseChatInput = {
   client: ChatServer;
@@ -62,6 +63,8 @@ type UseChatInput = {
   onSessionOpened?: () => void;
   /** Sesión creada por la app antes de montar el chat (coordinador). */
   initialSessionId?: string | null;
+  /** Huella del contexto activo, para leases de actividad. */
+  contextHash?: string | null;
 };
 
 /** El catálogo puede tardar en calentar; reintentos antes de darlo por vacío. */
@@ -78,6 +81,7 @@ export function useChat({
   openSessionId,
   onSessionOpened,
   initialSessionId,
+  contextHash,
 }: UseChatInput) {
   const root = useAppContext();
   const modelStorageKey = prefKeys.model(workspace.id, scope);
@@ -197,6 +201,20 @@ export function useChat({
     upsertForm,
     removeForm,
   } = useChatRequests({ client, sessionId });
+
+  // La ejecución y las solicitudes pendientes mantienen vivo el contexto.
+  useContextLease(
+    contextHash,
+    `chat-exec:${workspace.id}:${sessionId ?? "none"}`,
+    "execution",
+    Boolean(busy || streaming || sending),
+  );
+  useContextLease(
+    contextHash,
+    `chat-requests:${workspace.id}:${sessionId ?? "none"}`,
+    "requests",
+    permissions.length > 0 || forms.length > 0 || Boolean(requestBusy),
+  );
 
   // Objetivo de la sesión: estado, evaluación al cerrar turno y acciones.
   const { onTurnEnd, pauseGoalIfActive, ...goalApi } = useChatGoal({

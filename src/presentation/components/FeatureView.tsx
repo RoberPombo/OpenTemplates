@@ -3,6 +3,7 @@ import type { Feature, FeatureStatus } from "../../domain/features/model";
 import { featureProgress } from "../../domain/features/model";
 import type { FeatureArtifact, FeatureRunnerInfo } from "../../domain/features/coordinator";
 import type { ProfileManifest } from "../../types";
+import { useContextLease } from "../hooks/useContextLease";
 import { CoordinatorPanel } from "./CoordinatorPanel";
 import { StepSessions } from "./StepSessions";
 
@@ -76,6 +77,13 @@ export function FeatureView({
   onDelete,
   onBack,
 }: Props) {
+  useContextLease(runner?.contextHash, `feature-view:${feature.id}`, "view", Boolean(runner));
+  useContextLease(
+    stepRunner?.contextHash,
+    `feature-step:${feature.id}:${openStepId ?? "none"}`,
+    "view",
+    Boolean(stepRunner),
+  );
   const progress = featureProgress(feature);
   const canProvision = feature.status !== "draft" && feature.status !== "done";
 

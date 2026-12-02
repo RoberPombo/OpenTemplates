@@ -27,6 +27,15 @@ pub struct ContextMeta {
     pub workspaces: Vec<String>,
     pub created_at: u64,
     pub updated_at: u64,
+    /// Momento en que se suspendió el proceso, si lo está.
+    #[serde(default)]
+    pub suspended_at: Option<u64>,
+    /// Duración de la última reanudación, en milisegundos.
+    #[serde(default)]
+    pub last_resume_ms: Option<u64>,
+    /// RSS del proceso medido justo antes de la última suspensión.
+    #[serde(default)]
+    pub last_freed_bytes: Option<u64>,
 }
 
 pub fn contexts_root(data_dir: &Path) -> PathBuf {
@@ -84,6 +93,9 @@ pub fn ensure(data_dir: &Path, hash: &str, root: &str) -> Result<PathBuf, String
         workspaces: Vec::new(),
         created_at: now,
         updated_at: now,
+        suspended_at: None,
+        last_resume_ms: None,
+        last_freed_bytes: None,
     });
     meta.hash = hash.to_string();
     meta.root = root.to_string();
@@ -119,6 +131,9 @@ pub fn attach(
         workspaces: Vec::new(),
         created_at: now_ms(),
         updated_at: now_ms(),
+        suspended_at: None,
+        last_resume_ms: None,
+        last_freed_bytes: None,
     });
     if !meta.workspaces.iter().any(|id| id == workspace_id) {
         meta.workspaces.push(workspace_id.to_string());
@@ -138,6 +153,37 @@ pub fn detach(data_dir: &Path, hash: &str, workspace_id: &str) -> Result<usize, 
     meta.updated_at = now_ms();
     write_meta(&dir, &meta)?;
     Ok(meta.workspaces.len())
+}
+
+/// Deja constancia de que el proceso se suspendió y cuánto liberó.
+pub fn mark_suspended(
+    data_dir: &Path,
+    hash: &str,
+    suspended_at: u64,
+    freed_bytes: Option<u64>,
+) -> Result<(), String> {
+    let dir = context_dir(data_dir, hash);
+    let Some(mut meta) = read_meta(&dir) else {
+        return Ok(());
+    };
+    meta.suspended_at = Some(suspended_at);
+    if let Some(bytes) = freed_bytes {
+        meta.last_freed_bytes = Some(bytes);
+    }
+    meta.updated_at = now_ms();
+    write_meta(&dir, &meta)
+}
+
+/// Limpia la marca de suspensión y guarda la latencia de la reanudación.
+pub fn mark_resumed(data_dir: &Path, hash: &str, resume_ms: u64) -> Result<(), String> {
+    let dir = context_dir(data_dir, hash);
+    let Some(mut meta) = read_meta(&dir) else {
+        return Ok(());
+    };
+    meta.suspended_at = None;
+    meta.last_resume_ms = Some(resume_ms);
+    meta.updated_at = now_ms();
+    write_meta(&dir, &meta)
 }
 
 #[cfg(test)]
@@ -180,6 +226,17 @@ mod tests {
                 "# AGENTS"
             )
         );
+    }
+
+    #[test]
+    fn old_context_json_without_metrics_still_loads() {
+        let meta: ContextMeta = serde_json::from_str(
+            r#"{"version":1,"hash":"h","root":"/repo","workspaces":["w1"],"createdAt":1,"updatedAt":2}"#,
+        )
+        .unwrap();
+        assert_eq!(meta.suspended_at, None);
+        assert_eq!(meta.last_resume_ms, None);
+        assert_eq!(meta.last_freed_bytes, None);
     }
 
     #[test]
