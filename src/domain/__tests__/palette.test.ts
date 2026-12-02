@@ -12,6 +12,8 @@ import {
 
 const ALL_HANDLERS = [
   "workspace.settings",
+  "workspace.stop",
+  "workspace.delete",
   "session.new",
   "session.stop",
   "session.export",
@@ -67,6 +69,14 @@ describe("catálogo de la paleta", () => {
     const terminal = find(commands, "panel.terminal");
     expect(terminal.enabled).toBe(false);
     expect(terminal.reason).toMatch(/Arranca el workspace/);
+  });
+
+  test("parar y eliminar el workspace están en el catálogo", () => {
+    const commands = buildPaletteCommands(context());
+
+    expect(find(commands, "workspace.stop").enabled).toBe(true);
+    expect(find(commands, "workspace.delete").enabled).toBe(true);
+    expect(find(commands, "workspace.delete").group).toBe("Workspace");
   });
 
   test("los handlers deciden disponibilidad y motivo", () => {

@@ -28,20 +28,21 @@ const stateLabel: Record<TerminalTab["state"], string> = {
 
 export function TerminalDock({ gateway, directory, contextHash, onClose }: Props) {
   const terminal = useTerminal({ gateway, directory });
-  const active = terminal.tabs.find((tab) => tab.id === terminal.activeId) ?? null;
+  const { loading, error, creating, newTerminal, tabs } = terminal;
+  const active = tabs.find((tab) => tab.id === terminal.activeId) ?? null;
   /** El autoarranque ocurre una vez por apertura del dock, no al cerrar la última pestaña. */
   const autoStarted = useRef(false);
-  const hasLiveTerminal = terminal.tabs.some((tab) => tab.state !== "exited");
+  const hasLiveTerminal = tabs.some((tab) => tab.state !== "exited");
   useEffect(() => {
-    if (autoStarted.current || terminal.loading || terminal.error || terminal.creating) return;
+    if (autoStarted.current || loading || error || creating) return;
     autoStarted.current = true;
-    if (!hasLiveTerminal) void terminal.newTerminal();
-  }, [terminal.loading, terminal.error, terminal.creating, terminal.newTerminal, hasLiveTerminal]);
+    if (!hasLiveTerminal) void newTerminal();
+  }, [loading, error, creating, newTerminal, hasLiveTerminal]);
   useContextLease(
     contextHash,
     `terminal:${directory}`,
     "terminal",
-    terminal.tabs.some((tab) => tab.state !== "exited"),
+    tabs.some((tab) => tab.state !== "exited"),
   );
 
   return (

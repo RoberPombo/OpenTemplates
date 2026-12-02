@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useAppContext } from "../context/AppContext";
 import { AppearanceSettings } from "./AppearanceSettings";
+import { CommandsSettings } from "./CommandsSettings";
 import { ShortcutsSettings } from "./ShortcutsSettings";
 import { ProfilesSection, ReposSection, SystemSection } from "./SettingsLibrarySections";
 import { ContextsSection } from "./settings/ContextsSection";
@@ -219,6 +220,13 @@ export function SettingsDialog({
           ) : activeSection === "appearance" ? (
             <div className="settings-pane">
               <AppearanceSettings />
+            </div>
+          ) : activeSection === "commands" ? (
+            <div className="settings-pane">
+              <CommandsSettings
+                overrides={shortcutOverrides}
+                onOpenShortcuts={() => setSection("shortcuts")}
+              />
             </div>
           ) : activeSection === "shortcuts" ? (
             <div className="settings-pane">

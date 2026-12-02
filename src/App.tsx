@@ -9,7 +9,7 @@ import { UpdateDialog } from "./presentation/components/UpdateDialog";
 import { ConfirmHost } from "./presentation/components/ConfirmHost";
 import { WorkspaceContextMenu } from "./presentation/components/WorkspaceContextMenu";
 import { CommandPalette } from "./presentation/components/CommandPalette";
-import { useCommandActions } from "./presentation/context/CommandActions";
+import { useCommandActions, useCommandAction } from "./presentation/context/CommandActions";
 import { buildPaletteCommands } from "./domain/palette/catalog";
 import { resolvePaletteAction } from "./domain/palette/actions";
 import { effectiveShortcut, formatShortcut, resolveShortcut } from "./domain/palette/keybindings";
@@ -203,6 +203,23 @@ function App() {
     // cambia por otra vía (paleta, alta, borrado), el acordeón se pliega.
     if (expandedId && expandedId !== selectedId) setExpandedId(null);
   }, [expandedId, selectedId]);
+
+  useCommandAction(
+    "workspace.stop",
+    () => {
+      if (selected) void stopWorkspaceFromMenu(selected);
+    },
+    Boolean(selected && serverFor(selected.id)),
+    "El workspace ya está parado.",
+  );
+  useCommandAction(
+    "workspace.delete",
+    () => {
+      if (selected) void deleteWorkspaceFromMenu(selected);
+    },
+    Boolean(selected),
+    "Selecciona un workspace.",
+  );
 
   useEffect(() => {
     function onKeyDown(event: globalThis.KeyboardEvent) {

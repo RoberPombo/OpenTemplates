@@ -101,6 +101,24 @@ const DEFINITIONS: readonly Definition[] = [
     handler: true,
   },
   {
+    id: "workspace.stop",
+    label: "Parar el workspace",
+    description: "Detener el servidor del workspace activo y sus terminales.",
+    group: "Workspace",
+    keywords: ["parar", "detener", "workspace", "servidor", "stop"],
+    requires: "server",
+    handler: true,
+  },
+  {
+    id: "workspace.delete",
+    label: "Eliminar el workspace",
+    description: "Quitar el workspace activo y limpiar su worktree si lo tiene.",
+    group: "Workspace",
+    keywords: ["eliminar", "borrar", "quitar", "workspace", "delete"],
+    requires: "workspace",
+    handler: true,
+  },
+  {
     id: "session.new",
     label: "Nueva sesión",
     description: "Empezar una conversación nueva en este workspace.",
@@ -274,6 +292,16 @@ function workspaceCommands(context: PaletteContext): PaletteCommand[] {
     };
   });
 }
+
+/** Catálogo plano para Ajustes → Comandos, sin la disponibilidad del momento. */
+export type PaletteCatalogEntry = Pick<
+  Definition,
+  "id" | "label" | "description" | "group" | "keywords"
+>;
+
+export const PALETTE_CATALOG: readonly PaletteCatalogEntry[] = DEFINITIONS.map(
+  ({ id, label, description, group, keywords }) => ({ id, label, description, group, keywords }),
+);
 
 /** Catálogo completo, en orden de grupos y con los workspaces al final. */
 export function buildPaletteCommands(context: PaletteContext): PaletteCommand[] {

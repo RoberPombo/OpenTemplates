@@ -20,7 +20,8 @@ export type Shortcut = {
 export type Keybinding = {
   id: string;
   label: string;
-  shortcut: Shortcut;
+  /** Sin atajo por defecto: se puede asignar desde Ajustes → Atajos. */
+  shortcut?: Shortcut;
 };
 
 /** Combinaciones personalizadas por el usuario, indexadas por id de acción. */
@@ -62,6 +63,8 @@ export const KEYBINDINGS: readonly Keybinding[] = [
     label: "Ir al workspace anterior",
     shortcut: { key: "ArrowLeft", mod: true, alt: true },
   },
+  { id: "workspace.stop", label: "Parar el workspace activo" },
+  { id: "workspace.delete", label: "Eliminar el workspace activo" },
   { id: "panel.terminal", label: "Abrir o cerrar el terminal", shortcut: { key: "`", mod: true } },
   {
     id: "panel.diff",
@@ -171,7 +174,9 @@ export function effectiveKeybindings(overrides: ShortcutOverrides = {}): Keybind
   for (const binding of KEYBINDINGS) {
     const override = overrides[binding.id];
     if (override === null) continue;
-    bindings.push(override ? { ...binding, shortcut: override } : binding);
+    const shortcut = override ?? binding.shortcut;
+    if (!shortcut) continue;
+    bindings.push({ ...binding, shortcut });
   }
   return bindings;
 }
@@ -195,7 +200,10 @@ export function shortcutConflict(
 ): Keybinding | null {
   return (
     effectiveKeybindings(overrides).find(
-      (binding) => binding.id !== id && shortcutsEqual(binding.shortcut, shortcut),
+      (binding) =>
+        binding.id !== id &&
+        binding.shortcut !== undefined &&
+        shortcutsEqual(binding.shortcut, shortcut),
     ) ?? null
   );
 }
@@ -236,6 +244,7 @@ export function resolveShortcut(
   bindings: readonly Keybinding[] = KEYBINDINGS,
 ): string | null {
   for (const binding of bindings) {
+    if (!binding.shortcut) continue;
     if (shortcutMatches(event, binding.shortcut, context)) return binding.id;
   }
   return null;
