@@ -8,7 +8,8 @@ perfiles definen esa configuración por sesión.
 
 Última actualización: 2026-12-03, `develop` en `fc72475` (suspensión de
 contextos, PR #133 mergeado), más la rama `feature/ui-modales-arena` (modales,
-riel derecho, tipografía, comandos y Arena; PR pendiente). La verificación
+riel derecho, tipografía, comandos y Arena;
+[PR #134](https://github.com/RoberPombo/OpenTemplates/pull/134)). La verificación
 manual anterior está en **PASS** (V-WAY, V-SEL, V-ARCH, V-PROF, V-KEY, V-TODO,
 V-GH-01, V-FEAT-01, V-GH-02, V-GC-01 y V-RACE-01); V-SUSP-01 queda como escenario
 manual nuevo. Versión `0.2.2`.

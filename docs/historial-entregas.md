@@ -1204,7 +1204,8 @@ Gate: `pnpm check` 919 tests en 95 ficheros; `pnpm build`; `pnpm check:bundle` 4
 
 ## UI: modales, paneles, tipografía y Arena (2026-12-03)
 
-Rama `feature/ui-modales-arena` desde `origin/develop` `fc72475`. PR pendiente. Sin release.
+Rama `feature/ui-modales-arena` desde `origin/develop` `fc72475`. PR
+[#134](https://github.com/RoberPombo/OpenTemplates/pull/134). Sin release.
 
 - **Modales unificados** sobre Base UI Dialog (`presentation/components/ui/Modal.tsx`): centrado real,
   foco atrapado, Escape, clic fuera y mismo pie en todos los diálogos. Las confirmaciones del puerto
