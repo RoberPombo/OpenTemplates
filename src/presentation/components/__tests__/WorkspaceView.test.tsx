@@ -90,8 +90,6 @@ function setup(
         server={server}
         starting={false}
         onStart={vi.fn()}
-        onStop={vi.fn()}
-        onDelete={vi.fn()}
         onUpdated={vi.fn()}
         worktreesRoot="/wt"
         repoPath={null}
@@ -229,8 +227,6 @@ describe("WorkspaceView — panel de cambios", () => {
           server={server}
           starting={false}
           onStart={vi.fn()}
-          onStop={vi.fn()}
-          onDelete={vi.fn()}
           onUpdated={vi.fn()}
           worktreesRoot="/wt"
           repoPath={null}

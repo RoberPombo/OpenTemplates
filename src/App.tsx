@@ -7,6 +7,7 @@ import { CreateWorkspace } from "./presentation/components/CreateWorkspace";
 import type { SettingsSectionId } from "./presentation/components/SettingsDialog";
 import { UpdateDialog } from "./presentation/components/UpdateDialog";
 import { ConfirmHost } from "./presentation/components/ConfirmHost";
+import { WorkspaceContextMenu } from "./presentation/components/WorkspaceContextMenu";
 import { CommandPalette } from "./presentation/components/CommandPalette";
 import { useCommandActions } from "./presentation/context/CommandActions";
 import { buildPaletteCommands } from "./domain/palette/catalog";
@@ -122,6 +123,8 @@ function App() {
   const [hovered, setHovered] = useState<{ id: string; top: number; left: number } | null>(null);
   /** Sesión activa que el chat va notificando por workspace. */
   const [activeSessions, setActiveSessions] = useState<Record<string, string | null>>({});
+  /** Carreras vivas por workspace, para avisar al parar/eliminar desde el menú. */
+  const [liveRaces, setLiveRaces] = useState<Record<string, boolean>>({});
   /** Contexto (perfil) activo de cada workspace, para leer sus sesiones. */
   const [contextHashes, setContextHashes] = useState<Record<string, string | undefined>>({});
   /** Perfil activo de cada workspace, para etiquetar las sesiones nuevas. */
@@ -271,6 +274,63 @@ function App() {
     [],
   );
 
+  const handleLiveRaceChange = useCallback((workspaceId: string, live: boolean) => {
+    setLiveRaces((prev) => (prev[workspaceId] === live ? prev : { ...prev, [workspaceId]: live }));
+  }, []);
+
+  /** Abre un workspace desde el menú contextual sin plegar el que ya estaba abierto. */
+  function openWorkspaceFromMenu(workspace: Workspace) {
+    featuresState.clearSelection();
+    select(workspace.id);
+    setExpandedId(workspace.id);
+    setHovered(null);
+  }
+
+  function startWorkspaceFromMenu(workspace: Workspace) {
+    void start(workspace.id);
+  }
+
+  async function stopWorkspaceFromMenu(workspace: Workspace) {
+    if (liveRaces[workspace.id]) {
+      const accepted = await root.confirm.confirm(
+        "Hay una carrera en curso. Si paras el workspace, sus corridas se interrumpirán y quedarán como fallidas. ¿Parar igualmente?",
+        { title: "Parar workspace", confirmLabel: "Parar", tone: "danger" },
+      );
+      if (!accepted) return;
+    }
+    const server = serverFor(workspace.id);
+    if (server) {
+      // Cierra los PTY antes que el proceso, igual que hace la cabecera del workspace.
+      const gateway = root.provideTerminalGateway(server);
+      const location = { directory: workspace.projectPath };
+      try {
+        const infos = await gateway.list(location);
+        await Promise.all(
+          infos.map((info) => gateway.remove(location, info.id).catch(() => undefined)),
+        );
+      } catch {
+        // El servidor puede haberse caído ya; la parada sigue adelante.
+      }
+    }
+    await stop(workspace.id);
+  }
+
+  function repairWorkspaceFromMenu(workspace: Workspace) {
+    void repair(workspace.id);
+  }
+
+  async function deleteWorkspaceFromMenu(workspace: Workspace) {
+    if (liveRaces[workspace.id]) {
+      const accepted = await root.confirm.confirm(
+        "Hay una carrera en curso. Si eliminas el workspace, sus corridas se interrumpirán. Los worktrees de la carrera quedan en la raíz de worktrees para revisarlos o borrarlos a mano. ¿Continuar?",
+        { title: "Eliminar workspace", confirmLabel: "Eliminar", tone: "danger" },
+      );
+      if (!accepted) return;
+    }
+    if (expandedId === workspace.id) setExpandedId(null);
+    await remove(workspace.id);
+  }
+
   if (fatal) {
     return (
       <main className="fatal">
@@ -376,49 +436,62 @@ function App() {
     const expanded = expandedId === workspace.id;
     return (
       <div key={workspace.id} className={`workspace-node ${expanded ? "expanded" : ""}`}>
-        <button
-          className={`workspace-item ${
-            featuresState.selected ? "" : selectedId === workspace.id ? "active" : ""
-          } ${workspace.missing ? "missing" : ""}`}
-          aria-expanded={expanded}
-          onClick={() => activateWorkspace(workspace.id)}
+        <WorkspaceContextMenu
+          workspace={workspace}
+          running={isRunning}
+          starting={startingId === workspace.id}
+          suspended={contextState === "suspended"}
+          canRepair={Boolean(workspace.missing && workspace.mode === "worktree")}
+          onOpen={() => openWorkspaceFromMenu(workspace)}
+          onStart={() => startWorkspaceFromMenu(workspace)}
+          onStop={() => void stopWorkspaceFromMenu(workspace)}
+          onRepair={() => repairWorkspaceFromMenu(workspace)}
+          onDelete={() => void deleteWorkspaceFromMenu(workspace)}
         >
-          <span
-            className={`dot ${dotClass}`}
-            title={
-              isRunning
-                ? "Contexto activo"
-                : contextState === "suspended"
-                  ? "Contexto suspendido"
-                  : contextState === "starting"
-                    ? "Contexto arrancando"
-                    : undefined
-            }
-          />
-          <span
-            className="workspace-name"
-            onMouseEnter={(event) => showWorkspaceCard(workspace, event.currentTarget)}
-            onMouseLeave={() => setHovered(null)}
+          <button
+            className={`workspace-item ${
+              featuresState.selected ? "" : selectedId === workspace.id ? "active" : ""
+            } ${workspace.missing ? "missing" : ""}`}
+            aria-expanded={expanded}
+            onClick={() => activateWorkspace(workspace.id)}
           >
-            {workspace.name}
-          </span>
-          {workspace.missing && (
-            <span className="workspace-missing" title="Carpeta no encontrada">
-              !
-            </span>
-          )}
-          {unseen[workspace.id] > 0 && (
             <span
-              className="unseen-badge"
-              title={`${unseen[workspace.id]} aviso${unseen[workspace.id] === 1 ? "" : "s"} sin ver`}
+              className={`dot ${dotClass}`}
+              title={
+                isRunning
+                  ? "Contexto activo"
+                  : contextState === "suspended"
+                    ? "Contexto suspendido"
+                    : contextState === "starting"
+                      ? "Contexto arrancando"
+                      : undefined
+              }
+            />
+            <span
+              className="workspace-name"
+              onMouseEnter={(event) => showWorkspaceCard(workspace, event.currentTarget)}
+              onMouseLeave={() => setHovered(null)}
             >
-              {unseen[workspace.id]}
+              {workspace.name}
             </span>
-          )}
-          <span className={`workspace-chevron ${expanded ? "open" : ""}`} aria-hidden="true">
-            ›
-          </span>
-        </button>
+            {workspace.missing && (
+              <span className="workspace-missing" title="Carpeta no encontrada">
+                !
+              </span>
+            )}
+            {unseen[workspace.id] > 0 && (
+              <span
+                className="unseen-badge"
+                title={`${unseen[workspace.id]} aviso${unseen[workspace.id] === 1 ? "" : "s"} sin ver`}
+              >
+                {unseen[workspace.id]}
+              </span>
+            )}
+            <span className={`workspace-chevron ${expanded ? "open" : ""}`} aria-hidden="true">
+              ›
+            </span>
+          </button>
+        </WorkspaceContextMenu>
         {expanded &&
           (server ? (
             <Suspense
@@ -624,11 +697,6 @@ function App() {
               runtime={runtimeFor(selected.id, contextHashes[selected.id] ?? selected.contextHash)}
               starting={startingId === selected.id}
               onStart={() => void start(selected.id)}
-              onStop={() => void stop(selected.id)}
-              onDelete={() => {
-                if (expandedId === selected.id) setExpandedId(null);
-                void remove(selected.id);
-              }}
               onUpdated={updated}
               onRepair={() => void repair(selected.id)}
               onProfileCreated={profileCreated}
@@ -638,6 +706,7 @@ function App() {
               onWorkspaceActivity={markUnseen}
               onSessionChange={handleSessionChange}
               onContextChange={handleContextChange}
+              onLiveRaceChange={handleLiveRaceChange}
               openSessionId={
                 openSessionRequest?.workspaceId === selected.id
                   ? openSessionRequest.sessionId

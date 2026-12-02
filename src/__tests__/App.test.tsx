@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Bootstrap, Workspace } from "../types";
 
@@ -32,15 +32,11 @@ vi.mock("../presentation/components/WorkspaceView", () => ({
     server,
     starting,
     onStart,
-    onStop,
-    onDelete,
   }: {
     workspace: Workspace;
     server?: unknown;
     starting: boolean;
     onStart: () => void;
-    onStop: () => void;
-    onDelete: () => void;
   }) => (
     <div>
       <span>view:{workspace.name}</span>
@@ -49,8 +45,6 @@ vi.mock("../presentation/components/WorkspaceView", () => ({
         {starting ? ":starting" : ""}
       </span>
       <button onClick={onStart}>start</button>
-      <button onClick={onStop}>stop</button>
-      <button onClick={onDelete}>delete</button>
     </div>
   ),
 }));
@@ -267,7 +261,8 @@ describe("App — ciclo de vida", () => {
     apiMock.stopWorkspace.mockResolvedValue(undefined);
     renderApp();
     await screen.findByText("state:live");
-    await user.click(screen.getByText("stop"));
+    fireEvent.contextMenu(screen.getByText("Primero"));
+    await user.click(await screen.findByRole("menuitem", { name: "Parar workspace" }));
     expect(await screen.findByText("state:off")).toBeInTheDocument();
     expect(apiMock.stopWorkspace).toHaveBeenCalledWith("w1");
   });
@@ -297,7 +292,8 @@ describe("App — borrado con política", () => {
     const user = userEvent.setup();
     renderApp();
     await screen.findByText("view:Primero");
-    await user.click(screen.getByText("delete"));
+    fireEvent.contextMenu(screen.getByText("Primero"));
+    await user.click(await screen.findByRole("menuitem", { name: /Eliminar workspace/ }));
     await user.click(await screen.findByRole("button", { name: "Eliminar" }));
     await waitFor(() => expect(screen.queryByText("Primero")).toBeNull());
     expect(apiMock.deleteWorkspace).toHaveBeenCalledWith("w1", {
@@ -319,7 +315,8 @@ describe("App — borrado con política", () => {
     });
     renderApp();
     await screen.findByText("view:Segundo");
-    await user.click(screen.getByText("delete"));
+    fireEvent.contextMenu(screen.getByText("Segundo"));
+    await user.click(await screen.findByRole("menuitem", { name: /Eliminar workspace/ }));
     await user.click(await screen.findByRole("button", { name: "Eliminar" }));
     await user.click(await screen.findByRole("button", { name: "Eliminar" }));
     await waitFor(() => expect(screen.queryByText("Segundo")).toBeNull());
@@ -333,7 +330,8 @@ describe("App — borrado con política", () => {
     const user = userEvent.setup();
     renderApp();
     await screen.findByText("view:Primero");
-    await user.click(screen.getByText("delete"));
+    fireEvent.contextMenu(screen.getByText("Primero"));
+    await user.click(await screen.findByRole("menuitem", { name: /Eliminar workspace/ }));
     await user.click(await screen.findByRole("button", { name: "Cancelar" }));
     expect(screen.getByText("view:Primero")).toBeInTheDocument();
     expect(apiMock.deleteWorkspace).not.toHaveBeenCalled();

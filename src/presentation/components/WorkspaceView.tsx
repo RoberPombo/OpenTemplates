@@ -41,8 +41,6 @@ type Props = {
   runtime?: ContextRuntimeInfo;
   starting: boolean;
   onStart: () => void;
-  onStop: () => void;
-  onDelete: () => void;
   /** Reparar un workspace `worktree` en estado `missing`. */
   onRepair?: () => void;
   onUpdated: (workspace: Workspace, warnings: string[]) => void;
@@ -63,6 +61,8 @@ type Props = {
     contextHash: string | undefined,
     profileId: string | null,
   ) => void;
+  /** Avisa si hay una carrera viva para que el menú del sidebar pueda advertir. */
+  onLiveRaceChange?: (workspaceId: string, live: boolean) => void;
   /** Despliega o pliega las sesiones en la barra lateral (paleta de comandos). */
   onToggleSessions?: () => void;
   worktreesRoot: string;
@@ -101,8 +101,6 @@ export function WorkspaceView({
   runtime,
   starting,
   onStart,
-  onStop,
-  onDelete,
   onRepair,
   onUpdated,
   onProfileCreated,
@@ -112,6 +110,7 @@ export function WorkspaceView({
   onSessionOpened,
   onSessionChange,
   onContextChange,
+  onLiveRaceChange,
   onToggleSessions,
   worktreesRoot,
   repoPath,
@@ -229,6 +228,12 @@ export function WorkspaceView({
   /** Sesión que abrió una carrera; se suma a la petición de la barra lateral. */
   const [raceSessionId, setRaceSessionId] = useState<string | null>(null);
   const [liveRace, setLiveRace] = useState(false);
+  useEffect(() => {
+    onLiveRaceChange?.(workspace.id, liveRace);
+    return () => {
+      if (liveRace) onLiveRaceChange?.(workspace.id, false);
+    };
+  }, [onLiveRaceChange, workspace.id, liveRace]);
   useContextLease(
     activeContextHash,
     `view:${workspace.id}`,
@@ -290,46 +295,6 @@ export function WorkspaceView({
 
   function togglePreview() {
     toggleDock("vista");
-  }
-  /** Al parar el workspace se terminan sus PTYs antes que el proceso. */
-  async function closeWorkspaceTerminals() {
-    if (!terminalGateway) return;
-    const location = { directory: workspace.projectPath };
-    try {
-      const infos = await terminalGateway.list(location);
-      await Promise.all(
-        infos.map((info) => terminalGateway.remove(location, info.id).catch(() => undefined)),
-      );
-    } catch {
-      // El servidor puede haberse caído ya; la parada sigue adelante.
-    }
-  }
-  async function stopWorkspace() {
-    if (
-      liveRace &&
-      !(await root.confirm.confirm(
-        "Hay una carrera en curso. Si paras el workspace, sus corridas se interrumpirán y quedarán como fallidas. ¿Parar igualmente?",
-        { title: "Parar workspace", confirmLabel: "Parar", tone: "danger" },
-      ))
-    ) {
-      return;
-    }
-    await closeWorkspaceTerminals();
-    setActiveHash(null);
-    setActiveProfileId(workspace.profileId ?? profiles[0]?.id ?? null);
-    onStop();
-  }
-  async function requestDelete() {
-    if (
-      liveRace &&
-      !(await root.confirm.confirm(
-        "Hay una carrera en curso. Si eliminas el workspace, sus corridas se interrumpirán. Los worktrees de la carrera quedan en la raíz de worktrees para revisarlos o borrarlos a mano. ¿Continuar?",
-        { title: "Eliminar workspace", confirmLabel: "Eliminar", tone: "danger" },
-      ))
-    ) {
-      return;
-    }
-    onDelete();
   }
   function openChanges() {
     openDock("cambios");
@@ -464,23 +429,12 @@ export function WorkspaceView({
                 />
               )}
               <Button onClick={() => onOpenSettings?.(client)}>Ajustes</Button>
-              <Button className="danger-text" onClick={() => void stopWorkspace()}>
-                Parar
-              </Button>
             </>
           ) : (
             <Button variant="primary" onClick={onStart} disabled={resuming || workspace.missing}>
               {resuming ? "Reanudando…" : suspended ? "Reanudar contexto" : "Arrancar workspace"}
             </Button>
           )}
-          <Button
-            variant="icon"
-            title="Eliminar workspace"
-            aria-label="Eliminar workspace"
-            onClick={requestDelete}
-          >
-            ×
-          </Button>
         </div>
       </header>
 
