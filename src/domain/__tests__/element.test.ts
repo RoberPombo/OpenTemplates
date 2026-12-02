@@ -5,6 +5,7 @@ import {
   PREVIEW_ELEMENT_VERSION,
   isPreviewSelectorMessage,
   sanitizePreviewElement,
+  stripPreviewProxyPath,
 } from "../preview/element";
 import { buildPreviewPrompt } from "../preview/preview";
 
@@ -34,6 +35,18 @@ describe("sanitizePreviewElement — payload no confiable", () => {
     expect(el!.text).toBe("Guardar ahora");
     expect(el!.computedStyles).toEqual({ "background-color": "rgb(0,0,0)", color: "red" });
     expect(el!.rect).toEqual({ x: 1.23, y: 2, width: 100, height: 40 });
+  });
+
+  test("quita el prefijo con token del proxy de la URL", () => {
+    expect(stripPreviewProxyPath("/__ot__/t/abc123/app?x=1")).toBe("/app?x=1");
+    expect(stripPreviewProxyPath("/__ot__/t/abc123/")).toBe("/");
+    expect(stripPreviewProxyPath("/app")).toBe("/app");
+    const el = sanitizePreviewElement({
+      tag: "p",
+      selector: "p",
+      url: "/__ot__/t/abc123/seccion",
+    });
+    expect(el!.url).toBe("/seccion");
   });
 
   test("recorta strings enormes y quita caracteres de control", () => {

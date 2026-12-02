@@ -1,5 +1,5 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { useRace } from "../useRace";
 import { makeFakeClient, makeGitGateway, makeWorkspace } from "../../../tests/fakes";
 import type { Preferences } from "../../../domain/repositories/Preferences";
@@ -214,6 +214,62 @@ describe("useRace — ejecución", () => {
     await waitFor(() => expect(result.current.race?.runs[1].cleanedAt).not.toBeNull());
 
     unmount();
+  });
+
+  test("una sesión perdedora ya inexistente no deja error de limpieza", async () => {
+    const { client, hub, result, unmount } = setup();
+    await ready(result);
+    act(() => {
+      result.current.startRace({
+        prompt: "Hazlo",
+        modelKeys: ["anthropic/claude", "openai/gpt"],
+        agent: null,
+        useWorktrees: true,
+      });
+    });
+    await finishBoth(client, hub, result);
+    const winner = result.current.race!.runs[0];
+    client.session.remove.mockRejectedValue(
+      new Error("Session not found: ses_dcc2acbc2ffdh2349qrSEMyC1I"),
+    );
+
+    await result.current.keepWinner(winner.id);
+    await waitFor(() => expect(result.current.race?.runs[1].cleanedAt).not.toBeNull());
+    expect(result.current.race?.runs[1].cleanupError).toBeNull();
+    unmount();
+  });
+
+  test("reconcilia una carrera si no llega session.idle", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { client, result, unmount } = setup();
+      await ready(result);
+      act(() => {
+        result.current.startRace({
+          prompt: "Hazlo",
+          modelKeys: ["anthropic/claude", "openai/gpt"],
+          agent: null,
+          useWorktrees: true,
+        });
+      });
+      await waitFor(() => expect(client.session.prompt).toHaveBeenCalledTimes(2));
+      client.session.get.mockResolvedValue({
+        projectID: "p1",
+        cost: 0,
+        tokens: { input: 0, output: 0 },
+        outcome: "succeeded",
+      });
+      await vi.advanceTimersByTimeAsync(5_200);
+      await waitFor(() =>
+        expect(result.current.race?.runs.map((run) => run.status)).toEqual([
+          "succeeded",
+          "succeeded",
+        ]),
+      );
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   async function finishBoth(

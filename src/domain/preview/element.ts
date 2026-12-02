@@ -84,6 +84,14 @@ export type PreviewSelectorMessage = {
 
 const STYLE_PROP_SET = new Set<string>(PREVIEW_STYLE_PROPS);
 
+/** Quita el prefijo con token del proxy si el contenido lo filtra por error. */
+export function stripPreviewProxyPath(value: string): string {
+  const match = /^\/__ot__\/t\/[^/]+\//i.exec(value);
+  if (!match) return value;
+  const rest = value.slice(match[0].length - 1);
+  return rest.startsWith("/") ? rest : `/${rest}`;
+}
+
 export function clipElement(value: unknown, max: number): string {
   const raw = typeof value === "string" ? value : "";
   // Quitar caracteres de control; colapsar espacios.
@@ -144,7 +152,7 @@ export function sanitizePreviewElement(raw: unknown): PreviewElementContext | nu
     selector,
     name: sanitizeOptional(input.name, PREVIEW_ELEMENT_LIMITS.name),
     text: clipElement(input.text, PREVIEW_ELEMENT_LIMITS.text),
-    url: clipElement(input.url, PREVIEW_ELEMENT_LIMITS.url),
+    url: stripPreviewProxyPath(clipElement(input.url, PREVIEW_ELEMENT_LIMITS.url)),
     rect: sanitizeRect(input.rect),
     computedStyles: sanitizeStyles(input.computedStyles ?? input.computed_styles),
   };

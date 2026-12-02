@@ -25,7 +25,7 @@ export class CleanupContexts {
       `¿Borrar ${what} de opencode?\n` +
       `Se liberarán ${formatBytes(totalBytes(candidates))} y se perderán sus sesiones y su configuración materializada.\n` +
       "No se puede deshacer. No se tocará ningún contexto asociado a un workspace ni ninguno con servidor activo.";
-    if (!this.confirm.confirm(message)) return null;
+    if (!(await this.confirm.confirm(message))) return null;
     return this.contexts.delete(candidates.map((candidate) => candidate.hash));
   }
 }

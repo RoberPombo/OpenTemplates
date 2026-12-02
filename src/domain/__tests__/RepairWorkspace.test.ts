@@ -30,7 +30,7 @@ function setup(opts: { confirm?: boolean; workspace?: Workspace } = {}) {
   const gateway = { repair } as unknown as WorkspaceGateway;
   const messages: string[] = [];
   const confirm: ConfirmDialog = {
-    confirm(message: string) {
+    async confirm(message: string) {
       messages.push(message);
       return opts.confirm ?? true;
     },

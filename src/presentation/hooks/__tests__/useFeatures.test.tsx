@@ -133,7 +133,7 @@ function setup(
 ) {
   const root = new CompositionRoot({
     features: gateway,
-    confirm: { confirm: () => true },
+    confirm: { confirm: async () => true },
     ...(options.profiles ? { profiles: options.profiles } : {}),
     ...(options.chat ? { createChatServer: () => options.chat! } : {}),
   });

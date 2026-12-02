@@ -163,14 +163,19 @@ cambian**. El contenido remoto sigue sin poder invocar IPC de Tauri.
   Rust tras acción explícita, consumido atómicamente, **no persistido**, no
   expuesto; **no** se añade diálogo nativo nuevo ni `SessionFileMode`).
   `preview_proxy_start` solo invocable por el webview de la app. **Token de
-  sesión aleatorio obligatorio** en el listener (`?__ot_token=` + cookie
-  `ot_preview; HttpOnly; SameSite=Strict; Path=/`, comparación en tiempo
-  constante; **Host check** `127.0.0.1:<puerto>` anti DNS-rebinding; nuestro
-  token no se reenvía upstream; recurso `/__ot__/selector.js` con token;
-  `preview_proxy_stop` + limpieza al salir/desmontar; `AppState` limpia).
-  Diferencia deliberada con `SessionFileTicket` (un solo uso): un proxy
-  transparente hace muchas peticiones; ligadura + TTL + parada sustituyen el
-  consumo único. El contenido del iframe no puede pedir tickets.
+  sesión aleatorio obligatorio** en el listener, llevado en la **ruta**
+  (`/__ot__/t/<token>/…`, comparación de prefijo; Host check
+  `127.0.0.1:<puerto>` anti DNS-rebinding; nuestro token no se reenvía
+  upstream). Se usa la ruta y no una cookie porque el iframe es cross-site
+  (`tauri://localhost` → `http://127.0.0.1`) y WebKit no guarda/envía cookies
+  de terceros; se acepta también `?__ot_token=`/cookie por compatibilidad.
+  El HTML y el CSS proxied reescriben URLs absolutas al prefijo con token y se
+  responde `Referrer-Policy: no-referrer` para no filtrarlo a terceros;
+  recurso `/__ot__/selector.js` bajo el mismo prefijo; `preview_proxy_stop` +
+  limpieza al salir/desmontar; `AppState` limpia). Diferencia deliberada con
+  `SessionFileTicket` (un solo uso): un proxy transparente hace muchas
+  peticiones; ligadura + TTL + parada sustituyen el consumo único. El contenido
+  del iframe no puede pedir tickets.
 - **CSP acotada**: app intacta (`default-src 'self'; script-src 'self';
   frame-src http://localhost:* http://127.0.0.1:*; connect-src … loopback …`);
   proxy origin loopback casa `frame-src`; sin `unsafe-inline` nuevo en la app;
@@ -188,11 +193,13 @@ cambian**. El contenido remoto sigue sin poder invocar IPC de Tauri.
   padre verificado. CSP no verificable en CI; pasos manuales como el resto de
   §"CSP del preview".
 
-Limitaciones: fidelidad vía proxy (CSP upstream estricta, URLs absolutas a
-origen upstream, cookies `SameSite`/`Domain`, service workers, HMR/WS no
-reenviado en fase 1) degrada solo en modo selección; procesos locales residual
-(como §SSRF #83); `https` loopback upstream sin verificar TLS. Screenshot y
-consola pospuestos a fase 2.
+Limitaciones: el token vive en la URL del iframe (mitigado con
+`Referrer-Policy: no-referrer`, sin reenviarlo upstream, y se limpia de la ruta
+que recibe el agente); fidelidad vía proxy (CSP upstream estricta, URLs
+absolutas a origen upstream, cookies `SameSite`/`Domain`, service workers,
+HMR/WS y módulos ESM dinámicos no reescritos en fase 1) degrada solo en modo
+selección; procesos locales residual (como §SSRF #83); `https` loopback
+upstream sin verificar TLS. Screenshot y consola pospuestos a fase 2.
 
 Tests: `preview_proxy.rs` (token, host anti-rebinding, ruta saneada, no
 arbitrario, no-redirección, inyección, `Location`, `Set-Cookie`, CSP, servidor

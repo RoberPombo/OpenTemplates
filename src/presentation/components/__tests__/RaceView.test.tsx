@@ -161,7 +161,9 @@ describe("RaceView", () => {
     expect(props.onOpenSession).toHaveBeenCalledWith(race.runs[0]);
     await user.click(within(claude).getByRole("button", { name: "Ver diff" }));
     expect(props.onOpenDiff).toHaveBeenCalledWith(race.runs[0]);
-    await user.click(within(claude).getByRole("button", { name: "Quedarse con esta" }));
+    const keepWinner = within(claude).getByRole("button", { name: "Quedarse con esta" });
+    expect(keepWinner).toHaveClass("primary");
+    await user.click(keepWinner);
     expect(props.onKeepWinner).toHaveBeenCalledWith(race.runs[0]);
     await user.click(within(claude).getByRole("button", { name: "Descartar" }));
     expect(props.onDiscard).toHaveBeenCalledWith(race.runs[0]);

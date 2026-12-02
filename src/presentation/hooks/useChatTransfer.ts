@@ -65,7 +65,7 @@ export function useChatTransfer({
         const suggestedName = suggestedSessionFileName(title);
         let result = await root.sessionFiles.save({ suggestedName, contents });
         if (result.status === "exists") {
-          const overwrite = root.confirm.confirm(
+          const overwrite = await root.confirm.confirm(
             `Ya existe un archivo en ${result.path}. ¿Sobrescribirlo?`,
           );
           if (!overwrite) return;

@@ -36,6 +36,20 @@
   var ORIGINAL_URL =
     (typeof cfg.originalUrl === "string" && cfg.originalUrl) || srcParam("originalUrl");
 
+  // Prefijo con token (`/__ot__/t/<token>`): el documento vive bajo él, pero
+  // el agente debe recibir la ruta del upstream, nunca el token.
+  function proxyPrefix() {
+    try {
+      var path = new URL(selfSrc).pathname;
+      var marker = "/__ot__/selector.js";
+      var index = path.lastIndexOf(marker);
+      return index >= 0 ? path.slice(0, index) : "";
+    } catch (e) {
+      return "";
+    }
+  }
+  var PREFIX = proxyPrefix();
+
   var MAX_TEXT = 200;
   var MAX_SELECTOR = 300;
   var MAX_NAME = 160;
@@ -235,7 +249,10 @@
   }
 
   function currentPath() {
-    return window.location.pathname + window.location.search + window.location.hash;
+    var path = window.location.pathname;
+    if (PREFIX && path.indexOf(PREFIX) === 0) path = path.slice(PREFIX.length);
+    if (!path) path = "/";
+    return path + window.location.search + window.location.hash;
   }
 
   function elementContext(el) {

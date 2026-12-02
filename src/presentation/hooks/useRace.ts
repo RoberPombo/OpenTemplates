@@ -278,35 +278,58 @@ export function useRace({
   }, [client, hasRace, loadRunDetails, update]);
 
   // Al volver al workspace, reconcilia las corridas que siguieron sin nosotros.
+  const reconcileRun = useCallback(
+    async (run: RaceRun) => {
+      if (!run.sessionId) return;
+      const info = await client.session.get({ sessionID: run.sessionId }).catch(() => null);
+      if (!info) return;
+      if (info.outcome === "failed") {
+        update((value) => failRun(value, run.id, "La ejecución falló", Date.now()));
+        return;
+      }
+      if (info.outcome === "interrupted") {
+        update((value) => failRun(value, run.id, "La ejecución se interrumpió", Date.now()));
+        return;
+      }
+      if (info.outcome === "succeeded" || info.idle) {
+        update((value) => finishRun(value, run.id, {}, Date.now()));
+      }
+      void loadRunDetails(run);
+    },
+    [client, loadRunDetails, update],
+  );
+
   const reconciledRef = useRef(false);
   useEffect(() => {
     if (reconciledRef.current) return;
     const current = raceRef.current;
     if (!current || !catalog) return;
     reconciledRef.current = true;
-    void (async () => {
-      for (const run of current.runs) {
-        if (!run.sessionId) continue;
-        if (run.status !== "running" && run.status !== "waiting" && run.status !== "preparing") {
-          continue;
-        }
-        const info = await client.session.get({ sessionID: run.sessionId }).catch(() => null);
-        if (!info) continue;
-        if (info.outcome === "failed") {
-          update((value) => failRun(value, run.id, "La ejecución falló", Date.now()));
-          continue;
-        }
-        if (info.outcome === "interrupted") {
-          update((value) => failRun(value, run.id, "La ejecución se interrumpió", Date.now()));
-          continue;
-        }
-        if (info.outcome === "succeeded" || info.idle) {
-          update((value) => finishRun(value, run.id, {}, Date.now()));
-        }
-        void loadRunDetails(run);
+    for (const run of current.runs) {
+      if (run.sessionId && ["preparing", "running", "waiting"].includes(run.status)) {
+        void reconcileRun(run);
       }
-    })();
-  }, [catalog, client, loadRunDetails, update]);
+    }
+  }, [catalog, reconcileRun]);
+
+  // Respaldo si el SSE se corta o no entrega el idle (p. ej. al crear los
+  // worktrees de la carrera): reconcilia mientras haya corridas activas.
+  useEffect(() => {
+    if (!hasRace || !catalog) return;
+    const timer = setInterval(() => {
+      const current = raceRef.current;
+      if (!current) return;
+      for (const run of current.runs) {
+        if (
+          run.sessionId &&
+          (run.status === "preparing" || run.status === "running" || run.status === "waiting")
+        ) {
+          void reconcileRun(run);
+        }
+      }
+    }, 5_000);
+    return () => clearInterval(timer);
+  }, [catalog, hasRace, reconcileRun]);
 
   const launchRun = useCallback(
     async (
@@ -444,17 +467,23 @@ export function useRace({
     ],
   );
 
+  function missingSession(error: unknown): boolean {
+    return /session not found|sesi[oó]n no encontrada/i.test(errorText(error));
+  }
+
   const cleanupRun = useCallback(
     async (run: RaceRun, projectID: string | null, interrupt: boolean) => {
       const errors: string[] = [];
       if (interrupt && (run.status === "running" || run.status === "waiting") && run.sessionId) {
         await client.session.interrupt({ sessionID: run.sessionId }).catch((err: unknown) => {
-          errors.push(`interrumpir: ${errorText(err)}`);
+          if (!missingSession(err)) errors.push(`interrumpir: ${errorText(err)}`);
         });
       }
       if (run.sessionId) {
         await client.session.remove({ sessionID: run.sessionId }).catch((err: unknown) => {
-          errors.push(`cerrar sesión: ${errorText(err)}`);
+          // Una sesión que ya no existe (contexto reiniciado) es limpieza
+          // idempotente, no un fallo que deba quedar en la tarjeta.
+          if (!missingSession(err)) errors.push(`cerrar sesión: ${errorText(err)}`);
         });
       }
       if (run.worktree && projectID) {

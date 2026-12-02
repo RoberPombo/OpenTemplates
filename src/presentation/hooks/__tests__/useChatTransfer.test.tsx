@@ -50,7 +50,7 @@ function setup({
 } = {}) {
   const { client } = makeFakeClient(clientOptions);
   const sessionFiles = makeSessionFiles(files);
-  const confirmFn = vi.fn(() => confirm);
+  const confirmFn = vi.fn(async () => confirm);
   const root = new CompositionRoot({
     sessionFiles,
     confirm: { confirm: confirmFn },

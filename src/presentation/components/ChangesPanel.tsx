@@ -398,7 +398,7 @@ export function ChangesPanel({ client, workspace, sessionId, git, pullRequests, 
       }
       const preview = (check.unstaged ?? []).slice(0, 8).join("\n");
       const extra = (check.unstaged ?? []).length > 8 ? "\n…" : "";
-      const accepted = confirm.confirm(
+      const accepted = await confirm.confirm(
         `${check.error}\n\n${preview}${extra}\n\n¿Commitear solo lo preparado?`,
       );
       if (!accepted) return;

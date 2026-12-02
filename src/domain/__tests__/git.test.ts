@@ -256,6 +256,15 @@ describe("pushTarget", () => {
     });
   });
 
+  test("upstream que apunta a otra rama se republica con -u", () => {
+    expect(pushTarget(status({ branch: "test-github", upstream: "origin/main" }))).toEqual({
+      branch: "test-github",
+      setUpstream: true,
+      remote: "origin",
+      label: "Publicar rama (push -u origin/test-github)",
+    });
+  });
+
   test("sin rama no deja publicar", () => {
     expect(pushTarget(status({ branch: null }))).toEqual({
       error: "La rama está desacoplada; cambia a una rama antes de publicar.",
