@@ -3,12 +3,9 @@ import { errorText, folderName } from "./domain/shared";
 import { prefKeys } from "./domain/repositories/Preferences";
 import { useWorkspaces } from "./presentation/hooks/useWorkspaces";
 import { useFeatures } from "./presentation/hooks/useFeatures";
-import { CreateWorkspace } from "./presentation/components/CreateWorkspace";
 import type { SettingsSectionId } from "./presentation/components/SettingsDialog";
-import { UpdateDialog } from "./presentation/components/UpdateDialog";
 import { ConfirmHost } from "./presentation/components/ConfirmHost";
 import { WorkspaceContextMenu } from "./presentation/components/WorkspaceContextMenu";
-import { CommandPalette } from "./presentation/components/CommandPalette";
 import { useCommandActions, useCommandAction } from "./presentation/context/CommandActions";
 import { buildPaletteCommands } from "./domain/palette/catalog";
 import { resolvePaletteAction } from "./domain/palette/actions";
@@ -52,6 +49,18 @@ const DeleteFeatureDialog = lazy(() =>
     default: module.DeleteFeatureDialog,
   })),
 );
+/** El aviso de actualización solo se monta cuando el updater encuentra una. */
+const UpdateDialog = lazy(() =>
+  import("./presentation/components/UpdateDialog").then((module) => ({
+    default: module.UpdateDialog,
+  })),
+);
+/** El alta de un workspace solo se monta al abrir su wizard. */
+const CreateWorkspace = lazy(() =>
+  import("./presentation/components/CreateWorkspace").then((module) => ({
+    default: module.CreateWorkspace,
+  })),
+);
 /** La lista de sesiones solo se monta al desplegar un workspace en marcha. */
 const WorkspaceSessions = lazy(() =>
   import("./presentation/components/WorkspaceSessions").then((module) => ({
@@ -62,6 +71,12 @@ const WorkspaceSessions = lazy(() =>
 const WorkspaceMetaCard = lazy(() =>
   import("./presentation/components/WorkspaceMetaCard").then((module) => ({
     default: module.WorkspaceMetaCard,
+  })),
+);
+/** La paleta solo se monta al abrirla. */
+const CommandPalette = lazy(() =>
+  import("./presentation/components/CommandPalette").then((module) => ({
+    default: module.CommandPalette,
   })),
 );
 const PerformanceCapture = import.meta.env.DEV
@@ -741,20 +756,22 @@ function App() {
       </main>
 
       {creating && (
-        <CreateWorkspace
-          repos={repos}
-          profiles={profiles}
-          library={library}
-          workspaces={workspaces}
-          worktreesRoot={worktreesRoot}
-          onClose={() => setCreating(false)}
-          onRepoAdded={(repo) => setRepos((prev) => [...prev, repo])}
-          onProfileSaved={profileCreated}
-          onCreated={(workspace, warnings, startNow) => {
-            created(workspace, warnings, startNow);
-            setCreating(false);
-          }}
-        />
+        <Suspense fallback={null}>
+          <CreateWorkspace
+            repos={repos}
+            profiles={profiles}
+            library={library}
+            workspaces={workspaces}
+            worktreesRoot={worktreesRoot}
+            onClose={() => setCreating(false)}
+            onRepoAdded={(repo) => setRepos((prev) => [...prev, repo])}
+            onProfileSaved={profileCreated}
+            onCreated={(workspace, warnings, startNow) => {
+              created(workspace, warnings, startNow);
+              setCreating(false);
+            }}
+          />
+        </Suspense>
       )}
 
       {creatingFeature && (
@@ -816,22 +833,26 @@ function App() {
         </Suspense>
       )}
       {updater.update && (
-        <UpdateDialog
-          update={updater.update}
-          installing={updater.installing}
-          installed={updater.installed}
-          error={updater.error}
-          onInstall={() => void updater.install()}
-          onRestart={updater.restart}
-          onDismiss={updater.dismiss}
-        />
+        <Suspense fallback={null}>
+          <UpdateDialog
+            update={updater.update}
+            installing={updater.installing}
+            installed={updater.installed}
+            error={updater.error}
+            onInstall={() => void updater.install()}
+            onRestart={updater.restart}
+            onDismiss={updater.dismiss}
+          />
+        </Suspense>
       )}
       {paletteOpen && (
-        <CommandPalette
-          commands={paletteCommands}
-          onRun={runPaletteAction}
-          onClose={() => setPaletteOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <CommandPalette
+            commands={paletteCommands}
+            onRun={runPaletteAction}
+            onClose={() => setPaletteOpen(false)}
+          />
+        </Suspense>
       )}
       {hovered && hoveredWorkspace && (
         <div className="workspace-hover-anchor" style={{ top: hovered.top, left: hovered.left }}>

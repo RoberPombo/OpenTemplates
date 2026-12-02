@@ -1,10 +1,14 @@
 /**
  * Monta las confirmaciones que pide el CompositionRoot (`root.confirm`) como
- * modales de la app. Solo pinta cuando hay una petición pendiente.
+ * modales de la app. El modal se carga solo cuando hay una petición pendiente:
+ * Base UI Dialog no entra en el bundle inicial.
  */
-import { useSyncExternalStore } from "react";
+import { lazy, Suspense, useSyncExternalStore } from "react";
 import { isInteractiveConfirmDialog, type ConfirmDialog } from "../../domain/repositories/Dialogs";
-import { ConfirmModal } from "./ui/ConfirmModal";
+
+const ConfirmModal = lazy(() =>
+  import("./ui/ConfirmModal").then((module) => ({ default: module.ConfirmModal })),
+);
 
 const noSubscribe = () => () => undefined;
 const noSnapshot = () => null;
@@ -19,11 +23,13 @@ export function ConfirmHost({ dialog }: { dialog: ConfirmDialog }) {
 
   if (!store || !request) return null;
   return (
-    <ConfirmModal
-      message={request.message}
-      options={request.options}
-      onConfirm={() => store.settle(true)}
-      onCancel={() => store.settle(false)}
-    />
+    <Suspense fallback={null}>
+      <ConfirmModal
+        message={request.message}
+        options={request.options}
+        onConfirm={() => store.settle(true)}
+        onCancel={() => store.settle(false)}
+      />
+    </Suspense>
   );
 }
