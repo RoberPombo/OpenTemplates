@@ -3,16 +3,16 @@ import { errorText, folderName } from "./domain/shared";
 import { prefKeys } from "./domain/repositories/Preferences";
 import { useWorkspaces } from "./presentation/hooks/useWorkspaces";
 import { useFeatures } from "./presentation/hooks/useFeatures";
-import { CreateWorkspace } from "./presentation/components/CreateWorkspace";
 import type { SettingsSectionId } from "./presentation/components/SettingsDialog";
-import { UpdateDialog } from "./presentation/components/UpdateDialog";
-import { CommandPalette } from "./presentation/components/CommandPalette";
-import { useCommandActions } from "./presentation/context/CommandActions";
+import { ConfirmHost } from "./presentation/components/ConfirmHost";
+import { WorkspaceContextMenu } from "./presentation/components/WorkspaceContextMenu";
+import { useCommandActions, useCommandAction } from "./presentation/context/CommandActions";
 import { buildPaletteCommands } from "./domain/palette/catalog";
 import { resolvePaletteAction } from "./domain/palette/actions";
-import { effectiveShortcut, formatShortcut, resolveShortcut } from "./domain/palette/keybindings";
+import { resolveShortcut } from "./domain/palette/keybindings";
 import { useShortcuts } from "./presentation/hooks/useShortcuts";
 import { Button } from "./presentation/components/ui";
+import { ARENA_SLOT_ID } from "./presentation/components/arenaSlot";
 import { useUpdater } from "./presentation/hooks/useUpdater";
 import { useAppContext } from "./presentation/context/AppContext";
 import type { ServerInfo, Workspace } from "./types";
@@ -49,6 +49,18 @@ const DeleteFeatureDialog = lazy(() =>
     default: module.DeleteFeatureDialog,
   })),
 );
+/** El aviso de actualización solo se monta cuando el updater encuentra una. */
+const UpdateDialog = lazy(() =>
+  import("./presentation/components/UpdateDialog").then((module) => ({
+    default: module.UpdateDialog,
+  })),
+);
+/** El alta de un workspace solo se monta al abrir su wizard. */
+const CreateWorkspace = lazy(() =>
+  import("./presentation/components/CreateWorkspace").then((module) => ({
+    default: module.CreateWorkspace,
+  })),
+);
 /** La lista de sesiones solo se monta al desplegar un workspace en marcha. */
 const WorkspaceSessions = lazy(() =>
   import("./presentation/components/WorkspaceSessions").then((module) => ({
@@ -59,6 +71,12 @@ const WorkspaceSessions = lazy(() =>
 const WorkspaceMetaCard = lazy(() =>
   import("./presentation/components/WorkspaceMetaCard").then((module) => ({
     default: module.WorkspaceMetaCard,
+  })),
+);
+/** La paleta solo se monta al abrirla. */
+const CommandPalette = lazy(() =>
+  import("./presentation/components/CommandPalette").then((module) => ({
+    default: module.CommandPalette,
   })),
 );
 const PerformanceCapture = import.meta.env.DEV
@@ -102,7 +120,6 @@ function App() {
   const featuresState = useFeatures(boot?.settings.defaultProfileId ?? null);
   const root = useAppContext();
   const shortcuts = useShortcuts();
-  const paletteShortcut = effectiveShortcut("palette.open", shortcuts.overrides);
   const [creating, setCreating] = useState(false);
   const [creatingFeature, setCreatingFeature] = useState(false);
   const [settings, setSettings] = useState<{
@@ -121,6 +138,8 @@ function App() {
   const [hovered, setHovered] = useState<{ id: string; top: number; left: number } | null>(null);
   /** Sesión activa que el chat va notificando por workspace. */
   const [activeSessions, setActiveSessions] = useState<Record<string, string | null>>({});
+  /** Carreras vivas por workspace, para avisar al parar/eliminar desde el menú. */
+  const [liveRaces, setLiveRaces] = useState<Record<string, boolean>>({});
   /** Contexto (perfil) activo de cada workspace, para leer sus sesiones. */
   const [contextHashes, setContextHashes] = useState<Record<string, string | undefined>>({});
   /** Perfil activo de cada workspace, para etiquetar las sesiones nuevas. */
@@ -200,6 +219,23 @@ function App() {
     if (expandedId && expandedId !== selectedId) setExpandedId(null);
   }, [expandedId, selectedId]);
 
+  useCommandAction(
+    "workspace.stop",
+    () => {
+      if (selected) void stopWorkspaceFromMenu(selected);
+    },
+    Boolean(selected && serverFor(selected.id)),
+    "El workspace ya está parado.",
+  );
+  useCommandAction(
+    "workspace.delete",
+    () => {
+      if (selected) void deleteWorkspaceFromMenu(selected);
+    },
+    Boolean(selected),
+    "Selecciona un workspace.",
+  );
+
   useEffect(() => {
     function onKeyDown(event: globalThis.KeyboardEvent) {
       if (paletteOpen) return;
@@ -269,6 +305,63 @@ function App() {
     },
     [],
   );
+
+  const handleLiveRaceChange = useCallback((workspaceId: string, live: boolean) => {
+    setLiveRaces((prev) => (prev[workspaceId] === live ? prev : { ...prev, [workspaceId]: live }));
+  }, []);
+
+  /** Abre un workspace desde el menú contextual sin plegar el que ya estaba abierto. */
+  function openWorkspaceFromMenu(workspace: Workspace) {
+    featuresState.clearSelection();
+    select(workspace.id);
+    setExpandedId(workspace.id);
+    setHovered(null);
+  }
+
+  function startWorkspaceFromMenu(workspace: Workspace) {
+    void start(workspace.id);
+  }
+
+  async function stopWorkspaceFromMenu(workspace: Workspace) {
+    if (liveRaces[workspace.id]) {
+      const accepted = await root.confirm.confirm(
+        "Hay una arena en curso. Si paras el workspace, sus corridas se interrumpirán y quedarán como fallidas. ¿Parar igualmente?",
+        { title: "Parar workspace", confirmLabel: "Parar", tone: "danger" },
+      );
+      if (!accepted) return;
+    }
+    const server = serverFor(workspace.id);
+    if (server) {
+      // Cierra los PTY antes que el proceso, igual que hace la cabecera del workspace.
+      const gateway = root.provideTerminalGateway(server);
+      const location = { directory: workspace.projectPath };
+      try {
+        const infos = await gateway.list(location);
+        await Promise.all(
+          infos.map((info) => gateway.remove(location, info.id).catch(() => undefined)),
+        );
+      } catch {
+        // El servidor puede haberse caído ya; la parada sigue adelante.
+      }
+    }
+    await stop(workspace.id);
+  }
+
+  function repairWorkspaceFromMenu(workspace: Workspace) {
+    void repair(workspace.id);
+  }
+
+  async function deleteWorkspaceFromMenu(workspace: Workspace) {
+    if (liveRaces[workspace.id]) {
+      const accepted = await root.confirm.confirm(
+        "Hay una arena en curso. Si eliminas el workspace, sus corridas se interrumpirán. Los worktrees de la arena quedan en la raíz de worktrees para revisarlos o borrarlos a mano. ¿Continuar?",
+        { title: "Eliminar workspace", confirmLabel: "Eliminar", tone: "danger" },
+      );
+      if (!accepted) return;
+    }
+    if (expandedId === workspace.id) setExpandedId(null);
+    await remove(workspace.id);
+  }
 
   if (fatal) {
     return (
@@ -375,49 +468,62 @@ function App() {
     const expanded = expandedId === workspace.id;
     return (
       <div key={workspace.id} className={`workspace-node ${expanded ? "expanded" : ""}`}>
-        <button
-          className={`workspace-item ${
-            featuresState.selected ? "" : selectedId === workspace.id ? "active" : ""
-          } ${workspace.missing ? "missing" : ""}`}
-          aria-expanded={expanded}
-          onClick={() => activateWorkspace(workspace.id)}
+        <WorkspaceContextMenu
+          workspace={workspace}
+          running={isRunning}
+          starting={startingId === workspace.id}
+          suspended={contextState === "suspended"}
+          canRepair={Boolean(workspace.missing && workspace.mode === "worktree")}
+          onOpen={() => openWorkspaceFromMenu(workspace)}
+          onStart={() => startWorkspaceFromMenu(workspace)}
+          onStop={() => void stopWorkspaceFromMenu(workspace)}
+          onRepair={() => repairWorkspaceFromMenu(workspace)}
+          onDelete={() => void deleteWorkspaceFromMenu(workspace)}
         >
-          <span
-            className={`dot ${dotClass}`}
-            title={
-              isRunning
-                ? "Contexto activo"
-                : contextState === "suspended"
-                  ? "Contexto suspendido"
-                  : contextState === "starting"
-                    ? "Contexto arrancando"
-                    : undefined
-            }
-          />
-          <span
-            className="workspace-name"
-            onMouseEnter={(event) => showWorkspaceCard(workspace, event.currentTarget)}
-            onMouseLeave={() => setHovered(null)}
+          <button
+            className={`workspace-item ${
+              featuresState.selected ? "" : selectedId === workspace.id ? "active" : ""
+            } ${workspace.missing ? "missing" : ""}`}
+            aria-expanded={expanded}
+            onClick={() => activateWorkspace(workspace.id)}
           >
-            {workspace.name}
-          </span>
-          {workspace.missing && (
-            <span className="workspace-missing" title="Carpeta no encontrada">
-              !
-            </span>
-          )}
-          {unseen[workspace.id] > 0 && (
             <span
-              className="unseen-badge"
-              title={`${unseen[workspace.id]} aviso${unseen[workspace.id] === 1 ? "" : "s"} sin ver`}
+              className={`dot ${dotClass}`}
+              title={
+                isRunning
+                  ? "Contexto activo"
+                  : contextState === "suspended"
+                    ? "Contexto suspendido"
+                    : contextState === "starting"
+                      ? "Contexto arrancando"
+                      : undefined
+              }
+            />
+            <span
+              className="workspace-name"
+              onMouseEnter={(event) => showWorkspaceCard(workspace, event.currentTarget)}
+              onMouseLeave={() => setHovered(null)}
             >
-              {unseen[workspace.id]}
+              {workspace.name}
             </span>
-          )}
-          <span className={`workspace-chevron ${expanded ? "open" : ""}`} aria-hidden="true">
-            ›
-          </span>
-        </button>
+            {workspace.missing && (
+              <span className="workspace-missing" title="Carpeta no encontrada">
+                !
+              </span>
+            )}
+            {unseen[workspace.id] > 0 && (
+              <span
+                className="unseen-badge"
+                title={`${unseen[workspace.id]} aviso${unseen[workspace.id] === 1 ? "" : "s"} sin ver`}
+              >
+                {unseen[workspace.id]}
+              </span>
+            )}
+            <span className={`workspace-chevron ${expanded ? "open" : ""}`} aria-hidden="true">
+              ›
+            </span>
+          </button>
+        </WorkspaceContextMenu>
         {expanded &&
           (server ? (
             <Suspense
@@ -511,18 +617,7 @@ function App() {
         </section>
 
         <div className="sidebar-foot">
-          <Button
-            variant="ghost"
-            className="sidebar-link command-trigger"
-            onClick={() => setPaletteOpen(true)}
-          >
-            <span>Comandos</span>
-            {paletteShortcut && (
-              <kbd className="command-trigger-key">
-                {formatShortcut(paletteShortcut, navigator.platform || "linux")}
-              </kbd>
-            )}
-          </Button>
+          <div id={ARENA_SLOT_ID} className="sidebar-arena-slot" />
           <Button
             variant="ghost"
             className="sidebar-link"
@@ -623,11 +718,6 @@ function App() {
               runtime={runtimeFor(selected.id, contextHashes[selected.id] ?? selected.contextHash)}
               starting={startingId === selected.id}
               onStart={() => void start(selected.id)}
-              onStop={() => void stop(selected.id)}
-              onDelete={() => {
-                if (expandedId === selected.id) setExpandedId(null);
-                void remove(selected.id);
-              }}
               onUpdated={updated}
               onRepair={() => void repair(selected.id)}
               onProfileCreated={profileCreated}
@@ -637,6 +727,7 @@ function App() {
               onWorkspaceActivity={markUnseen}
               onSessionChange={handleSessionChange}
               onContextChange={handleContextChange}
+              onLiveRaceChange={handleLiveRaceChange}
               openSessionId={
                 openSessionRequest?.workspaceId === selected.id
                   ? openSessionRequest.sessionId
@@ -665,20 +756,22 @@ function App() {
       </main>
 
       {creating && (
-        <CreateWorkspace
-          repos={repos}
-          profiles={profiles}
-          library={library}
-          workspaces={workspaces}
-          worktreesRoot={worktreesRoot}
-          onClose={() => setCreating(false)}
-          onRepoAdded={(repo) => setRepos((prev) => [...prev, repo])}
-          onProfileSaved={profileCreated}
-          onCreated={(workspace, warnings, startNow) => {
-            created(workspace, warnings, startNow);
-            setCreating(false);
-          }}
-        />
+        <Suspense fallback={null}>
+          <CreateWorkspace
+            repos={repos}
+            profiles={profiles}
+            library={library}
+            workspaces={workspaces}
+            worktreesRoot={worktreesRoot}
+            onClose={() => setCreating(false)}
+            onRepoAdded={(repo) => setRepos((prev) => [...prev, repo])}
+            onProfileSaved={profileCreated}
+            onCreated={(workspace, warnings, startNow) => {
+              created(workspace, warnings, startNow);
+              setCreating(false);
+            }}
+          />
+        </Suspense>
       )}
 
       {creatingFeature && (
@@ -730,28 +823,36 @@ function App() {
             onAssignShortcut={shortcuts.assign}
             onResetShortcut={shortcuts.reset}
             onResetAllShortcuts={shortcuts.resetAll}
+            onOpenPalette={() => {
+              setSettings(null);
+              setPaletteOpen(true);
+            }}
             initialSection={settings.section}
             onClose={() => setSettings(null)}
           />
         </Suspense>
       )}
       {updater.update && (
-        <UpdateDialog
-          update={updater.update}
-          installing={updater.installing}
-          installed={updater.installed}
-          error={updater.error}
-          onInstall={() => void updater.install()}
-          onRestart={updater.restart}
-          onDismiss={updater.dismiss}
-        />
+        <Suspense fallback={null}>
+          <UpdateDialog
+            update={updater.update}
+            installing={updater.installing}
+            installed={updater.installed}
+            error={updater.error}
+            onInstall={() => void updater.install()}
+            onRestart={updater.restart}
+            onDismiss={updater.dismiss}
+          />
+        </Suspense>
       )}
       {paletteOpen && (
-        <CommandPalette
-          commands={paletteCommands}
-          onRun={runPaletteAction}
-          onClose={() => setPaletteOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <CommandPalette
+            commands={paletteCommands}
+            onRun={runPaletteAction}
+            onClose={() => setPaletteOpen(false)}
+          />
+        </Suspense>
       )}
       {hovered && hoveredWorkspace && (
         <div className="workspace-hover-anchor" style={{ top: hovered.top, left: hovered.left }}>
@@ -773,6 +874,7 @@ function App() {
           <PerformanceCapture />
         </Suspense>
       )}
+      <ConfirmHost dialog={root.confirm} />
     </div>
   );
 }

@@ -7,13 +7,13 @@
  */
 import { effectiveShortcut, type Shortcut, type ShortcutOverrides } from "./keybindings";
 
-export type PaletteGroup = "Workspace" | "Sesión" | "Paneles" | "Carrera" | "Ir a";
+export type PaletteGroup = "Workspace" | "Sesión" | "Paneles" | "Arena" | "Ir a";
 
 export const PALETTE_GROUPS: readonly PaletteGroup[] = [
   "Workspace",
   "Sesión",
   "Paneles",
-  "Carrera",
+  "Arena",
   "Ir a",
 ] as const;
 
@@ -97,6 +97,24 @@ const DEFINITIONS: readonly Definition[] = [
     description: "Revisar perfil, MCPs, skills, modelo y presupuesto.",
     group: "Workspace",
     keywords: ["ajustes", "configurar", "configuración", "preferencias", "mcps", "skills"],
+    requires: "workspace",
+    handler: true,
+  },
+  {
+    id: "workspace.stop",
+    label: "Parar el workspace",
+    description: "Detener el servidor del workspace activo y sus terminales.",
+    group: "Workspace",
+    keywords: ["parar", "detener", "workspace", "servidor", "stop"],
+    requires: "server",
+    handler: true,
+  },
+  {
+    id: "workspace.delete",
+    label: "Eliminar el workspace",
+    description: "Quitar el workspace activo y limpiar su worktree si lo tiene.",
+    group: "Workspace",
+    keywords: ["eliminar", "borrar", "quitar", "workspace", "delete"],
     requires: "workspace",
     handler: true,
   },
@@ -192,10 +210,10 @@ const DEFINITIONS: readonly Definition[] = [
   },
   {
     id: "race.launch",
-    label: "Lanzar carrera multi-run",
+    label: "Lanzar arena multi-run",
     description: "Enviar el mismo encargo a varios modelos y comparar resultados.",
-    group: "Carrera",
-    keywords: ["carrera", "race", "modelos", "comparar", "multi", "run"],
+    group: "Arena",
+    keywords: ["arena", "carrera", "race", "modelos", "comparar", "multi", "run"],
     requires: "server",
     handler: true,
   },
@@ -274,6 +292,16 @@ function workspaceCommands(context: PaletteContext): PaletteCommand[] {
     };
   });
 }
+
+/** Catálogo plano para Ajustes → Comandos, sin la disponibilidad del momento. */
+export type PaletteCatalogEntry = Pick<
+  Definition,
+  "id" | "label" | "description" | "group" | "keywords"
+>;
+
+export const PALETTE_CATALOG: readonly PaletteCatalogEntry[] = DEFINITIONS.map(
+  ({ id, label, description, group, keywords }) => ({ id, label, description, group, keywords }),
+);
 
 /** Catálogo completo, en orden de grupos y con los workspaces al final. */
 export function buildPaletteCommands(context: PaletteContext): PaletteCommand[] {

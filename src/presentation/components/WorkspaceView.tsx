@@ -9,7 +9,7 @@ import type { ChatGateway } from "../../domain/repositories/ChatGateway";
 import { useCommandAction } from "../context/CommandActions";
 import { useContextLease } from "../hooks/useContextLease";
 import { Chat } from "./Chat";
-import type { InspectorTab } from "./Inspector";
+import { DockRail, dockLabel, isInspectorTab, type WorkspaceDockTab } from "./DockRail";
 import { RaceControls } from "./RaceControls";
 import { NewProfileDialog, type NewProfileInput } from "./NewProfileDialog";
 import type { SettingsSectionId } from "./settings/navigation";
@@ -41,8 +41,6 @@ type Props = {
   runtime?: ContextRuntimeInfo;
   starting: boolean;
   onStart: () => void;
-  onStop: () => void;
-  onDelete: () => void;
   /** Reparar un workspace `worktree` en estado `missing`. */
   onRepair?: () => void;
   onUpdated: (workspace: Workspace, warnings: string[]) => void;
@@ -63,6 +61,8 @@ type Props = {
     contextHash: string | undefined,
     profileId: string | null,
   ) => void;
+  /** Avisa si hay una carrera viva para que el menú del sidebar pueda advertir. */
+  onLiveRaceChange?: (workspaceId: string, live: boolean) => void;
   /** Despliega o pliega las sesiones en la barra lateral (paleta de comandos). */
   onToggleSessions?: () => void;
   worktreesRoot: string;
@@ -101,8 +101,6 @@ export function WorkspaceView({
   runtime,
   starting,
   onStart,
-  onStop,
-  onDelete,
   onRepair,
   onUpdated,
   onProfileCreated,
@@ -112,6 +110,7 @@ export function WorkspaceView({
   onSessionOpened,
   onSessionChange,
   onContextChange,
+  onLiveRaceChange,
   onToggleSessions,
   worktreesRoot,
   repoPath,
@@ -184,10 +183,12 @@ export function WorkspaceView({
     }),
     [workspace, serverModel, serverModels],
   );
-  const [panelOpen, setPanelOpen] = useState(
-    () => root.preferences.get(prefKeys.panelOpen) !== "0",
-  );
-  const [panelTab, setPanelTab] = useState<InspectorTab>(() => {
+  // Un único panel activo a la vez: el riel derecho decide cuál se ve y el
+  // panel se abre a su izquierda, nunca debajo del chat.
+  const [dock, setDock] = useState<WorkspaceDockTab | null>(() => {
+    if (root.preferences.get(prefKeys.terminalOpen) === "1") return "terminal";
+    if (root.preferences.get(prefKeys.previewOpen) === "1") return "vista";
+    if (root.preferences.get(prefKeys.panelOpen) === "0") return null;
     const saved = root.preferences.get(prefKeys.panelTab(workspace.id));
     return saved === "cambios" || saved === "ficheros" ? saved : "resumen";
   });
@@ -221,18 +222,18 @@ export function WorkspaceView({
     else setActiveProfileId(saved.id);
   }
 
-  const [terminalOpen, setTerminalOpen] = useState(
-    () => root.preferences.get(prefKeys.terminalOpen) === "1",
-  );
-  const [previewOpen, setPreviewOpen] = useState(
-    () => root.preferences.get(prefKeys.previewOpen) === "1",
-  );
   const [sessionId, setSessionId] = useState<string | null>(() =>
     root.preferences.get(prefKeys.session(workspace.id)),
   );
   /** Sesión que abrió una carrera; se suma a la petición de la barra lateral. */
   const [raceSessionId, setRaceSessionId] = useState<string | null>(null);
   const [liveRace, setLiveRace] = useState(false);
+  useEffect(() => {
+    onLiveRaceChange?.(workspace.id, liveRace);
+    return () => {
+      if (liveRace) onLiveRaceChange?.(workspace.id, false);
+    };
+  }, [onLiveRaceChange, workspace.id, liveRace]);
   useContextLease(
     activeContextHash,
     `view:${workspace.id}`,
@@ -257,83 +258,53 @@ export function WorkspaceView({
   );
   // oxlint-enable react-hooks/exhaustive-deps
   const previewGateway = useMemo(() => root.providePreviewGateway(), [root]);
+  /** Guarda qué panel está abierto para recordarlo al volver al workspace. */
+  function persistDock(next: WorkspaceDockTab | null) {
+    const inspector = next !== null && isInspectorTab(next);
+    root.preferences.set(prefKeys.panelOpen, inspector ? "1" : "0");
+    root.preferences.set(prefKeys.terminalOpen, next === "terminal" ? "1" : "0");
+    root.preferences.set(prefKeys.previewOpen, next === "vista" ? "1" : "0");
+    if (inspector) root.preferences.set(prefKeys.panelTab(workspace.id), next);
+  }
+
+  function toggleDock(tab: WorkspaceDockTab) {
+    const next = dock === tab ? null : tab;
+    setDock(next);
+    persistDock(next);
+  }
+
+  function openDock(tab: WorkspaceDockTab) {
+    setDock(tab);
+    persistDock(tab);
+  }
+
+  function closeDock() {
+    setDock(null);
+    persistDock(null);
+  }
+
   function togglePanel() {
-    setPanelOpen((prev) => {
-      const next = !prev;
-      root.preferences.set(prefKeys.panelOpen, next ? "1" : "0");
-      return next;
-    });
+    const openInspector = dock !== null && isInspectorTab(dock);
+    if (openInspector) toggleDock(dock);
+    else openDock("resumen");
   }
 
   function toggleTerminal() {
-    setTerminalOpen((prev) => {
-      const next = !prev;
-      root.preferences.set(prefKeys.terminalOpen, next ? "1" : "0");
-      return next;
-    });
+    toggleDock("terminal");
   }
+
   function togglePreview() {
-    setPreviewOpen((prev) => {
-      const next = !prev;
-      root.preferences.set(prefKeys.previewOpen, next ? "1" : "0");
-      return next;
-    });
-  }
-  /** Al parar el workspace se terminan sus PTYs antes que el proceso. */
-  async function closeWorkspaceTerminals() {
-    if (!terminalGateway) return;
-    const location = { directory: workspace.projectPath };
-    try {
-      const infos = await terminalGateway.list(location);
-      await Promise.all(
-        infos.map((info) => terminalGateway.remove(location, info.id).catch(() => undefined)),
-      );
-    } catch {
-      // El servidor puede haberse caído ya; la parada sigue adelante.
-    }
-  }
-  async function stopWorkspace() {
-    if (
-      liveRace &&
-      !(await root.confirm.confirm(
-        "Hay una carrera en curso. Si paras el workspace, sus corridas se interrumpirán y quedarán como fallidas. ¿Parar igualmente?",
-      ))
-    ) {
-      return;
-    }
-    await closeWorkspaceTerminals();
-    setActiveHash(null);
-    setActiveProfileId(workspace.profileId ?? profiles[0]?.id ?? null);
-    onStop();
-  }
-  async function requestDelete() {
-    if (
-      liveRace &&
-      !(await root.confirm.confirm(
-        "Hay una carrera en curso. Si eliminas el workspace, sus corridas se interrumpirán. Los worktrees de la carrera quedan en la raíz de worktrees para revisarlos o borrarlos a mano. ¿Continuar?",
-      ))
-    ) {
-      return;
-    }
-    onDelete();
-  }
-  function changePanelTab(tab: InspectorTab) {
-    setPanelTab(tab);
-    root.preferences.set(prefKeys.panelTab(workspace.id), tab);
+    toggleDock("vista");
   }
   function openChanges() {
-    setPanelOpen(true);
-    root.preferences.set(prefKeys.panelOpen, "1");
-    changePanelTab("cambios");
+    openDock("cambios");
   }
   function toggleChanges() {
-    if (panelOpen && panelTab === "cambios") togglePanel();
+    if (dock === "cambios") closeDock();
     else openChanges();
   }
   function closeActivePanel() {
-    if (terminalOpen) toggleTerminal();
-    else if (previewOpen) togglePreview();
-    else if (panelOpen) togglePanel();
+    closeDock();
   }
 
   useCommandAction("workspace.settings", () => onOpenSettings?.(client));
@@ -370,7 +341,7 @@ export function WorkspaceView({
   useCommandAction(
     "panel.close",
     closeActivePanel,
-    Boolean(server && (terminalOpen || previewOpen || panelOpen)),
+    Boolean(server && dock),
     "No hay ningún panel abierto.",
   );
 
@@ -442,34 +413,6 @@ export function WorkspaceView({
         <div className="row">
           {server ? (
             <>
-              <Button
-                className={panelOpen && panelTab === "resumen" ? "active" : ""}
-                title={panelOpen ? "Ocultar panel" : "Mostrar panel"}
-                onClick={togglePanel}
-              >
-                Panel
-              </Button>
-              <Button
-                className={panelOpen && panelTab === "cambios" ? "active" : ""}
-                title="Ver cambios del agente y del árbol de trabajo"
-                onClick={openChanges}
-              >
-                Cambios
-              </Button>
-              <Button
-                className={terminalOpen ? "active" : ""}
-                title={terminalOpen ? "Ocultar terminal" : "Abrir terminal del workspace"}
-                onClick={toggleTerminal}
-              >
-                Terminal
-              </Button>
-              <Button
-                className={previewOpen ? "active" : ""}
-                title={previewOpen ? "Ocultar la vista previa" : "Ver la app en marcha"}
-                onClick={togglePreview}
-              >
-                Vista
-              </Button>
               {client && (
                 <RaceControls
                   client={client}
@@ -486,23 +429,12 @@ export function WorkspaceView({
                 />
               )}
               <Button onClick={() => onOpenSettings?.(client)}>Ajustes</Button>
-              <Button className="danger-text" onClick={() => void stopWorkspace()}>
-                Parar
-              </Button>
             </>
           ) : (
             <Button variant="primary" onClick={onStart} disabled={resuming || workspace.missing}>
               {resuming ? "Reanudando…" : suspended ? "Reanudar contexto" : "Arrancar workspace"}
             </Button>
           )}
-          <Button
-            variant="icon"
-            title="Eliminar workspace"
-            aria-label="Eliminar workspace"
-            onClick={requestDelete}
-          >
-            ×
-          </Button>
         </div>
       </header>
 
@@ -545,44 +477,63 @@ export function WorkspaceView({
                 onSessionOpened?.();
               }}
             />
-            {panelOpen && (
-              <Suspense fallback={null}>
-                <Inspector
-                  workspace={workspace}
-                  client={client}
-                  server={server}
-                  sessionId={sessionId}
-                  tab={panelTab}
-                  onTabChange={changePanelTab}
-                  onUpdated={onUpdated}
-                  onClose={togglePanel}
-                />
-              </Suspense>
-            )}
+            <div className="workspace-dock">
+              {dock && (
+                <aside
+                  className={`dock-panel dock-${dock}`}
+                  aria-label={`Panel: ${dockLabel(dock)}`}
+                >
+                  {isInspectorTab(dock) ? (
+                    <>
+                      <header className="dock-head">
+                        <strong>{dockLabel(dock)}</strong>
+                        <Button
+                          variant="icon"
+                          aria-label="Cerrar panel"
+                          title="Cerrar panel"
+                          onClick={closeDock}
+                        >
+                          ×
+                        </Button>
+                      </header>
+                      <Suspense fallback={null}>
+                        <Inspector
+                          workspace={workspace}
+                          client={client}
+                          server={server}
+                          sessionId={sessionId}
+                          tab={dock}
+                          onUpdated={onUpdated}
+                        />
+                      </Suspense>
+                    </>
+                  ) : dock === "vista" ? (
+                    <Suspense fallback={null}>
+                      <PreviewDock
+                        gateway={previewGateway}
+                        preferences={root.preferences}
+                        workspace={workspace}
+                        client={client}
+                        sessionId={sessionId}
+                        contextHash={server.contextHash}
+                        onClose={closeDock}
+                      />
+                    </Suspense>
+                  ) : terminalGateway ? (
+                    <Suspense fallback={null}>
+                      <TerminalDock
+                        gateway={terminalGateway}
+                        directory={workspace.projectPath}
+                        contextHash={server.contextHash}
+                        onClose={closeDock}
+                      />
+                    </Suspense>
+                  ) : null}
+                </aside>
+              )}
+              <DockRail active={dock} onSelect={toggleDock} />
+            </div>
           </div>
-          {previewOpen && (
-            <Suspense fallback={null}>
-              <PreviewDock
-                gateway={previewGateway}
-                preferences={root.preferences}
-                workspace={workspace}
-                client={client}
-                sessionId={sessionId}
-                contextHash={server.contextHash}
-                onClose={togglePreview}
-              />
-            </Suspense>
-          )}
-          {terminalOpen && terminalGateway && (
-            <Suspense fallback={null}>
-              <TerminalDock
-                gateway={terminalGateway}
-                directory={workspace.projectPath}
-                contextHash={server.contextHash}
-                onClose={toggleTerminal}
-              />
-            </Suspense>
-          )}
         </>
       ) : (
         <div className="start-pane">

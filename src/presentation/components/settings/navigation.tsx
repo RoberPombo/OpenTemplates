@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 
 export type SettingsSectionId =
   | "appearance"
+  | "commands"
   | "shortcuts"
   | "notifications"
   | "model"
@@ -123,6 +124,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Aplicación",
     items: [
       { id: "appearance", label: "Apariencia", icon: "appearance" },
+      { id: "commands", label: "Comandos", icon: "shortcuts" },
       { id: "shortcuts", label: "Atajos", icon: "shortcuts" },
       { id: "notifications", label: "Notificaciones", icon: "notifications" },
     ],

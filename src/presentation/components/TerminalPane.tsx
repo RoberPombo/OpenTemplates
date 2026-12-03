@@ -2,6 +2,7 @@
 import { useEffect, useRef } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
+import { TYPOGRAPHY_EVENT } from "../theme/typographyRuntime";
 import "@xterm/xterm/css/xterm.css";
 
 type Props = {
@@ -13,6 +14,14 @@ type Props = {
 };
 
 const RESIZE_DEBOUNCE_MS = 140;
+const DEFAULT_MONO = 'ui-monospace, "SFMono-Regular", Menlo, monospace';
+
+function terminalTypeface(): { family: string; size: number } {
+  const styles = getComputedStyle(document.documentElement);
+  const family = styles.getPropertyValue("--font-code").trim() || DEFAULT_MONO;
+  const parsed = Number.parseFloat(styles.getPropertyValue("--terminal-font-size"));
+  return { family, size: Number.isFinite(parsed) ? parsed : 12 };
+}
 
 export function TerminalPane({ tabId, getBuffer, subscribe, onInput, onResize }: Props) {
   const container = useRef<HTMLDivElement>(null);
@@ -20,11 +29,12 @@ export function TerminalPane({ tabId, getBuffer, subscribe, onInput, onResize }:
   useEffect(() => {
     const element = container.current;
     if (!element) return;
+    const typeface = terminalTypeface();
     const terminal = new Terminal({
       convertEol: false,
       cursorBlink: true,
-      fontFamily: 'ui-monospace, "SFMono-Regular", Menlo, monospace',
-      fontSize: 12,
+      fontFamily: typeface.family,
+      fontSize: typeface.size,
       lineHeight: 1.25,
       scrollback: 5000,
       theme: {
@@ -73,6 +83,13 @@ export function TerminalPane({ tabId, getBuffer, subscribe, onInput, onResize }:
       typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => scheduleFit());
     observer?.observe(element);
     window.addEventListener("resize", scheduleFit);
+    const onTypography = () => {
+      const next = terminalTypeface();
+      terminal.options.fontSize = next.size;
+      terminal.options.fontFamily = next.family;
+      applyFit();
+    };
+    window.addEventListener(TYPOGRAPHY_EVENT, onTypography);
     terminal.focus();
 
     return () => {
@@ -81,6 +98,7 @@ export function TerminalPane({ tabId, getBuffer, subscribe, onInput, onResize }:
       input.dispose();
       observer?.disconnect();
       window.removeEventListener("resize", scheduleFit);
+      window.removeEventListener(TYPOGRAPHY_EVENT, onTypography);
       window.clearTimeout(timer);
       window.clearTimeout(first);
       terminal.dispose();

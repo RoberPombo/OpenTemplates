@@ -127,9 +127,10 @@ describe("overrides de atajos", () => {
 
   test("ignora ids desconocidos y conserva el orden del catálogo", () => {
     const bindings = effectiveKeybindings({ "no.existe": { key: "x", mod: true } });
+    const assigned = KEYBINDINGS.filter((binding) => binding.shortcut !== undefined);
 
-    expect(bindings).toHaveLength(KEYBINDINGS.length);
-    expect(bindings.map((binding) => binding.id)).toEqual(KEYBINDINGS.map((binding) => binding.id));
+    expect(bindings).toHaveLength(assigned.length);
+    expect(bindings.map((binding) => binding.id)).toEqual(assigned.map((binding) => binding.id));
   });
 });
 

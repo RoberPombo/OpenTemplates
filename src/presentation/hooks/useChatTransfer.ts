@@ -67,6 +67,7 @@ export function useChatTransfer({
         if (result.status === "exists") {
           const overwrite = await root.confirm.confirm(
             `Ya existe un archivo en ${result.path}. ¿Sobrescribirlo?`,
+            { title: "Sobrescribir archivo", confirmLabel: "Sobrescribir", tone: "danger" },
           );
           if (!overwrite) return;
           result = await root.sessionFiles.save({ suggestedName, contents, overwrite: true });

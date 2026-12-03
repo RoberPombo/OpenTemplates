@@ -153,7 +153,7 @@ export function recoverRace(race: Race, bootId: string, at: number): Race {
       ? {
           ...run,
           status: "failed" as const,
-          error: "La app se cerró durante la carrera.",
+          error: "La app se cerró durante la arena.",
           waitingFor: null,
           endedAt: run.endedAt ?? at,
         }

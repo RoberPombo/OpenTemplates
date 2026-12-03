@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Bootstrap, Workspace } from "../types";
 
@@ -32,15 +32,11 @@ vi.mock("../presentation/components/WorkspaceView", () => ({
     server,
     starting,
     onStart,
-    onStop,
-    onDelete,
   }: {
     workspace: Workspace;
     server?: unknown;
     starting: boolean;
     onStart: () => void;
-    onStop: () => void;
-    onDelete: () => void;
   }) => (
     <div>
       <span>view:{workspace.name}</span>
@@ -49,8 +45,6 @@ vi.mock("../presentation/components/WorkspaceView", () => ({
         {starting ? ":starting" : ""}
       </span>
       <button onClick={onStart}>start</button>
-      <button onClick={onStop}>stop</button>
-      <button onClick={onDelete}>delete</button>
     </div>
   ),
 }));
@@ -267,7 +261,8 @@ describe("App — ciclo de vida", () => {
     apiMock.stopWorkspace.mockResolvedValue(undefined);
     renderApp();
     await screen.findByText("state:live");
-    await user.click(screen.getByText("stop"));
+    fireEvent.contextMenu(screen.getByText("Primero"));
+    await user.click(await screen.findByRole("menuitem", { name: "Parar workspace" }));
     expect(await screen.findByText("state:off")).toBeInTheDocument();
     expect(apiMock.stopWorkspace).toHaveBeenCalledWith("w1");
   });
@@ -295,10 +290,11 @@ describe("App — ciclo de vida", () => {
 describe("App — borrado con política", () => {
   test("adhoc: confirma y borra; la selección salta al siguiente", async () => {
     const user = userEvent.setup();
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     renderApp();
     await screen.findByText("view:Primero");
-    await user.click(screen.getByText("delete"));
+    fireEvent.contextMenu(screen.getByText("Primero"));
+    await user.click(await screen.findByRole("menuitem", { name: /Eliminar workspace/ }));
+    await user.click(await screen.findByRole("button", { name: "Eliminar" }));
     await waitFor(() => expect(screen.queryByText("Primero")).toBeNull());
     expect(apiMock.deleteWorkspace).toHaveBeenCalledWith("w1", {
       removeWorktree: false,
@@ -306,7 +302,6 @@ describe("App — borrado con política", () => {
     });
     expect(screen.getByText("view:Segundo")).toBeInTheDocument();
     expect(localStorage.getItem("opentemplates:selected")).toBe("w2");
-    confirm.mockRestore();
   });
 
   test("worktree sucio: doble confirmación activa force", async () => {
@@ -318,28 +313,28 @@ describe("App — borrado con política", () => {
       branch: "dev",
       path: "/wt",
     });
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     renderApp();
     await screen.findByText("view:Segundo");
-    await user.click(screen.getByText("delete"));
+    fireEvent.contextMenu(screen.getByText("Segundo"));
+    await user.click(await screen.findByRole("menuitem", { name: /Eliminar workspace/ }));
+    await user.click(await screen.findByRole("button", { name: "Eliminar" }));
+    await user.click(await screen.findByRole("button", { name: "Eliminar" }));
     await waitFor(() => expect(screen.queryByText("Segundo")).toBeNull());
-    expect(confirm).toHaveBeenCalledTimes(2);
     expect(apiMock.deleteWorkspace).toHaveBeenCalledWith("w2", {
       removeWorktree: true,
       force: true,
     });
-    confirm.mockRestore();
   });
 
   test("confirmación rechazada no borra", async () => {
     const user = userEvent.setup();
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     renderApp();
     await screen.findByText("view:Primero");
-    await user.click(screen.getByText("delete"));
+    fireEvent.contextMenu(screen.getByText("Primero"));
+    await user.click(await screen.findByRole("menuitem", { name: /Eliminar workspace/ }));
+    await user.click(await screen.findByRole("button", { name: "Cancelar" }));
     expect(screen.getByText("view:Primero")).toBeInTheDocument();
     expect(apiMock.deleteWorkspace).not.toHaveBeenCalled();
-    confirm.mockRestore();
   });
 });
 
@@ -375,14 +370,12 @@ describe("App — paleta de comandos", () => {
     expect(await screen.findByRole("dialog", { name: "Paleta de comandos" })).toBeInTheDocument();
   });
 
-  test("el botón discreto de comandos también la abre", async () => {
-    const user = userEvent.setup();
+  test("Comandos ya no ocupa la barra lateral; Ajustes sigue ahí", async () => {
     renderApp();
     await screen.findByText("view:Primero");
 
-    await user.click(screen.getByText("Comandos"));
-
-    expect(screen.getByRole("dialog", { name: "Paleta de comandos" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Comandos" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Ajustes" })).toBeInTheDocument();
   });
 });
 

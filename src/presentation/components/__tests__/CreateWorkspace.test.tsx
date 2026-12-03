@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CreateWorkspace } from "../CreateWorkspace";
 import { AppProvider } from "../../context/AppContext";
@@ -144,9 +144,9 @@ describe("CreateWorkspace — wizard", () => {
     const user = userEvent.setup();
     const { onClose } = setup();
 
-    expect(screen.getByRole("dialog", { name: "Nuevo workspace" })).toHaveFocus();
-    await user.tab();
-    expect(screen.getByRole("button", { name: "Cerrar" })).toHaveFocus();
+    const dialog = screen.getByRole("dialog", { name: "Nuevo workspace" });
+    expect(dialog).toBeInTheDocument();
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
 
     await user.click(screen.getByRole("button", { name: "Siguiente" }));
     await user.click(screen.getByRole("button", { name: "Crear perfil" }));

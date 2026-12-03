@@ -19,6 +19,7 @@ import {
   type RaceRunStatus,
 } from "../../domain/race/races";
 import { Button } from "./ui";
+import { Modal } from "./ui/Modal";
 
 type Props = {
   race: Race;
@@ -85,151 +86,143 @@ export function RaceView({
   );
 
   return (
-    <div className="modal-backdrop">
-      <dialog open className="modal race-modal" aria-labelledby="race-title">
-        <header className="modal-head race-head">
-          <div className="race-head-copy">
-            <div className="row">
-              <h2 id="race-title">Carrera de modelos</h2>
-              <span className={`race-status ${status}`}>{RACE_STATUS_LABELS[status]}</span>
-            </div>
-            <p className="race-prompt-summary" title={race.prompt}>
-              {race.prompt}
-            </p>
-            <p className="muted small-text">
-              {`${totals.finished}/${totals.total} terminadas · ${formatCost(totals.cost)} · ${formatTokens(
-                totals.tokens.input + totals.tokens.output,
-              )} tokens · ${totals.files} ficheros `}
-              <span className="race-add">+{totals.additions}</span>{" "}
-              <span className="race-del">−{totals.deletions}</span>
-            </p>
-            {mergeLabel && (
-              <p
-                className={`race-merge ${merge?.status ?? ""}`}
-                role={
-                  merge?.status === "conflict" || merge?.status === "failed" ? "alert" : undefined
-                }
-              >
-                {mergeLabel}
-              </p>
-            )}
-            {!merge && race.winnerRunId && !race.useWorktrees && (
-              <p className="muted small-text">
-                Las corridas compartieron la carpeta del workspace; no hay una fusión separada.
-              </p>
-            )}
-            {merging && <p className="muted small-text">Aplicando los cambios al workspace…</p>}
-            {mergeError && <p className="inline-error small-text">{mergeError}</p>}
-          </div>
-          <div className="row">
-            <Button onClick={onNewRace} disabled={!canStartAnother || busy}>
-              Nueva carrera
-            </Button>
-            <button type="button" className="ghost" aria-label="Cerrar" onClick={onClose}>
-              ×
-            </button>
-          </div>
-        </header>
-
-        <div className="modal-body race-compare">
-          {race.runs.map((run) => (
-            <article
-              key={run.id}
-              className={`race-card ${run.status} ${race.winnerRunId === run.id ? "winner" : ""}`}
-              aria-label={`Corrida de ${run.model.name}`}
+    <Modal
+      title={
+        <span className="row">
+          Arena de modelos
+          <span className={`race-status ${status}`}>{RACE_STATUS_LABELS[status]}</span>
+        </span>
+      }
+      titleId="race-title"
+      className="race-modal"
+      bodyClassName="race-compare"
+      onClose={onClose}
+      headerActions={
+        <Button onClick={onNewRace} disabled={!canStartAnother || busy}>
+          Nueva arena
+        </Button>
+      }
+      headerExtra={
+        <div className="race-head-copy">
+          <p className="race-prompt-summary" title={race.prompt}>
+            {race.prompt}
+          </p>
+          <p className="muted small-text">
+            {`${totals.finished}/${totals.total} terminadas · ${formatCost(totals.cost)} · ${formatTokens(
+              totals.tokens.input + totals.tokens.output,
+            )} tokens · ${totals.files} ficheros `}
+            <span className="race-add">+{totals.additions}</span>{" "}
+            <span className="race-del">−{totals.deletions}</span>
+          </p>
+          {mergeLabel && (
+            <p
+              className={`race-merge ${merge?.status ?? ""}`}
+              role={
+                merge?.status === "conflict" || merge?.status === "failed" ? "alert" : undefined
+              }
             >
-              <header className="race-card-head">
-                <div>
-                  <h3>{run.model.name}</h3>
-                  <span className="muted small-text">
-                    {run.model.providerID} · {run.model.id}
-                  </span>
-                </div>
-                <span className={`race-run-status ${STATUS_TONE[run.status]}`}>
-                  {runStatusLabel(run)}
-                </span>
-              </header>
-
-              <dl className="race-metrics">
-                <div>
-                  <dt>Coste</dt>
-                  <dd>{formatCost(run.cost)}</dd>
-                </div>
-                <div>
-                  <dt>Duración</dt>
-                  <dd>{formatDuration(runDuration(run)) || "—"}</dd>
-                </div>
-                <div>
-                  <dt>Tokens</dt>
-                  <dd>{formatTokens(run.tokens.input + run.tokens.output)}</dd>
-                </div>
-                <div>
-                  <dt>Cambios</dt>
-                  <dd>
-                    {run.changes
-                      ? `${run.changes.files} ficheros +${run.changes.additions} −${run.changes.deletions}`
-                      : "—"}
-                  </dd>
-                </div>
-              </dl>
-
-              <p className={`race-run-summary ${run.error ? "error" : ""}`}>{runHeadline(run)}</p>
-
-              <p className="muted small-text race-run-where" title={run.directory}>
-                {run.worktree ? "worktree" : "carpeta del workspace"} · {run.directory}
-                {run.branch ? ` · rama base ${run.branch}` : ""}
-              </p>
-              {run.cleanupError && (
-                <p className="inline-error small-text">Limpieza: {run.cleanupError}</p>
-              )}
-
-              <footer className="race-card-actions">
-                <Button
-                  className="small"
-                  disabled={!run.sessionId}
-                  onClick={() => onOpenSession(run)}
-                >
-                  Abrir sesión
-                </Button>
-                <Button className="small" disabled={!run.sessionId} onClick={() => onOpenDiff(run)}>
-                  Ver diff
-                </Button>
-                {canChooseWinner(run) && (
-                  <Button
-                    variant="primary"
-                    size="small"
-                    disabled={busy}
-                    onClick={() => onKeepWinner(run)}
-                  >
-                    Quedarse con esta
-                  </Button>
-                )}
-                {mergeable?.id === run.id && (
-                  <Button className="small" disabled={busy} onClick={onRetryMerge}>
-                    {merge ? "Reintentar fusión" : "Fusionar en el workspace"}
-                  </Button>
-                )}
-                {run.status !== "winner" && run.status !== "discarded" && (
-                  <Button
-                    className="small danger-text"
-                    disabled={busy}
-                    onClick={() => onDiscard(run)}
-                  >
-                    Descartar
-                  </Button>
-                )}
-              </footer>
-            </article>
-          ))}
+              {mergeLabel}
+            </p>
+          )}
+          {!merge && race.winnerRunId && !race.useWorktrees && (
+            <p className="muted small-text">
+              Las corridas compartieron la carpeta del workspace; no hay una fusión separada.
+            </p>
+          )}
+          {merging && <p className="muted small-text">Aplicando los cambios al workspace…</p>}
+          {mergeError && <p className="inline-error small-text">{mergeError}</p>}
         </div>
-
-        <footer className="modal-foot">
+      }
+      footer={
+        <>
           <span className="muted small-text">
             Las sesiones de las corridas se abren en el chat; el panel de cambios muestra su diff.
           </span>
           <Button onClick={onClose}>Cerrar</Button>
-        </footer>
-      </dialog>
-    </div>
+        </>
+      }
+    >
+      {race.runs.map((run) => (
+        <article
+          key={run.id}
+          className={`race-card ${run.status} ${race.winnerRunId === run.id ? "winner" : ""}`}
+          aria-label={`Corrida de ${run.model.name}`}
+        >
+          <header className="race-card-head">
+            <div>
+              <h3>{run.model.name}</h3>
+              <span className="muted small-text">
+                {run.model.providerID} · {run.model.id}
+              </span>
+            </div>
+            <span className={`race-run-status ${STATUS_TONE[run.status]}`}>
+              {runStatusLabel(run)}
+            </span>
+          </header>
+
+          <dl className="race-metrics">
+            <div>
+              <dt>Coste</dt>
+              <dd>{formatCost(run.cost)}</dd>
+            </div>
+            <div>
+              <dt>Duración</dt>
+              <dd>{formatDuration(runDuration(run)) || "—"}</dd>
+            </div>
+            <div>
+              <dt>Tokens</dt>
+              <dd>{formatTokens(run.tokens.input + run.tokens.output)}</dd>
+            </div>
+            <div>
+              <dt>Cambios</dt>
+              <dd>
+                {run.changes
+                  ? `${run.changes.files} ficheros +${run.changes.additions} −${run.changes.deletions}`
+                  : "—"}
+              </dd>
+            </div>
+          </dl>
+
+          <p className={`race-run-summary ${run.error ? "error" : ""}`}>{runHeadline(run)}</p>
+
+          <p className="muted small-text race-run-where" title={run.directory}>
+            {run.worktree ? "worktree" : "carpeta del workspace"} · {run.directory}
+            {run.branch ? ` · rama base ${run.branch}` : ""}
+          </p>
+          {run.cleanupError && (
+            <p className="inline-error small-text">Limpieza: {run.cleanupError}</p>
+          )}
+
+          <footer className="race-card-actions">
+            <Button className="small" disabled={!run.sessionId} onClick={() => onOpenSession(run)}>
+              Abrir sesión
+            </Button>
+            <Button className="small" disabled={!run.sessionId} onClick={() => onOpenDiff(run)}>
+              Ver diff
+            </Button>
+            {canChooseWinner(run) && (
+              <Button
+                variant="primary"
+                size="small"
+                disabled={busy}
+                onClick={() => onKeepWinner(run)}
+              >
+                Quedarse con esta
+              </Button>
+            )}
+            {mergeable?.id === run.id && (
+              <Button className="small" disabled={busy} onClick={onRetryMerge}>
+                {merge ? "Reintentar fusión" : "Fusionar en el workspace"}
+              </Button>
+            )}
+            {run.status !== "winner" && run.status !== "discarded" && (
+              <Button className="small danger-text" disabled={busy} onClick={() => onDiscard(run)}>
+                Descartar
+              </Button>
+            )}
+          </footer>
+        </article>
+      ))}
+    </Modal>
   );
 }

@@ -249,7 +249,10 @@ describe("ChangesPanel — commit y push", () => {
     await user.type(message, "feat: cambia a");
     await user.click(screen.getByRole("button", { name: "Commit" }));
     await waitFor(() => expect(git.commit).toHaveBeenCalledWith("/tmp/demo", "feat: cambia a"));
-    expect(confirm.confirm).toHaveBeenCalledWith(expect.stringContaining("b.txt"));
+    expect(confirm.confirm).toHaveBeenCalledWith(
+      expect.stringContaining("b.txt"),
+      expect.anything(),
+    );
   });
 
   test("un hook que falla muestra la salida y no hace push", async () => {

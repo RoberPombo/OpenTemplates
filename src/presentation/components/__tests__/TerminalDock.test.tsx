@@ -33,12 +33,8 @@ function setup(initial = [] as ReturnType<typeof makeTerminalInfo>[]) {
 }
 
 describe("TerminalDock — estados", () => {
-  test("sin terminales muestra el vacío y crea una con el cwd del proyecto", async () => {
-    const user = userEvent.setup();
+  test("al abrir sin terminales crea una automáticamente con el cwd del proyecto", async () => {
     const { fake } = setup();
-
-    expect(await screen.findByText(/No hay terminales/)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Nueva terminal" }));
 
     expect(await screen.findByRole("tab", { name: "Terminal 1" })).toBeInTheDocument();
     expect(fake.create).toHaveBeenCalledWith(
@@ -50,6 +46,17 @@ describe("TerminalDock — estados", () => {
         expect.objectContaining({ ptyID: "pty_1", cursor: null }),
       ),
     );
+  });
+
+  test("al cerrar la única terminal no se crea otra sola", async () => {
+    const user = userEvent.setup();
+    const { fake } = setup();
+    await screen.findByRole("tab", { name: "Terminal 1" });
+
+    await user.click(screen.getByRole("button", { name: "Cerrar Terminal 1" }));
+
+    expect(await screen.findByText(/No hay terminales/)).toBeInTheDocument();
+    expect(fake.create).toHaveBeenCalledTimes(1);
   });
 
   test("lista los PTY existentes y reconecta el activo", async () => {

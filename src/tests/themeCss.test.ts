@@ -5,12 +5,19 @@ import { THEME_TOKEN_NAMES, themeVariable } from "../domain/theme/themes";
 
 const css = readFileSync("src/styles.css", "utf8");
 
-/** Custom properties que no son del tema (las pone Base UI en tiempo de ejecución). */
+/** Custom properties que no son del tema (Base UI en runtime y tipografía). */
 const RUNTIME_VARIABLES = new Set([
   "--anchor-width",
   "--available-width",
   "--available-height",
   "--radius",
+  "--font-ui",
+  "--font-code",
+  "--ui-font-scale",
+  "--chat-font-scale",
+  "--ui-font-weight",
+  "--terminal-font-size",
+  "--code-font-size",
 ]);
 
 function usedVariables(): string[] {

@@ -213,7 +213,7 @@ describe("SettingsDialog — repos", () => {
 
     await user.click(screen.getByRole("button", { name: "Quitar" }));
 
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Repo"));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Repo"), expect.anything());
     expect(remove).toHaveBeenCalledWith("r1");
     expect(onReposChanged).toHaveBeenCalledWith([repo]);
   });
@@ -307,7 +307,7 @@ describe("SettingsDialog — contextos", () => {
 
     await user.click(screen.getByRole("button", { name: "Liberar 2.0 kB" }));
 
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("1 contexto"));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("1 contexto"), expect.anything());
     expect(deleteContexts).toHaveBeenCalledWith(["contexto-sin-uso"]);
     expect(await screen.findByText(/Se liberaron 2\.0 kB en 1 contexto/)).toBeInTheDocument();
     await waitFor(() => expect(contextCandidates).toHaveBeenCalledTimes(2));

@@ -99,7 +99,7 @@ describe("RaceView", () => {
 
     expect(screen.getByText("en curso")).toBeInTheDocument();
     expect(screen.getByText(/0\/2 terminadas/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Nueva carrera" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Nueva arena" })).toBeDisabled();
 
     for (const name of ["Claude", "GPT"]) {
       const card = screen.getByRole("article", { name: `Corrida de ${name}` });
@@ -131,7 +131,7 @@ describe("RaceView", () => {
     ).toBeInTheDocument();
 
     expect(screen.getByText(/0\/2 terminadas/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Nueva carrera" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Nueva arena" })).toBeDisabled();
   });
 
   test("una corrida fallida enseña el error, no ofrece ganar y no oculta a las demás", () => {
@@ -182,7 +182,7 @@ describe("RaceView", () => {
 
     expect(screen.getByText(/2\/2 terminadas/)).toBeInTheDocument();
     expect(screen.queryByText("ganadora elegida")).toBeNull();
-    expect(screen.getByRole("button", { name: "Nueva carrera" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Nueva arena" })).toBeEnabled();
 
     const claude = screen.getByRole("article", { name: "Corrida de Claude" });
     const gpt = screen.getByRole("article", { name: "Corrida de GPT" });
@@ -203,7 +203,7 @@ describe("RaceView", () => {
     expect(within(winner).getByText("ganadora")).toBeInTheDocument();
     expect(screen.getByText("ganadora elegida")).toBeInTheDocument();
     expect(screen.getByText(/2\/2 terminadas/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Nueva carrera" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Nueva arena" })).toBeEnabled();
     expect(within(winner).queryByRole("button", { name: "Quedarse con esta" })).toBeNull();
     expect(within(winner).queryByRole("button", { name: "Descartar" })).toBeNull();
     expect(within(winner).getByRole("button", { name: "Abrir sesión" })).toBeEnabled();
@@ -263,7 +263,7 @@ describe("RaceView", () => {
     race = discardRun(race, race.runs[1].id, 3500);
     setup(race);
     expect(screen.getByText(/1\/2 terminadas/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Nueva carrera" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Nueva arena" })).toBeDisabled();
   });
 
   test("una corrida descartada queda marcada y ya no ofrece ganar ni descartar", () => {

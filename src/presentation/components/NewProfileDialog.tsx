@@ -7,8 +7,8 @@ import { useState } from "react";
 import type { ProfileManifest } from "../../types";
 import { errorText } from "../../domain/shared";
 import { quickProfileId } from "../../domain/workspace/wizard";
-import { useDialogDismiss } from "../hooks/useDialogDismiss";
 import { Button, TextInput } from "./ui";
+import { Modal } from "./ui/Modal";
 
 export type NewProfileInput = {
   manifest: ProfileManifest;
@@ -36,7 +36,6 @@ export function NewProfileDialog({
   onOpenAdvanced,
   onClose,
 }: Props) {
-  const dismiss = useDialogDismiss(onClose);
   const [name, setName] = useState("");
   const [model, setModel] = useState("");
   const [duplicate, setDuplicate] = useState(false);
@@ -109,102 +108,83 @@ export function NewProfileDialog({
   }
 
   return (
-    <div
-      className="modal-backdrop"
-      role="presentation"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <dialog
-        open
-        className="modal new-profile-dialog"
-        aria-modal="true"
-        aria-labelledby="new-profile-title"
-        onKeyDown={dismiss}
-      >
-        <header className="modal-head">
-          <div>
-            <h2 id="new-profile-title">Nuevo perfil</h2>
-            <p className="muted small-text">
-              Elige nombre y modelo. Los agentes, skills y MCPs se ajustan en Ajustes → Perfiles.
-            </p>
-          </div>
-          <button type="button" className="ghost" aria-label="Cerrar" onClick={onClose}>
-            ×
-          </button>
-        </header>
-
-        <div className="modal-body">
-          <label className="field" htmlFor="new-profile-name">
-            <span>Nombre</span>
-            <TextInput
-              id="new-profile-name"
-              autoFocus
-              value={name}
-              placeholder="Backend, revisión, observabilidad…"
-              onChange={(event) => setName(event.target.value)}
-            />
-          </label>
-
-          <label className="field" htmlFor="new-profile-model">
-            <span>Modelo (opcional)</span>
-            <TextInput
-              id="new-profile-model"
-              list="new-profile-models"
-              value={model}
-              placeholder="anthropic/claude-sonnet-5-5"
-              onChange={(event) => setModel(event.target.value)}
-            />
-          </label>
-          <datalist id="new-profile-models">
-            {suggestions.map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-          </datalist>
-
-          <label className={`check ${duplicate ? "on" : ""}`} htmlFor="new-profile-duplicate">
-            <input
-              id="new-profile-duplicate"
-              type="checkbox"
-              aria-label="Duplicar el perfil actual"
-              checked={duplicate}
-              disabled={!duplicateAvailable}
-              onChange={(event) => toggleDuplicate(event.target.checked)}
-            />
-            <span className="check-main">
-              <span className="check-title" id="new-profile-duplicate-title">
-                {sourceProfile ? `Duplicar «${sourceProfile.name}»` : "Duplicar el perfil actual"}
-              </span>
-              <span className="check-sub">
-                {duplicateAvailable
-                  ? "Copia agentes, skills, MCPs, comandos, plugins, modelos, permisos e instrucciones."
-                  : "No hay un perfil activo que duplicar."}
-              </span>
-            </span>
-          </label>
-
-          {error && (
-            <p className="inline-error" role="alert">
-              {error}
-            </p>
-          )}
-        </div>
-
-        <footer className="modal-foot">
+    <Modal
+      title="Nuevo perfil"
+      description="Elige nombre y modelo. Los agentes, skills y MCPs se ajustan en Ajustes → Perfiles."
+      titleId="new-profile-title"
+      className="new-profile-dialog"
+      onClose={onClose}
+      footer={
+        <>
           {onOpenAdvanced && (
             <Button className="modal-advanced" onClick={onOpenAdvanced}>
               Más opciones en Ajustes
             </Button>
           )}
-          <Button onClick={onClose}>Cancelar</Button>
-          <Button variant="primary" disabled={busy || !name.trim()} onClick={() => void submit()}>
-            {busy ? "Guardando…" : "Crear y usar"}
-          </Button>
-        </footer>
-      </dialog>
-    </div>
+          <span className="row">
+            <Button onClick={onClose}>Cancelar</Button>
+            <Button variant="primary" disabled={busy || !name.trim()} onClick={() => void submit()}>
+              {busy ? "Guardando…" : "Crear y usar"}
+            </Button>
+          </span>
+        </>
+      }
+    >
+      <label className="field" htmlFor="new-profile-name">
+        <span>Nombre</span>
+        <TextInput
+          id="new-profile-name"
+          autoFocus
+          value={name}
+          placeholder="Backend, revisión, observabilidad…"
+          onChange={(event) => setName(event.target.value)}
+        />
+      </label>
+
+      <label className="field" htmlFor="new-profile-model">
+        <span>Modelo (opcional)</span>
+        <TextInput
+          id="new-profile-model"
+          list="new-profile-models"
+          value={model}
+          placeholder="anthropic/claude-sonnet-5-5"
+          onChange={(event) => setModel(event.target.value)}
+        />
+      </label>
+      <datalist id="new-profile-models">
+        {suggestions.map((item) => (
+          <option key={item} value={item}>
+            {item}
+          </option>
+        ))}
+      </datalist>
+
+      <label className={`check ${duplicate ? "on" : ""}`} htmlFor="new-profile-duplicate">
+        <input
+          id="new-profile-duplicate"
+          type="checkbox"
+          aria-label="Duplicar el perfil actual"
+          checked={duplicate}
+          disabled={!duplicateAvailable}
+          onChange={(event) => toggleDuplicate(event.target.checked)}
+        />
+        <span className="check-main">
+          <span className="check-title" id="new-profile-duplicate-title">
+            {sourceProfile ? `Duplicar «${sourceProfile.name}»` : "Duplicar el perfil actual"}
+          </span>
+          <span className="check-sub">
+            {duplicateAvailable
+              ? "Copia agentes, skills, MCPs, comandos, plugins, modelos, permisos e instrucciones."
+              : "No hay un perfil activo que duplicar."}
+          </span>
+        </span>
+      </label>
+
+      {error && (
+        <p className="inline-error" role="alert">
+          {error}
+        </p>
+      )}
+    </Modal>
   );
 }

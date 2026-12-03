@@ -69,7 +69,7 @@ function setup(overrides: Partial<React.ComponentProps<typeof RaceDialog>> = {})
 }
 
 async function chooseModels(user: ReturnType<typeof userEvent.setup>, names: RegExp[]) {
-  await user.click(screen.getByRole("combobox", { name: "Modelos de la carrera" }));
+  await user.click(screen.getByRole("combobox", { name: "Modelos de la arena" }));
   for (const name of names) {
     await user.click(await screen.findByRole("option", { name }));
   }
@@ -81,14 +81,12 @@ describe("RaceDialog", () => {
     const user = userEvent.setup();
     const { onClose, onLaunch } = setup();
 
-    expect(screen.getByRole("dialog", { name: "Nueva carrera" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Nueva arena" })).toBeInTheDocument();
     expect(screen.getByLabelText("Encargo")).toBeInTheDocument();
     expect(
-      await screen.findByRole("combobox", { name: "Modelos de la carrera" }),
+      await screen.findByRole("combobox", { name: "Modelos de la arena" }),
     ).toBeInTheDocument();
-    expect(
-      await screen.findByRole("combobox", { name: "Agente de la carrera" }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("combobox", { name: "Agente de la arena" })).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "Un worktree por corrida" })).toBeInTheDocument();
 
     await user.keyboard("{Escape}");
@@ -99,7 +97,7 @@ describe("RaceDialog", () => {
   test("exige encargo y al menos dos modelos antes de lanzar", async () => {
     const user = userEvent.setup();
     const { onLaunch } = setup();
-    const launch = screen.getByRole("button", { name: "Lanzar carrera" });
+    const launch = screen.getByRole("button", { name: "Lanzar arena" });
     expect(launch).toBeDisabled();
 
     await user.type(screen.getByLabelText("Encargo"), "Arregla el formulario");
@@ -143,7 +141,7 @@ describe("RaceDialog", () => {
     const { onClose } = setup({ onLaunch });
     await user.type(screen.getByLabelText("Encargo"), "Haz algo");
     await chooseModels(user, [/Claude/, /GPT/]);
-    await user.click(screen.getByRole("button", { name: "Lanzar carrera" }));
+    await user.click(screen.getByRole("button", { name: "Lanzar arena" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("No hay proyecto");
     expect(onClose).not.toHaveBeenCalled();
     expect(onLaunch).toHaveBeenCalled();

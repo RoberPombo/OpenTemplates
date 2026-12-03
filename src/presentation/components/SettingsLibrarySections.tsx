@@ -140,7 +140,13 @@ export function ReposSection({
   }
 
   async function removeRepo(repo: Repo) {
-    if (!(await composition.confirm.confirm(`¿Quitar el repositorio «${repo.name}» de la app?`)))
+    if (
+      !(await composition.confirm.confirm(`¿Quitar el repositorio «${repo.name}» de la app?`, {
+        title: "Quitar repositorio",
+        confirmLabel: "Quitar",
+        tone: "danger",
+      }))
+    )
       return;
     try {
       setBusy(true);
@@ -414,6 +420,7 @@ export function ProfilesSection({
     if (
       !(await composition.confirm.confirm(
         `¿Borrar el perfil «${draft.name}»? Los workspaces existentes conservan su selección congelada.`,
+        { title: "Borrar perfil", confirmLabel: "Borrar", tone: "danger" },
       ))
     ) {
       return;
