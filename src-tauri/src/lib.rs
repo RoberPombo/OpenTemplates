@@ -95,6 +95,8 @@ pub fn run() {
             feature_runner::start_feature_step_runner,
             feature_runner::feature_runner_status,
             feature_runner::stop_feature_runner,
+            feature_runner::feature_instructions,
+            feature_runner::save_feature_instructions,
             commands::list_profiles,
             commands::save_profile,
             commands::duplicate_profile,

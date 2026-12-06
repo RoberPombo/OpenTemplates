@@ -1,4 +1,5 @@
 /** Detalle de una feature: alcance, worktrees y grafo de pasos. */
+import { useEffect, useState } from "react";
 import type { Feature, FeatureStatus } from "../../domain/features/model";
 import { featureProgress } from "../../domain/features/model";
 import type { FeatureArtifact, FeatureRunnerInfo } from "../../domain/features/coordinator";
@@ -22,6 +23,8 @@ type Props = {
   stepBusyId: string | null;
   onProvision: () => void;
   onSaveArtifact: (name: string, content: string) => Promise<unknown>;
+  onLoadInstructions: (id: string) => Promise<string>;
+  onSaveInstructions: (id: string, content: string) => Promise<unknown>;
   onReloadArtifacts: () => Promise<unknown>;
   onLaunchCoordinator: (profileId: string | null) => Promise<unknown>;
   onStopCoordinator: () => Promise<unknown>;
@@ -51,6 +54,70 @@ const KIND_LABEL: Record<Feature["kind"], string> = {
   chore: "Chore",
 };
 
+function FeatureInstructions({
+  feature,
+  onLoad,
+  onSave,
+}: {
+  feature: Feature;
+  onLoad: (id: string) => Promise<string>;
+  onSave: (id: string, content: string) => Promise<unknown>;
+}) {
+  const [text, setText] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    void onLoad(feature.id)
+      .then((value) => {
+        if (alive) setText(value);
+        return undefined;
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [onLoad, feature.id]);
+
+  async function save() {
+    setSaving(true);
+    setError(null);
+    try {
+      await onSave(feature.id, text);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section className="feature-panel">
+      <div className="section-head">
+        <h3>Instrucciones del worktree</h3>
+        <span className="muted small-text">comunes a la raíz y a los targets</span>
+      </div>
+      <textarea
+        className="text-area"
+        rows={5}
+        value={text}
+        placeholder="Hechos y reglas de esta feature; se añaden al AGENTS.md de cada worktree…"
+        onChange={(event) => setText(event.target.value)}
+      />
+      <div className="row">
+        <button className="ghost" onClick={() => void save()} disabled={saving}>
+          {saving ? "Guardando…" : "Guardar instrucciones"}
+        </button>
+      </div>
+      {error && <div className="inline-error">{error}</div>}
+      <p className="muted small-text">
+        Cambian la huella de cada worktree; se aplican al reiniciar el coordinador o el paso.
+      </p>
+    </section>
+  );
+}
+
 export function FeatureView({
   feature,
   artifacts,
@@ -66,6 +133,8 @@ export function FeatureView({
   stepBusyId,
   onProvision,
   onSaveArtifact,
+  onLoadInstructions,
+  onSaveInstructions,
   onReloadArtifacts,
   onLaunchCoordinator,
   onStopCoordinator,
@@ -119,6 +188,12 @@ export function FeatureView({
       {error && <div className="inline-error feature-error">{error}</div>}
 
       <p className="feature-brief-text">{feature.brief || "Sin objetivo escrito."}</p>
+
+      <FeatureInstructions
+        feature={feature}
+        onLoad={onLoadInstructions}
+        onSave={onSaveInstructions}
+      />
 
       <CoordinatorPanel
         feature={feature}

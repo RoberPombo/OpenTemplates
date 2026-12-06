@@ -3,13 +3,15 @@
 ## Decisión
 
 Un **contexto** es la config materializada de una huella (MCPs, skills, plugins e
-instrucciones) para una raíz de proyecto. Un **workspace** es el frente de trabajo
-sobre esa raíz; las **sesiones** son los trabajadores y eligen perfil y agente.
+instrucciones) para una carpeta de worktree. Un **workspace** es el frente de
+trabajo sobre esa carpeta; las **sesiones** son los trabajadores y eligen perfil
+(rol) y agente.
 
 El aislamiento es **estricto y por contexto**: un proceso de opencode por huella
-(la huella ya incluye la raíz del proyecto). Dos sesiones o perfiles con la misma
-huella comparten servidor, DB y config; solo se diferencian en el agente. El modelo
-completo está en `docs/modelo-templates-repos.md`.
+(la huella ya incluye la carpeta del worktree). Dos sesiones o roles del mismo
+worktree comparten servidor, DB y config; solo se diferencian en el agente y en el
+recorte de lo que ve el modelo. El modelo completo está en
+`docs/modelo-templates-repos.md`.
 
 Verificado contra opencode **v2.3.0** (`/opt/OpenChamber/resources/opencode-cli/opencode`).
 
@@ -135,9 +137,9 @@ La biblioteca de skills de la app escanea como mínimo:
   las importa con `OPENCODE_DB=<contexto> opencode auth import --standalone`. El
   import solo añade las que faltan (no pisa las que el contexto ya refrescó); si
   falla, se anota un aviso en `logs/server.log` y el contexto sigue sin ellas.
-- Cada contexto tiene su propia DB; los workspaces y sesiones que comparten huella
-  comparten DB y lista de sesiones. Cambiar de perfil con la misma huella no cambia
-  de DB.
+- Cada contexto tiene su propia DB; las sesiones del mismo worktree comparten DB y
+  lista de sesiones. Cambiar de rol no cambia de contexto ni de DB; la base y las
+  instrucciones del worktree sí cambian la huella.
 - Ambos procesos calculan el mismo `projectID` (misma carpeta). La app usa su propio
   `workspaceId`/`contextId` como clave de UI, no el `projectID` de opencode.
 - Mover una sesión entre contextos se hace exportando e importando
@@ -257,7 +259,7 @@ aislado del contexto. Cerrar el dock no lo mata: solo cierra el WebSocket.
 - **Puerto**: reservar el puerto en Rust y pasarlo; hay una carrera mínima entre
   liberar y arrancar. Alternativa: `--port 0` si el binario lo soporta (pendiente de
   verificar) y leer el puerto de stdout.
-- **Coste**: N procesos y N bases de datos, uno por huella y raíz, no por sesión.
+- **Coste**: N procesos y N bases de datos, uno por worktree, no por sesión ni rol.
   Las DB nuevas empiezan vacías; no se copia la DB global de 3.8 GB.
 
 ## MVP

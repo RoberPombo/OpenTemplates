@@ -26,6 +26,8 @@ describe("FeatureView", () => {
         error={null}
         onProvision={() => {}}
         onSaveArtifact={async () => undefined}
+        onLoadInstructions={async () => ""}
+        onSaveInstructions={async () => undefined}
         onReloadArtifacts={async () => undefined}
         onLaunchCoordinator={async () => undefined}
         onStopCoordinator={async () => undefined}
@@ -67,6 +69,8 @@ describe("FeatureView", () => {
         error={null}
         onProvision={onProvision}
         onSaveArtifact={async () => undefined}
+        onLoadInstructions={async () => ""}
+        onSaveInstructions={async () => undefined}
         onReloadArtifacts={async () => undefined}
         onLaunchCoordinator={async () => undefined}
         onStopCoordinator={async () => undefined}
@@ -99,6 +103,8 @@ describe("FeatureView", () => {
         error={null}
         onProvision={onProvision}
         onSaveArtifact={async () => undefined}
+        onLoadInstructions={async () => ""}
+        onSaveInstructions={async () => undefined}
         onReloadArtifacts={async () => undefined}
         onLaunchCoordinator={async () => undefined}
         onStopCoordinator={async () => undefined}
@@ -147,6 +153,8 @@ describe("FeatureView", () => {
         error={null}
         onProvision={() => {}}
         onSaveArtifact={async () => undefined}
+        onLoadInstructions={async () => ""}
+        onSaveInstructions={async () => undefined}
         onReloadArtifacts={async () => undefined}
         onLaunchCoordinator={async () => undefined}
         onStopCoordinator={async () => undefined}
@@ -181,6 +189,8 @@ describe("FeatureView", () => {
         error="Bootstrap obligatorio «.env»: falta .env en el checkout principal."
         onProvision={() => {}}
         onSaveArtifact={async () => undefined}
+        onLoadInstructions={async () => ""}
+        onSaveInstructions={async () => undefined}
         onReloadArtifacts={async () => undefined}
         onLaunchCoordinator={async () => undefined}
         onStopCoordinator={async () => undefined}

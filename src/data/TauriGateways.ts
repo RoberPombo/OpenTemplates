@@ -385,4 +385,12 @@ export class TauriFeatureGateway implements FeatureGateway {
   stopRunner(id: string): Promise<void> {
     return call(api.stopFeatureRunner(id));
   }
+
+  instructions(id: string): Promise<string> {
+    return call(api.featureInstructions(id));
+  }
+
+  saveInstructions(id: string, content: string): Promise<Feature> {
+    return call(api.saveFeatureInstructions(id, content));
+  }
 }

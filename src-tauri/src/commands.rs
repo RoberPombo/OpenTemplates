@@ -2689,6 +2689,7 @@ mod tests {
             flow: "standard".into(),
             status: "confirmed".into(),
             brief: "demo".into(),
+            instructions: String::new(),
             issue: None,
             directory: data_dir
                 .join("features/feat-borrar")

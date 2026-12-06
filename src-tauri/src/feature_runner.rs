@@ -238,7 +238,10 @@ async fn start_runner(
         chosen.ok_or_else(|| "Crea un perfil antes de lanzar la sesión.".to_string())?;
     let manifest = manifest_of(state, &profile_id)?
         .ok_or_else(|| format!("El perfil '{profile_id}' no existe"))?;
-    let (role_lock, mut warnings) = profiles::freeze(&manifest, &state.profiles_root())?;
+    let (mut role_lock, mut warnings) = profiles::freeze(&manifest, &state.profiles_root())?;
+    if !feature.instructions.trim().is_empty() {
+        role_lock.agents_md = Some(feature.instructions.clone());
+    }
 
     // La base es del worktree. El primer rol la siembra; los demás solo suman
     // agentes, comandos, plugins y filtros sin tocar MCPs, skills ni instrucciones.
@@ -443,6 +446,50 @@ pub async fn stop_feature_runner(
     runner::stop_owner(state, Owner::Feature(feature_id)).await
 }
 
+/// Instrucciones comunes de la feature: se pintan en el AGENTS.md de todos sus
+/// worktrees.
+#[tauri::command]
+pub fn feature_instructions(
+    state: State<'_, AppState>,
+    feature_id: String,
+) -> Result<String, String> {
+    Ok(feature_of(&state, &feature_id)?.instructions)
+}
+
+#[tauri::command]
+pub fn save_feature_instructions(
+    state: State<'_, AppState>,
+    feature_id: String,
+    content: String,
+) -> Result<Feature, String> {
+    let mut feature = feature_of(&state, &feature_id)?;
+    feature.instructions = content.trim().to_string();
+    feature.updated_at = now_ms();
+    let instructions =
+        (!feature.instructions.trim().is_empty()).then(|| feature.instructions.clone());
+
+    // Las bases ya creadas recogen la capa nueva; el próximo arranque recalcula
+    // la huella y migra la DB.
+    let mut worktrees: Vec<Option<String>> = vec![None];
+    worktrees.extend(feature.targets.iter().map(|target| Some(target.id.clone())));
+    for target_id in worktrees {
+        let dir = target_state_dir(&state.data_dir, &feature.id, target_id.as_deref());
+        if let Some(mut lock) = profiles::read_lock(&dir) {
+            lock.agents_md = instructions.clone();
+            profiles::write_lock(&dir, &lock)?;
+        }
+    }
+
+    {
+        let mut features = state.features.lock().map_err(|_| "estado bloqueado")?;
+        if let Some(existing) = features.iter_mut().find(|item| item.id == feature.id) {
+            *existing = feature.clone();
+        }
+    }
+    state.save()?;
+    Ok(feature)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -456,6 +503,7 @@ mod tests {
             flow: "standard".into(),
             status: "running".into(),
             brief: "demo".into(),
+            instructions: String::new(),
             issue: None,
             directory: "/data/features/feat-1".into(),
             root: Some(FeatureRoot {

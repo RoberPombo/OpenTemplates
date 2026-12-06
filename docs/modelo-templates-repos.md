@@ -6,73 +6,84 @@
 
 ## Idea
 
-Cuatro piezas declarativas y dos instancias:
+Seis piezas declarativas y dos instancias:
 
 - **Proyecto**: uno o más repos con una raíz común. Un repo suelto es un proyecto de
   un solo repo; un multirepo es un proyecto cuya raíz los contiene.
 - **Repositorio**: proyecto git añadido a la app, con su remoto y rama principal.
-- **Perfil** (hoy `template`): paquete de rol. Define agentes (prompt, modelo, tools,
-  permisos), comandos, skills, MCPs y plugins, más las instrucciones base. No
-  pertenece a un repo.
-- **Huella de contexto**: valor derivado del perfil (y del repo donde se aplica) que
-  identifica exactamente lo que opencode carga en un servidor. No se edita.
+- **Base del worktree**: lo que el proceso opencode carga en esa carpeta: MCPs,
+  skills, plugins e instrucciones (la capa del worktree del AGENTS.md combinado).
+  Se siembra desde un perfil al crear el worktree y, a partir de ahí, es suya.
+- **Perfil** (hoy `template`): preset de rol. Define agentes, modelo y el recorte
+  de skills/MCPs por agente. No abre contexto propio ni cambia la base del
+  worktree cuando se elige en una sesión.
+- **Huella de contexto**: valor derivado de la carpeta del worktree, su base y el
+  AGENTS.md combinado. Identifica exactamente lo que opencode carga en un
+  servidor. No se edita.
 - **Workspace**: frente de trabajo sobre un proyecto: carpeta, rama, modo e issue.
-  Ya no lleva un perfil obligatorio.
-- **Sesión**: el trabajador concreto. Elige perfil y agente, y aporta su brief.
+  Su base es la del worktree.
+- **Sesión**: el trabajador concreto. Elige perfil (rol) y agente dentro de la
+  base del worktree, y aporta su brief.
 
 El repo nunca elige el perfil. El mismo repo puede tener sesiones de backend,
-frontend y métricas con perfiles distintos.
+frontend y métricas con perfiles distintos, todas sobre la base del worktree.
 
 ## Regla de aislamiento
 
-Un servidor opencode por **huella**. La huella ya incluye la raíz del proyecto, así
-que varias sesiones comparten servidor si su contexto materializado es idéntico.
+Un servidor opencode por **worktree**. La huella incluye la carpeta del worktree,
+su base (MCPs, skills, plugins e instrucciones) y el AGENTS.md combinado. Varias
+sesiones y roles del mismo worktree comparten servidor y DB.
 
 | Cambia… | ¿Servidor nuevo? |
 |---|---|
-| Prompt, agente, modelo, permisos del agente | No |
-| Skills, MCPs, plugins, AGENTS.md base | Sí (cambia la huella) |
-| Worktree dentro del mismo repo | No: mismo servidor, `location.directory` distinto |
+| Perfil, agente, modelo o recorte de skills/MCPs por agente | No: se recarga en caliente |
+| Worktree | Sí: su carpeta entra en la huella |
+| MCPs, skills o plugins de la base | Sí (cambia la huella) |
+| Instrucciones del worktree o AGENTS.md del repo | Sí (cambia la huella) |
 | Otro repo sin raíz común | Sí |
 
 Casos concretos:
 
-- Dos trabajadores iguales → dos sesiones, un servidor.
-- Backend y frontend que solo difieren en cómo trabajan → un servidor, dos agentes.
-- Backend con Postgres y frontend sin él → dos huellas, dos servidores.
-- Varias ramas del mismo repo → un servidor, sesiones con directorios distintos
-  (ya verificado con el multi-run).
+- Coordinador y varios trabajadores del mismo worktree → un servidor.
+- Backend y frontend que solo difieren en lo que ven → un servidor, dos agentes.
+- Backend con Postgres y un rol que no lo usa → el MCP sigue conectado en la base,
+  pero el agente lo deniega y el modelo no ve sus tools.
+- Varias ramas del mismo repo → un worktree por rama, un servidor por worktree.
+- Un multirepo con raíz y dos targets → tres worktrees, tres servidores como
+  máximo (raíz + cada target), nunca uno por paso ni por rol.
 
-No se comparte un superset de MCPs y skills con permisos por agente para evitar el
-servidor extra: el MCP sigue conectado y la tool sigue anunciada al modelo. Es
-justo el ruido que este corte quiere quitar.
+El superset vive en la base del worktree y cada agente recorta lo que ve con
+permisos (`skill` y `<server>_*`). Así se evita el ruido de tools en el modelo sin
+multiplicar procesos.
 
 ## Qué entra en la huella
 
 | Capa | Contenido | ¿En la huella? | Dónde vive |
 |---|---|---|---|
-| Base de contexto | MCPs habilitados y su config, plugins, allowlist de skills (`permissions`), AGENTS.md combinado (global + perfil + repo + issue) | **Sí** | config dir del contexto |
-| Rol | agentes (prompt, modelo, tools, permisos propios, temperatura) y comandos | No | `agents/`, `commands/` del contexto |
+| Base del worktree | MCPs, plugins, allowlist de skills, AGENTS.md combinado (global + worktree + repo + issue) | **Sí** | config dir del contexto |
+| Rol | agentes (prompt, modelo, permisos propios) y recorte por agente (skills y MCPs que ve) | No | `agents/` y `agents` de la config |
 | Brief | Objetivo de la sesión, issue, notas | No | Sesión |
 
-`huella = sha256(json normalizado)` de la capa base **más la raíz del proyecto**
-(el checkout principal, no el worktree), incluido el texto materializado del
-AGENTS.md y del `profile.lock.json`. Así la huella identifica un contexto completo y
-dos repos distintos nunca colisionan. El **modelo no entra** en la huella: se pasa
-en cada `session.create` y el de la config del contexto queda solo como fallback.
+`huella = sha256(json normalizado)` de la capa base **más la carpeta del worktree**
+(no el checkout principal), incluido el texto materializado del AGENTS.md y del
+`profile.lock.json`. El **modelo y el recorte por agente no entran**: se eligen por
+sesión, se recargan en caliente y no cambian lo que opencode carga al arrancar.
 El algoritmo se versiona (`huella-v1`) para poder invalidar todo al cambiar el
 formato.
 
 Corolario: las instrucciones específicas de rol van en el **prompt del agente**,
-nunca en el AGENTS.md base. Si backend y frontend solo difieren en método de
-trabajo, comparten huella y servidor. Si difieren en skills o MCPs, no.
+nunca en las instrucciones del worktree. Lo que comparten todos los roles del
+worktree (hechos, rama, acuerdos, restricciones) va en la capa del worktree.
 
 ## Anatomía de un perfil
+
+Un perfil ya no es la base del contexto: es el preset que la siembra y el rol que
+se elige por sesión.
 
 ```
 <appdata>/profiles/<profile-id>/
 ├── profile.json
-├── AGENTS.md                  # instrucciones base propias del perfil
+├── AGENTS.md                  # se copia a la base al crear el worktree
 ├── agents/<id>.md             # roles: prompt, modelo, tools, permisos
 ├── commands/<id>.md           # prompts propios
 ├── skills/<id>/SKILL.md       # skills propias
@@ -85,7 +96,7 @@ trabajo, comparten huella y servidor. Si difieren en skills o MCPs, no.
   "id": "backend",
   "name": "Backend",
   "description": "API, tests y revisión",
-  "version": 3,
+  "version": 4,
   "agents": ["reviewer", "planner"],        // de la biblioteca global
   "skills": ["testing", "clean-architecture"],
   "mcps": ["context-mode", "postgres"],
@@ -93,37 +104,48 @@ trabajo, comparten huella y servidor. Si difieren en skills o MCPs, no.
   "plugins": ["guard"],
   "model": "anthropic/claude-sonnet-5-5",
   "tools": { "bash": true },
-  "permissions": []
+  "permissions": [],
+  "agentFilters": {
+    "reviewer": { "skills": ["clean-architecture"], "mcps": [] },
+    "planner": { "skills": [], "mcps": [] }
+  }
 }
 ```
 
-La **biblioteca global** son los MCPs, skills, agentes, comandos y plugins que ya
-existen en `~/.config/opencode`. El perfil selecciona de ahí y puede añadir los
-suyos. No se duplica lo instalado; los assets propios viven en su carpeta.
+- `skills` y `mcps` son la semilla de la base del worktree; después de crearlo,
+  editarlos aquí no cambia ese worktree hasta «Reaplicar perfil».
+- `agentFilters` recorta por agente lo que ve el modelo. `null` o ausente = toda
+  la base. Se escribe como reglas `deny` en la config del contexto; no cambia la
+  huella ni abre otro servidor.
+- La **biblioteca global** son los MCPs, skills, agentes, comandos y plugins que
+  ya existen en `~/.config/opencode`. El perfil selecciona de ahí y puede añadir
+  los suyos. No se duplica lo instalado; los assets propios viven en su carpeta.
 
 ## Materialización por huella
 
 ```
 <appdata>/contexts/<huella>/
 ├── xdg/opencode/
-│   ├── opencode.json          # modelo por defecto, mcp.servers, skills, permissions, tools, plugin
-│   ├── AGENTS.md              # combinado: global + perfil + repo + issue
-│   ├── agents/                # symlinks: globales + perfil (perfil gana)
-│   ├── commands/              # symlinks: globales + perfil (perfil gana)
+│   ├── opencode.json          # base del worktree + recorte por agente
+│   ├── AGENTS.md              # combinado: global + worktree + repo + issue
+│   ├── agents/                # symlinks: unión de agentes de los roles usados
+│   ├── commands/              # symlinks: globales + perfiles
 │   └── plugins/               # symlinks de los plugins seleccionados
-├── opencode.db                # sesiones de este contexto
-├── profile.lock.json          # selección congelada que produjo la huella
+├── opencode.db                # sesiones de este worktree
+├── profile.lock.json          # base congelada: MCPs, skills, plugins, agentes, instrucciones
 └── logs/server.log            # stdout/stderr, sin password
 ```
 
-- El contexto se crea una vez; los workspaces y sesiones de la misma huella lo
-  reutilizan.
-- `profile.lock.json` congela la selección: editar un perfil no cambia contextos
-  existentes hasta "Reaplicar".
-- Reaplicar recalcula la huella. Si cambia, se crea otro contexto: las sesiones
-  nuevas van allí y las vivas siguen en el suyo hasta reiniciar.
-- Si dos perfiles del mismo repo comparten huella, comparten config dir, DB y
-  servidor; solo cambian el agente elegido por sesión.
+- El contexto se crea una vez por worktree; todas sus sesiones lo reutilizan.
+- `profile.lock.json` en `workspaces/<id>/` (o en `.runner/` de la feature) es la
+  base congelada. Editar la base o las instrucciones cambia la huella; la DB del
+  contexto anterior se copia al nuevo para conservar las sesiones.
+- Elegir otro perfil en una sesión no reescribe la base: solo suma sus agentes,
+  comandos, plugins y filtros al lock y recarga la config. La huella no cambia.
+- «Reaplicar perfil» vuelve a tomar MCPs y skills del perfil, pero conserva las
+  instrucciones del worktree y los agentes que hayan sumado otros roles.
+- Si cambia la base o las instrucciones, el contexto es nuevo: las sesiones vivas
+  siguen en el anterior hasta reiniciar; las nuevas van al nuevo con la DB copiada.
 
 ## Repos e instrucciones
 
@@ -135,36 +157,37 @@ suyos. No se duplica lo instalado; los assets propios viven en su carpeta.
   ni cambian la huella. Ver `docs/modelo-features.md`.
 - Si el workspace nace de una issue, se escribe `ISSUE.md` en la carpeta del
   proyecto y se referencia desde el AGENTS.md combinado.
-- **Multirepo**: si hay raíz común, un solo proyecto y un solo `cwd`; las sesiones
-  seleccionan qué subcarpetas entran en su brief. Si no hay raíz común, un proyecto
-  por repo y servidores separados: un proceso no sirve dos raíces de forma limpia.
-- **Worktrees**: se crean con `git worktree add`; las sesiones usan su carpeta como
-  `location.directory` dentro del mismo servidor. Compartir AGENTS.md y DB es lo
-  deseado para comparar ramas. Si un worktree modifica sus AGENTS.md respecto a la
-  raíz, la huella cambia y ese contexto se separa.
+- **Instrucciones del worktree**: capa propia entre las globales y las del repo.
+  Se editan en Ajustes → Perfil → «Instrucciones del worktree» y sirven para los
+  hechos y reglas de ese worktree, no para un rol concreto.
+- **Multirepo**: si hay raíz común, un solo proyecto y un solo `cwd` por worktree;
+  las sesiones seleccionan qué subcarpetas entran en su brief. Si no hay raíz
+  común, un proyecto por repo y servidores separados.
+- **Worktrees**: se crean con `git worktree add`; cada uno tiene su contexto, su
+  DB y sus instrucciones. Dos worktrees del mismo repo ya no comparten servidor.
 
 ## Flujo de creación
 
 1. Añadir repo o proyecto.
 2. Elegir modo: principal, worktree o desde issue.
 3. Nombre, rama y brief.
-4. Elegir perfil y agente (por defecto el de ajustes).
-5. Al abrir la primera sesión, materializar la huella y arrancar su servidor si no
-   existe.
-6. Abrir otra sesión con otro perfil: si su huella coincide, comparte servidor; si
-   no, se levanta uno nuevo sobre la misma raíz.
+4. Elegir perfil para sembrar la base y agente por defecto (el de ajustes).
+5. Al abrir la primera sesión, materializar la huella y arrancar el servidor del
+   worktree.
+6. Abrir otra sesión con otro rol: si su base ya está en el lock, comparte el
+   servidor; solo se suman sus agentes y filtros.
 
 ## UI
 
 - **Proyectos**: repos, raíz, rama principal.
-- **Perfiles**: lista y editor (AGENTS.md base, selección de agentes/skills/MCPs/
-  prompts/plugins, modelo y permisos).
+- **Perfiles**: lista y editor (agentes, skills, MCPs, prompts, plugins, modelo,
+  permisos, recorte por agente y AGENTS.md que siembra la base).
 - **Workspaces**: lista agrupada por proyecto, estado live/parado y sesiones dentro.
-- **Nueva sesión / perfil activo**: un selector de perfil en la cabecera del
-  workspace arranca (o reutiliza) el contexto de ese perfil y cambia la lista de
-  sesiones; cada contexto guarda sus propias sesiones, modelo y agente elegidos.
-  Badge «comparte servidor con…» cuando la huella coincide con otro workspace.
-- **Ajustes del workspace**: perfil por defecto, ruta, rama, issue y reaplicar.
+  La cabecera elige rol; varias sesiones del mismo worktree comparten servidor.
+- **Ajustes del workspace**: base (MCPs y skills), instrucciones del worktree,
+  modelo, issue y reaplicar. La base es del worktree; el rol no la cambia.
+- **Perfiles/roles**: el recorte por agente se edita en «Qué ve cada agente»; sin
+  tocar nada, el agente hereda toda la base.
 
 ## Persistencia
 
@@ -172,45 +195,54 @@ suyos. No se duplica lo instalado; los assets propios viven en su carpeta.
 <appdata>/repos.json
 <appdata>/profiles.json        # manifiestos; assets en profiles/<id>/
 <appdata>/workspaces.json      # projectId, repoId, modo, path, rama, issue, defaultProfileId
+<appdata>/workspaces/<id>/profile.lock.json   # base del worktree
+<appdata>/features/<id>/.runner/profile.lock.json              # base de la raíz
+<appdata>/features/<id>/.runner/targets/<target>/profile.lock.json  # base de cada target
 <appdata>/contexts/<huella>/   # config materializada, lock, DB y logs
 ```
 
-## Migración desde el modelo actual
+## Migración desde el modelo anterior
 
 1. `templates.json` → `profiles.json`; el manifiesto se mantiene y se le añade
-   `baseAgents`.
+   `agentFilters`.
 2. `workspace.templateId` → `defaultProfileId`; `template.lock.json` →
    `profile.lock.json`.
-3. Al arrancar, calcular la huella de cada workspace existente y materializar su
-   contexto una vez. Los workspaces con la misma huella comparten contexto.
-4. Mover un workspace vivo a un contexto compartido exige reiniciar su servidor;
-   no se borra nada hasta que el nuevo arranque correctamente.
+3. Al arrancar, cada workspace usa su `profile.lock.json` como base. Si no existe,
+   se siembra desde su perfil.
+4. La huella pasa de la raíz del repo a la carpeta del worktree. Al cambiar, la DB
+   del contexto anterior se copia al nuevo; las sesiones no se pierden.
+5. Las features usan una base por worktree (raíz y cada target). La base antigua
+   por paso se descarta y se siembra desde el perfil del primer paso del target.
 
 ## Fases
 
 1. Huella y store de contextos (`contexts/<huella>`), reutilización y reinicio
-   limpio.
+   limpio. Entregado.
 2. Perfiles: CRUD sobre `profiles.json`, renombrado desde templates y modelo fuera
-   de la huella (se elige por sesión).
-3. Proyectos y repos: agrupación y raíz.
-4. Workspaces sin perfil obligatorio.
-5. Sesión con perfil y agente; servidor por huella.
-6. Worktrees e issues.
-7. AGENTS.md combinado y reaplicar perfil.
-8. UI de contextos activos, GC manual y suspensión. El GC manual y la suspensión
-   por inactividad están entregados (Ajustes → Sistema → Contextos).
+   de la huella. Entregado.
+3. Proyectos y repos: agrupación y raíz. Entregado.
+4. Workspaces sin perfil obligatorio. Entregado.
+5. Sesión con perfil y agente; servidor por huella. Entregado.
+6. Worktrees e issues. Entregado.
+7. AGENTS.md combinado y reaplicar perfil. Entregado; ahora incluye la capa del
+   worktree.
+8. UI de contextos activos, GC manual y suspensión. Entregado.
+9. Base por worktree, un servidor por worktree y recorte por agente. Entregado.
 
 ## Decisiones
 
 Cerradas:
 
-1. El perfil no se asocia al repo ni al workspace: se elige por **sesión**.
-2. El aislamiento se mide por **huella**: MCPs + skills + plugins + instrucciones.
-   Nada de superset con permisos por agente.
-3. El rol fino (prompt, modelo, tools) es un **agente** dentro de la huella.
-4. Un servidor por huella; los worktrees comparten servidor vía
-   `location.directory`.
-5. Huella congelada por contexto y reaplicación explícita.
+1. El perfil se asocia a la **sesión** (rol); no al repo ni al worktree.
+2. El aislamiento se mide por **huella** y la huella es del **worktree**. Varios
+   roles del mismo worktree comparten servidor.
+3. El rol fino (prompt, modelo, permisos y recorte) es un **agente** dentro de la
+   base del worktree.
+4. La base (MCPs, skills, plugins e instrucciones) es del worktree, no del perfil.
+5. El superset de la base se recorta por agente con permisos; el MCP sigue
+   conectado pero sus tools no se anuncian al modelo del rol que no las usa.
+6. Huella congelada por contexto y reaplicación explícita; la DB se migra cuando
+   cambia la huella.
 
 Abiertas:
 
@@ -220,3 +252,4 @@ Abiertas:
 2. Recolección automática de contextos sin dueños. La suspensión de contextos
    inactivos ya está entregada y conserva dueños; el GC sigue siendo manual.
 3. GitLab como segundo proveedor de issues.
+4. Editor de la base y de las instrucciones por target dentro del panel de feature.

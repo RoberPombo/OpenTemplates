@@ -613,6 +613,10 @@ pub struct Feature {
     pub status: String,
     #[serde(default)]
     pub brief: String,
+    /// Capa de instrucciones común a todos los worktrees de la feature. Se
+    /// escribe en sus AGENTS.md combinados, no en el prompt de cada paso.
+    #[serde(default)]
+    pub instructions: String,
     #[serde(default)]
     pub issue: Option<IssueRef>,
     pub directory: String,

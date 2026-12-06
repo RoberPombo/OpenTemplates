@@ -64,6 +64,9 @@ export const api = {
     invoke<FeatureRunnerInfo>("start_feature_runner", { featureId: id, profileId }),
   startFeatureStepRunner: (id: string, stepId: string, profileId: string | null) =>
     invoke<FeatureRunnerInfo>("start_feature_step_runner", { featureId: id, stepId, profileId }),
+  featureInstructions: (id: string) => invoke<string>("feature_instructions", { featureId: id }),
+  saveFeatureInstructions: (id: string, content: string) =>
+    invoke<Feature>("save_feature_instructions", { featureId: id, content }),
   featureRunnerStatus: (id: string) =>
     invoke<FeatureRunnerInfo | null>("feature_runner_status", { featureId: id }),
   stopFeatureRunner: (id: string) => invoke<void>("stop_feature_runner", { featureId: id }),

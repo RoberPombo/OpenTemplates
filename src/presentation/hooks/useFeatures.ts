@@ -152,6 +152,22 @@ export function useFeatures(defaultProfileId: string | null = null) {
     [root, upsert],
   );
 
+  const readInstructions = useCallback(
+    (id: string): Promise<string> => root.features.instructions(id),
+    [root],
+  );
+
+  const saveInstructions = useCallback(
+    async (id: string, content: string): Promise<Feature> => {
+      setError(null);
+      const feature = await root.features.saveInstructions(id, content);
+      upsert(feature);
+      setNotice("Instrucciones guardadas; se aplican al reiniciar los worktrees.");
+      return feature;
+    },
+    [root, upsert],
+  );
+
   const provision = useCallback(
     async (id: string): Promise<FeatureProvisionOutcome> => {
       setBusyId(id);
@@ -419,6 +435,8 @@ export function useFeatures(defaultProfileId: string | null = null) {
     clearSelection: () => setSelectedId(null),
     reloadArtifacts: reloadSelectedArtifacts,
     start,
+    readInstructions,
+    saveInstructions,
     provision,
     launchCoordinator,
     stopCoordinator,

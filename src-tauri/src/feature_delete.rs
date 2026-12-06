@@ -319,6 +319,7 @@ mod tests {
             flow: "standard".into(),
             status: "confirmed".into(),
             brief: "demo".into(),
+            instructions: String::new(),
             issue: None,
             directory: root.join("features/feat-1").to_string_lossy().to_string(),
             root: Some(FeatureRoot {
