@@ -324,4 +324,29 @@ mod tests {
 
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn migrate_db_copies_the_previous_context_database() {
+        let dir = std::env::temp_dir().join(format!(
+            "opentemplates-context-migrate-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let previous = context_dir(&dir, "old");
+        fs::create_dir_all(&previous).unwrap();
+        fs::write(previous.join("opencode.db"), b"sqlite").unwrap();
+        let target = context_dir(&dir, "new");
+        fs::create_dir_all(&target).unwrap();
+
+        let mut warnings = Vec::new();
+        migrate_db(&dir, Some("old"), &target, &mut warnings);
+        assert_eq!(fs::read(target.join("opencode.db")).unwrap(), b"sqlite");
+        assert!(warnings.is_empty());
+
+        // Nunca pisa una DB que ya existe.
+        fs::write(target.join("opencode.db"), b"nueva").unwrap();
+        migrate_db(&dir, Some("old"), &target, &mut warnings);
+        assert_eq!(fs::read(target.join("opencode.db")).unwrap(), b"nueva");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
