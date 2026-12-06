@@ -1151,9 +1151,30 @@ pub fn reapply_profile(state: State<'_, AppState>, id: String) -> Result<ConfigO
 
     let workspace_dir = ensure_workspace_dir(&state.data_dir, &id);
     let (mut lock, mut warnings) = profiles::freeze(&manifest, &state.profiles_root())?;
-    // Las instrucciones son del worktree: reaplicar el perfil no las pisa.
-    if let Some(instructions) = profiles::read_lock(&workspace_dir).and_then(|base| base.agents_md) {
-        lock.agents_md = Some(instructions);
+    // Reaplicar actualiza MCPs y skills, pero conserva las instrucciones del
+    // worktree y los agentes que hayan sumado otros roles.
+    if let Some(previous) = profiles::read_lock(&workspace_dir) {
+        if let Some(instructions) = previous.agents_md {
+            lock.agents_md = Some(instructions);
+        }
+        for agent in previous.agents {
+            if !lock.agents.iter().any(|item| item.id == agent.id) {
+                lock.agents.push(agent);
+            }
+        }
+        for command in previous.commands {
+            if !lock.commands.iter().any(|item| item.id == command.id) {
+                lock.commands.push(command);
+            }
+        }
+        for plugin in previous.plugins {
+            if !lock.plugins.iter().any(|item| item.id == plugin.id) {
+                lock.plugins.push(plugin);
+            }
+        }
+        for (id, filter) in previous.agent_filters {
+            lock.agent_filters.entry(id).or_insert(filter);
+        }
     }
     profiles::write_lock(&workspace_dir, &lock)?;
 
@@ -1407,6 +1428,19 @@ pub async fn start_profile(
     applied.plugins = base.plugins.clone();
     applied.model = role_lock.model.clone();
     applied.models = role_lock.models.clone();
+    {
+        let mut workspaces = state.workspaces.lock().map_err(|_| "estado bloqueado")?;
+        if let Some(stored) = workspaces.iter_mut().find(|item| item.id == workspace_id) {
+            stored.mcp_names = applied.mcp_names.clone();
+            stored.skills = applied.skills.clone();
+            stored.agents = applied.agents.clone();
+            stored.commands = applied.commands.clone();
+            stored.plugins = applied.plugins.clone();
+            stored.model = applied.model.clone();
+            stored.models = applied.models.clone();
+            stored.updated_at = now_ms();
+        }
+    }
 
     let (global, global_error) = config::read_global_config();
     let global_dir = config::global_config_dir();
