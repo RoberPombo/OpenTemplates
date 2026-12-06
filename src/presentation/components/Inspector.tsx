@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useAppContext } from "../context/AppContext";
 import { useBudgetAlerts } from "../hooks/useBudgetAlerts";
 import { useInspectorData } from "../hooks/useInspectorData";
@@ -20,7 +20,7 @@ import {
   type UsageRange,
 } from "../../domain/chat/usage";
 import type { ChatServer } from "../../domain/repositories/ChatGateway";
-import type { ServerInfo, SkillRef, Workspace } from "../../types";
+import type { AgentFilter, ServerInfo, SkillRef, Workspace } from "../../types";
 import { ChangesPanel } from "./ChangesPanel";
 import { FilesPanel } from "./FilesPanel";
 
@@ -81,6 +81,7 @@ export function Inspector({
   const {
     project,
     session,
+    identity,
     usage,
     models,
     statuses,
@@ -101,6 +102,32 @@ export function Inspector({
     usageRange,
     active: tab === "resumen",
   });
+
+  const [agentFilter, setAgentFilter] = useState<AgentFilter | null>(null);
+  const activeAgent = identity?.agent ?? null;
+  const activeProfileId = identity?.profileId ?? workspace.profileId ?? null;
+
+  useEffect(() => {
+    let alive = true;
+    if (!activeAgent || !activeProfileId) {
+      // oxlint-disable-next-line react/set-state-in-effect -- sin agente no hay recorte que mostrar
+      setAgentFilter(null);
+      return;
+    }
+    void root.profiles
+      .list()
+      .then((items) => {
+        const profile = items.find((item) => item.id === activeProfileId);
+        if (alive) setAgentFilter(profile?.agentFilters?.[activeAgent] ?? null);
+        return undefined;
+      })
+      .catch(() => {
+        if (alive) setAgentFilter(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [root, activeAgent, activeProfileId]);
 
   useBudgetAlerts({
     root,
@@ -152,6 +179,12 @@ export function Inspector({
   const enabledSkills = activeSkills.filter(
     (skill) => !workspace.disabledSkills.includes(skill.id),
   );
+  // El recorte del perfil es por agente; el panel enseña lo que ve el agente de
+  // la sesión abierta, no solo la base del worktree.
+  const skillAllowed = (id: string) => !agentFilter?.skills || agentFilter.skills.includes(id);
+  const mcpAllowed = (name: string) => !agentFilter?.mcps || agentFilter.mcps.includes(name);
+  const visibleMcps = enabledMcps.filter(mcpAllowed);
+  const visibleSkills = enabledSkills.filter((skill) => skillAllowed(skill.id));
 
   async function saveDisabled(disabledMcps: string[], disabledSkills: string[]) {
     const outcome = await root.workspaces.setDisabled({
@@ -208,28 +241,92 @@ export function Inspector({
     }
   }
 
+  /** Guarda el recorte del agente en su perfil y lo aplica al worktree abierto. */
+  async function saveAgentFilter(next: AgentFilter | null) {
+    const agent = activeAgent;
+    const profileId = activeProfileId;
+    if (!agent || !profileId) return;
+    setError(null);
+    try {
+      const profiles = await root.profiles.list();
+      const profile = profiles.find((item) => item.id === profileId);
+      if (!profile) throw new Error(`El perfil '${profileId}' ya no existe.`);
+      const filters = { ...(profile.agentFilters ?? {}) };
+      if (next === null || (next.skills === undefined && next.mcps === undefined)) {
+        delete filters[agent];
+      } else {
+        filters[agent] = next;
+      }
+      await root.profiles.save({ ...profile, agentFilters: filters });
+      await root.workspaces.startProfile(workspace.id, profileId);
+      setAgentFilter(next);
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+
+  async function setSkillVisible(skill: SkillRef, visible: boolean) {
+    const base = activeSkills.map((item) => item.id);
+    const current = agentFilter?.skills ?? base;
+    const next = visible
+      ? [...new Set([...current, skill.id])]
+      : current.filter((id) => id !== skill.id);
+    const skills =
+      next.length === base.length && base.every((id) => next.includes(id)) ? undefined : next;
+    await saveAgentFilter({ ...(agentFilter ?? {}), skills });
+  }
+
+  async function setMcpVisible(name: string, visible: boolean) {
+    const base = mcpNames;
+    const current = agentFilter?.mcps ?? base;
+    const next = visible
+      ? [...new Set([...current, name])]
+      : current.filter((item) => item !== name);
+    const mcps =
+      next.length === base.length && base.every((item) => next.includes(item)) ? undefined : next;
+    await saveAgentFilter({ ...(agentFilter ?? {}), mcps });
+  }
+
   const folder = workspace.projectPath.split("/").filter(Boolean).pop() ?? workspace.projectPath;
   const system = resources?.system;
   const budgets = usage?.budgets ?? [];
   const hasUsage = Boolean(usage?.go || budgets.length > 0);
 
   function mcpRow(name: string) {
-    const enabled = !workspace.disabledMcps.includes(name);
+    const baseEnabled = !workspace.disabledMcps.includes(name);
+    const allowed = mcpAllowed(name);
+    const visible = baseEnabled && allowed;
+    const canToggleAgent = Boolean(activeAgent);
     const status = statuses[name];
     const state = status?.state ?? "unknown";
     const action = mcpAction(state);
     const mcpError = readableMcpError(status?.error);
+
+    async function onToggle() {
+      if (!canToggleAgent) {
+        await toggleMcp(name, !baseEnabled);
+        return;
+      }
+      if (!baseEnabled) await toggleMcp(name, true);
+      if (!allowed) await setMcpVisible(name, true);
+      else if (baseEnabled) await setMcpVisible(name, false);
+    }
+
     return (
       <div className="inspector-mcp-row" key={name}>
         <div className="inspector-switch-row">
           <button
             type="button"
             role="switch"
-            aria-checked={enabled}
-            aria-label={`${enabled ? "Desactivar" : "Activar"} ${name}`}
-            className={`switch ${enabled ? "on" : ""}`}
+            aria-checked={visible}
+            aria-label={
+              canToggleAgent
+                ? `${visible ? "Ocultar" : "Mostrar"} ${name} a ${activeAgent}`
+                : `${visible ? "Desactivar" : "Activar"} ${name}`
+            }
+            className={`switch ${visible ? "on" : ""}`}
             disabled={savingMcp !== null}
-            onClick={() => void toggleMcp(name, !enabled)}
+            onClick={() => void onToggle()}
           >
             <span />
           </button>
@@ -239,7 +336,10 @@ export function Inspector({
           <span className={`mcp-status ${state}`} title={mcpStateLabel(state)}>
             {mcpStateLabel(state)}
           </span>
-          {enabled && (
+          {canToggleAgent && !allowed && (
+            <span className="muted small-text">oculta para {activeAgent}</span>
+          )}
+          {baseEnabled && (
             <button
               type="button"
               className="ghost mcp-action"
@@ -273,23 +373,44 @@ export function Inspector({
   }
 
   function skillRow(skill: SkillRef) {
-    const enabled = !workspace.disabledSkills.includes(skill.id);
+    const baseEnabled = !workspace.disabledSkills.includes(skill.id);
+    const allowed = skillAllowed(skill.id);
+    const visible = baseEnabled && allowed;
+    const canToggleAgent = Boolean(activeAgent);
+
+    async function onToggle() {
+      if (!canToggleAgent) {
+        await toggleSkill(skill, !baseEnabled);
+        return;
+      }
+      if (!baseEnabled) await toggleSkill(skill, true);
+      if (!allowed) await setSkillVisible(skill, true);
+      else if (baseEnabled) await setSkillVisible(skill, false);
+    }
+
     return (
       <div className="inspector-switch-row" key={skill.id}>
         <button
           type="button"
           role="switch"
-          aria-checked={enabled}
-          aria-label={`${enabled ? "Desactivar" : "Activar"} ${skill.id}`}
-          className={`switch ${enabled ? "on" : ""}`}
+          aria-checked={visible}
+          aria-label={
+            canToggleAgent
+              ? `${visible ? "Ocultar" : "Mostrar"} ${skill.id} a ${activeAgent}`
+              : `${visible ? "Desactivar" : "Activar"} ${skill.id}`
+          }
+          className={`switch ${visible ? "on" : ""}`}
           disabled={savingSkill !== null}
-          onClick={() => void toggleSkill(skill, !enabled)}
+          onClick={() => void onToggle()}
         >
           <span />
         </button>
         <span className="inspector-switch-label" title={skill.path}>
           {skill.id}
         </span>
+        {canToggleAgent && !allowed && (
+          <span className="muted small-text">oculta para {activeAgent}</span>
+        )}
       </div>
     );
   }
@@ -569,8 +690,8 @@ export function Inspector({
 
           <section className="inspector-section">
             <h3>Fuentes</h3>
-            <Line label="Habilidades" value={`${enabledSkills.length}/${activeSkills.length}`} />
-            <Line label="Servidores MCP" value={`${enabledMcps.length}/${mcpNames.length}`} />
+            <Line label="Habilidades" value={`${visibleSkills.length}/${activeSkills.length}`} />
+            <Line label="Servidores MCP" value={`${visibleMcps.length}/${mcpNames.length}`} />
             <Line label="Agentes" value={String(workspace.agents.length)} />
             <Line label="Plugins" value={String(workspace.plugins.length)} />
           </section>
@@ -579,7 +700,7 @@ export function Inspector({
             <h3>
               MCP
               <span className="inspector-count">
-                {enabledMcps.length}/{mcpNames.length}
+                {visibleMcps.length}/{mcpNames.length}
               </span>
             </h3>
             {mcpNames.length === 0 && (
@@ -594,7 +715,7 @@ export function Inspector({
             <h3>
               Skills
               <span className="inspector-count">
-                {enabledSkills.length}/{activeSkills.length}
+                {visibleSkills.length}/{activeSkills.length}
               </span>
             </h3>
             {activeSkills.length === 0 && (

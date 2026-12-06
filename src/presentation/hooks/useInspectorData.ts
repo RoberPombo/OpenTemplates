@@ -24,6 +24,13 @@ import {
 } from "../../domain/chat/usage";
 import type { ResourceUsage, ServerInfo, Workspace } from "../../types";
 
+export type InspectorSessionIdentity = {
+  /** Agente con el que corre la sesión; `null` si no se pudo leer. */
+  agent: string | null;
+  /** Perfil con el que se creó la sesión, si quedó anotado. */
+  profileId: string | null;
+};
+
 export type InspectorProjectSummary = {
   branch: string | null;
   files: number;
@@ -77,6 +84,7 @@ export function useInspectorData({
 }: UseInspectorDataInput) {
   const [project, setProject] = useState<InspectorProjectSummary | null>(null);
   const [session, setSession] = useState<SessionUsage | null>(null);
+  const [identity, setIdentity] = useState<InspectorSessionIdentity | null>(null);
   const [usage, setUsage] = useState<UsageLimits | null>(null);
   const [models, setModels] = useState<CatalogModel[]>([]);
   const [statuses, setStatuses] = useState<Record<string, McpServerStatus>>({});
@@ -209,6 +217,7 @@ export function useInspectorData({
   const refreshSession = useCallback(async () => {
     if (!sessionId) {
       setSession(null);
+      setIdentity(null);
       return;
     }
     try {
@@ -221,8 +230,24 @@ export function useInspectorData({
         client.session.get({ sessionID: sessionId }).catch(() => null),
       ]);
       setSession(toSessionUsage(messages.data, info));
+      let metadata: Record<string, unknown> | null = null;
+      if (typeof info?.metadata === "string") {
+        try {
+          metadata = JSON.parse(info.metadata) as Record<string, unknown>;
+        } catch {
+          metadata = null;
+        }
+      } else {
+        metadata = info?.metadata ?? null;
+      }
+      const profile = metadata?.["opentemplates.profile"] as { id?: unknown } | undefined;
+      setIdentity({
+        agent: info?.agent ?? null,
+        profileId: typeof profile?.id === "string" ? profile.id : null,
+      });
     } catch {
       setSession(null);
+      setIdentity(null);
     }
   }, [client, sessionId]);
 
@@ -319,6 +344,7 @@ export function useInspectorData({
   return {
     project,
     session,
+    identity,
     usage,
     models,
     statuses,

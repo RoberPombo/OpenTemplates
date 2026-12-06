@@ -1515,6 +1515,19 @@ fn merge_default_role(
     let (role, warnings) = profiles::freeze(&manifest, &state.profiles_root())?;
     if let Some(mut base) = profiles::read_lock(workspace_dir) {
         profiles::merge_role_into_base(&mut base, &role);
+        // Un worktree sin instrucciones propias adopta las del perfil; en cuanto
+        // tenga las suyas, mandan ellas.
+        if base
+            .agents_md
+            .as_deref()
+            .is_none_or(|text| text.trim().is_empty())
+            && let Some(instructions) = role
+                .agents_md
+                .clone()
+                .filter(|text| !text.trim().is_empty())
+        {
+            base.agents_md = Some(instructions);
+        }
         profiles::write_lock(workspace_dir, &base)?;
     }
     Ok(warnings)
