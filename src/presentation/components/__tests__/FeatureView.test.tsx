@@ -47,6 +47,7 @@ describe("FeatureView", () => {
     expect(screen.getByText("/data/features/feat-1/web")).toBeInTheDocument();
     expect(screen.getByText("Coordinación")).toBeInTheDocument();
     expect(screen.getByText("Plan · Web")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Instrucciones del worktree" })).toBeInTheDocument();
     expect(screen.getAllByText("siguiente")).toHaveLength(1);
   });
 
