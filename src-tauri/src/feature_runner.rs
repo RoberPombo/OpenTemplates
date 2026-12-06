@@ -44,16 +44,11 @@ pub fn coordinator_directory(feature: &Feature) -> PathBuf {
     }
 }
 
-/// Raíz estable para la huella: checkout principal del metarepo o la carpeta
-/// que se pase (la carpeta de la feature o el worktree sin raíz).
-fn fingerprint_root(feature: &Feature, directory: &Path) -> String {
-    let seed = feature
-        .root
-        .as_ref()
-        .map(|root| PathBuf::from(&root.repo_path))
-        .unwrap_or_else(|| directory.to_path_buf());
-    fs::canonicalize(&seed)
-        .unwrap_or(seed)
+/// Raíz estable para la huella: la carpeta del worktree. Cada worktree tiene su
+/// contexto y sus instrucciones; los pasos del mismo worktree lo comparten.
+fn fingerprint_root(_feature: &Feature, directory: &Path) -> String {
+    fs::canonicalize(directory)
+        .unwrap_or_else(|_| directory.to_path_buf())
         .to_string_lossy()
         .to_string()
 }

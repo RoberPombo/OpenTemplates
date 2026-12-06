@@ -422,15 +422,15 @@ pub fn build_agents_md(
 ) -> String {
     let mut sections: Vec<String> = Vec::new();
     sections.push(
-        "# AGENTS.md combinado\n\n<!-- Generado por OpenTemplates. No editar a mano: se regenera al arrancar o al reaplicar el perfil. -->".into(),
+        "# AGENTS.md combinado\n\n<!-- Generado por OpenTemplates. No editar a mano: se regenera al arrancar o al reaplicar la base del worktree. -->".into(),
     );
     if let Some(global) = global_md.filter(|text| !text.trim().is_empty()) {
         sections.push(format!("## Instrucciones globales\n\n{}", global.trim()));
     }
-    if let Some(template) = template_md.filter(|text| !text.trim().is_empty()) {
+    if let Some(worktree) = template_md.filter(|text| !text.trim().is_empty()) {
         sections.push(format!(
-            "## Instrucciones del perfil\n\n{}",
-            template.trim()
+            "## Instrucciones del worktree\n\n{}",
+            worktree.trim()
         ));
     }
     if !repo_files.is_empty() {
