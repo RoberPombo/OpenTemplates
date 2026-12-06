@@ -420,9 +420,17 @@ pub fn freeze_with(
         &lib.skills,
         &mut warnings,
     );
-    let (mcps, mcp_warnings) =
+    let (mut mcps, mcp_warnings) =
         resolve_mcps(&manifest.mcps, Some(&manifest.id), profiles_root, &lib.mcps);
     warnings.extend(mcp_warnings);
+
+    // Por defecto las tools de un MCP llegan al modelo a través de Code Mode.
+    // `direct_mcps` las lista directamente, a cambio de más tokens por request.
+    for name in &manifest.direct_mcps {
+        if let Some(config) = mcps.get_mut(name).and_then(Value::as_object_mut) {
+            config.insert("codemode".into(), Value::Bool(false));
+        }
+    }
 
     let lock = ProfileLock {
         profile_id: Some(manifest.id.clone()),
@@ -521,6 +529,7 @@ mod tests {
             agents: vec!["reviewer".into()],
             skills: vec!["testing".into(), "missing".into()],
             mcps: vec!["context-mode".into(), "remote".into()],
+            direct_mcps: vec![],
             commands: vec![],
             plugins: vec![],
             models: vec!["provider/model".into()],
@@ -566,6 +575,18 @@ mod tests {
             warnings.iter().any(|warning| warning.contains("missing")),
             "{warnings:?}"
         );
+        fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn direct_mcps_disable_code_mode_in_the_frozen_lock() {
+        let root = temp_dir("direct-mcps");
+        let mut manifest = manifest();
+        manifest.direct_mcps = vec!["context-mode".into()];
+
+        let (lock, _) = freeze_with(&manifest, &root, &library()).unwrap();
+
+        assert_eq!(lock.mcps["context-mode"]["codemode"], json!(false));
         fs::remove_dir_all(root).ok();
     }
 

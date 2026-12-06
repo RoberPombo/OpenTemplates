@@ -202,6 +202,10 @@ pub struct ProfileManifest {
     pub skills: Vec<String>,
     #[serde(default)]
     pub mcps: Vec<String>,
+    /// MCPs del perfil cuyas tools se listan directamente en vez de pasar por
+    /// Code Mode (`codemode: false` en la config del servidor).
+    #[serde(default)]
+    pub direct_mcps: Vec<String>,
     #[serde(default)]
     pub commands: Vec<String>,
     #[serde(default)]

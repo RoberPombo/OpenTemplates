@@ -796,12 +796,19 @@ mod tests {
             }],
             mcps: BTreeMap::from([(
                 "frozen".to_string(),
-                json!({ "type": "remote", "url": "https://frozen.example" }),
+                json!({
+                    "type": "remote",
+                    "url": "https://frozen.example",
+                    "codemode": false
+                }),
             )]),
             models: vec!["frozen/model".into()],
             model: Some("frozen/model".into()),
             tools: Some(json!({ "bash": false })),
-            permissions: vec![json!({ "action": "edit", "resource": "*", "effect": "deny" })],
+            permissions: vec![
+                json!({ "action": "edit", "resource": "*", "effect": "deny" }),
+                json!({ "action": "execute", "resource": "*", "effect": "deny" }),
+            ],
             agent_filters: BTreeMap::new(),
             agents_md: Some("template".into()),
         };
@@ -814,6 +821,7 @@ mod tests {
 
         assert!(warnings.is_empty());
         assert!(config["mcp"]["servers"].get("frozen").is_some());
+        assert_eq!(config["mcp"]["servers"]["frozen"]["codemode"], json!(false));
         assert!(config["mcp"]["servers"].get("unused").is_none());
         assert_eq!(config["model"], "frozen/model");
         assert_eq!(config["tools"]["bash"], false);
@@ -825,6 +833,9 @@ mod tests {
                 .iter()
                 .any(|rule| rule["action"] == "edit" && rule["effect"] == "deny")
         );
+        assert!(permissions.iter().any(|rule| {
+            rule["action"] == "execute" && rule["resource"] == "*" && rule["effect"] == "deny"
+        }));
     }
 
     #[test]
