@@ -310,7 +310,7 @@ describe("SettingsDialog — perfiles", () => {
     expect(screen.getByLabelText("Id")).toHaveValue("plantilla");
     expect(screen.getByLabelText("Descripción")).toBeInTheDocument();
     expect(screen.getByLabelText("Versión")).toBeInTheDocument();
-    expect(screen.getByLabelText("AGENTS.md del perfil")).toBeInTheDocument();
+    expect(screen.getByLabelText("AGENTS.md base del perfil")).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Modelos del perfil" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Modelo por defecto" })).toBeInTheDocument();
   });

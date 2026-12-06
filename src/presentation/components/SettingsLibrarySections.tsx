@@ -834,19 +834,23 @@ export function ProfilesSection({
         </section>
 
         <label className="field" htmlFor="profile-agents-md">
-          <span>AGENTS.md del perfil</span>
+          <span>AGENTS.md base del perfil</span>
           <textarea
             id="profile-agents-md"
             className="text-area"
             rows={6}
             value={agentsMd}
-            placeholder="Instrucciones propias del perfil…"
+            placeholder="Instrucciones que siembran la base del worktree…"
             onChange={(event) => {
               setAgentsMd(event.target.value);
               setProfileSaved(false);
             }}
           />
         </label>
+        <p className="muted small-text">
+          Se copia a la base al crear un worktree. En uno existente, edita sus «Instrucciones del
+          worktree» en Ajustes → Perfil, o reaplica si todavía no tiene.
+        </p>
         {profileSaved && (
           <div className="ok-box">
             Profile guardado. Reaplícalo en los workspaces que quieras actualizar.

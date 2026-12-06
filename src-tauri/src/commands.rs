@@ -1165,9 +1165,10 @@ pub fn reapply_profile(state: State<'_, AppState>, id: String) -> Result<ConfigO
     let workspace_dir = ensure_workspace_dir(&state.data_dir, &id);
     let (mut lock, mut warnings) = profiles::freeze(&manifest, &state.profiles_root())?;
     // Reaplicar actualiza MCPs y skills, pero conserva las instrucciones del
-    // worktree y los agentes que hayan sumado otros roles.
+    // worktree y los agentes que hayan sumado otros roles. Si el worktree no
+    // tiene instrucciones propias, adopta las del perfil.
     if let Some(previous) = profiles::read_lock(&workspace_dir) {
-        if let Some(instructions) = previous.agents_md {
+        if let Some(instructions) = previous.agents_md.filter(|text| !text.trim().is_empty()) {
             lock.agents_md = Some(instructions);
         }
         for agent in previous.agents {
@@ -1487,6 +1488,38 @@ pub async fn start_profile(
     Ok(info)
 }
 
+/// Suma el rol por defecto a la base en cada arranque. Solo toca lo que es del
+/// rol (agentes, comandos y recorte por agente); MCPs, skills, plugins e
+/// instrucciones siguen congelados en la base del worktree. Así editar el perfil
+/// y reiniciar basta para aplicar los filtros, sin reaplicar la base entera.
+fn merge_default_role(
+    state: &AppState,
+    workspace: &Workspace,
+    workspace_dir: &Path,
+) -> Result<Vec<String>, String> {
+    let Some(profile_id) = workspace.profile_id.as_deref() else {
+        return Ok(Vec::new());
+    };
+    let manifest = state
+        .profiles
+        .lock()
+        .map_err(|_| "estado bloqueado")?
+        .iter()
+        .find(|profile| profile.id == profile_id)
+        .cloned();
+    let Some(manifest) = manifest else {
+        return Ok(vec![format!(
+            "El perfil '{profile_id}' ya no existe; se conserva la base del worktree."
+        )]);
+    };
+    let (role, warnings) = profiles::freeze(&manifest, &state.profiles_root())?;
+    if let Some(mut base) = profiles::read_lock(workspace_dir) {
+        profiles::merge_role_into_base(&mut base, &role);
+        profiles::write_lock(workspace_dir, &base)?;
+    }
+    Ok(warnings)
+}
+
 #[tauri::command]
 pub async fn start_workspace(state: State<'_, AppState>, id: String) -> Result<ServerInfo, String> {
     let workspace = state
@@ -1499,7 +1532,11 @@ pub async fn start_workspace(state: State<'_, AppState>, id: String) -> Result<S
         .ok_or_else(|| format!("Workspace '{id}' no existe"))?;
 
     let workspace_dir = ensure_workspace_dir(&state.data_dir, &id);
-    let (hash, materialized) = materialize_workspace(&state, &workspace, &workspace_dir)?;
+    let mut warnings = merge_default_role(&state, &workspace, &workspace_dir)?;
+    let (hash, mut materialized) =
+        materialize_workspace(&state, &workspace, &workspace_dir)?;
+    warnings.append(&mut materialized.warnings);
+    materialized.warnings = warnings;
     for warning in &materialized.warnings {
         eprintln!("[opentemplates] {}", warning);
     }
