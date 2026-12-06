@@ -66,13 +66,15 @@ pub fn fingerprint(root: &str, config: &Value, agents_md: &str) -> String {
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// Huella del contexto tal como se comparte entre perfiles: el modelo no entra,
-/// porque se elige por sesión (`session.create` acepta `model`) y no cambia lo
-/// que opencode carga al arrancar.
+/// Huella del contexto tal como se comparte entre perfiles: ni el modelo ni el
+/// recorte por agente entran, porque se eligen por sesión y no cambian lo que
+/// opencode carga al arrancar. Cambiar un rol recarga la config en caliente y no
+/// levanta otro servidor.
 pub fn fingerprint_without_model(root: &str, config: &Value, agents_md: &str) -> String {
     let mut config = config.clone();
     if let Some(object) = config.as_object_mut() {
         object.remove("model");
+        object.remove("agents");
     }
     fingerprint(root, &config, agents_md)
 }
@@ -207,6 +209,24 @@ mod tests {
             )
         );
         assert_ne!(base, fingerprint("/repo", &config, "# Otro AGENTS"));
+    }
+
+    #[test]
+    fn agent_filters_do_not_change_the_shared_fingerprint() {
+        let without = json!({ "permissions": [] });
+        let with = json!({
+            "permissions": [],
+            "agents": {
+                "backend": { "permissions": [
+                    { "action": "skill", "resource": "testing", "effect": "deny" }
+                ] }
+            }
+        });
+
+        assert_eq!(
+            fingerprint_without_model("/repo", &without, "# AGENTS"),
+            fingerprint_without_model("/repo", &with, "# AGENTS")
+        );
     }
 
     #[test]

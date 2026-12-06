@@ -87,6 +87,20 @@ pub fn list_mcps() -> Vec<McpInfo> {
     items
 }
 
+/// Nombre normalizado que opencode da a las tools de un servidor MCP:
+/// `<server>_<tool>`, con todo lo que no sea letra, número, `_` o `-` como `_`.
+fn normalize_mcp_name(name: &str) -> String {
+    name.chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
 /// Config aislada del workspace antes de escribirla a disco.
 pub fn render_config(
     workspace: &Workspace,
@@ -153,6 +167,7 @@ pub fn render_config(
             }
         }
     }
+    let server_names: Vec<String> = servers.keys().cloned().collect();
     root["mcp"] = json!({ "servers": servers });
 
     let mut skill_refs: Vec<&SkillRef> = match lock {
@@ -195,6 +210,45 @@ pub fn render_config(
         permissions.push(json!({ "action": "skill", "resource": id, "effect": "allow" }));
     }
     root["permissions"] = Value::Array(permissions);
+
+    // Recorte por agente: la base sigue cargada en el servidor y el agente
+    // deniega lo que no le toca. No entra en la huella (ver context.rs), así que
+    // cambiar un rol no levanta otro servidor.
+    let agent_filters = lock.map(|lock| lock.agent_filters.clone()).unwrap_or_default();
+    if !agent_filters.is_empty() {
+        let mut agents = Map::new();
+        for (agent_id, filter) in &agent_filters {
+            let mut rules: Vec<Value> = Vec::new();
+            if let Some(skills) = &filter.skills {
+                for skill in &skill_refs {
+                    if !skills.iter().any(|id| id == &skill.id) {
+                        rules.push(json!({
+                            "action": "skill",
+                            "resource": skill.id,
+                            "effect": "deny"
+                        }));
+                    }
+                }
+            }
+            if let Some(mcps) = &filter.mcps {
+                for name in &server_names {
+                    if !mcps.iter().any(|mcp| mcp == name) {
+                        rules.push(json!({
+                            "action": format!("{}_*", normalize_mcp_name(name)),
+                            "resource": "*",
+                            "effect": "deny"
+                        }));
+                    }
+                }
+            }
+            if !rules.is_empty() {
+                agents.insert(agent_id.clone(), json!({ "permissions": rules }));
+            }
+        }
+        if !agents.is_empty() {
+            root["agents"] = Value::Object(agents);
+        }
+    }
 
     // El modelo por defecto del perfil se escribe en la config para que lo hereden
     // los agentes que no tengan uno asignado.
@@ -557,7 +611,7 @@ pub fn write_plan(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{AssetRef, IssueRef, SkillRef, WorkspaceMode};
+    use crate::model::{AgentFilter, AssetRef, IssueRef, SkillRef, WorkspaceMode};
     use std::collections::BTreeMap;
 
     fn temp_dir(label: &str) -> PathBuf {
@@ -723,6 +777,7 @@ mod tests {
             model: Some("frozen/model".into()),
             tools: Some(json!({ "bash": false })),
             permissions: vec![json!({ "action": "edit", "resource": "*", "effect": "deny" })],
+            agent_filters: BTreeMap::new(),
             agents_md: Some("template".into()),
         };
         let global = json!({
@@ -744,6 +799,96 @@ mod tests {
             permissions
                 .iter()
                 .any(|rule| rule["action"] == "edit" && rule["effect"] == "deny")
+        );
+    }
+
+    #[test]
+    fn agent_filters_deny_the_rest_without_changing_the_base() {
+        let mut lock = ProfileLock {
+            skills: vec![
+                SkillRef {
+                    id: "testing".into(),
+                    path: "/tpl/skills/testing".into(),
+                },
+                SkillRef {
+                    id: "clean-architecture".into(),
+                    path: "/tpl/skills/clean".into(),
+                },
+            ],
+            mcps: BTreeMap::from([
+                (
+                    "postgres".to_string(),
+                    json!({ "type": "local", "command": ["pg"] }),
+                ),
+                (
+                    "context-mode".to_string(),
+                    json!({ "type": "local", "command": ["cm"] }),
+                ),
+            ]),
+            ..ProfileLock::default()
+        };
+        lock.agent_filters = BTreeMap::from([
+            (
+                "backend".to_string(),
+                AgentFilter {
+                    skills: Some(vec!["testing".into()]),
+                    mcps: Some(vec!["postgres".into()]),
+                },
+            ),
+            (
+                "planner".to_string(),
+                AgentFilter {
+                    skills: Some(vec!["clean-architecture".into()]),
+                    mcps: Some(vec![]),
+                },
+            ),
+        ]);
+
+        let (config, _) = render_config(&workspace(), Some(&lock), &json!({}));
+
+        // La base sigue entera en el servidor: no se filtran servidores ni skills.
+        assert!(config["mcp"]["servers"].get("postgres").is_some());
+        assert!(config["mcp"]["servers"].get("context-mode").is_some());
+
+        let backend = config["agents"]["backend"]["permissions"]
+            .as_array()
+            .unwrap();
+        assert!(backend.iter().any(|rule| {
+            rule["action"] == "skill"
+                && rule["resource"] == "clean-architecture"
+                && rule["effect"] == "deny"
+        }));
+        assert!(!backend.iter().any(|rule| {
+            rule["action"] == "skill" && rule["resource"] == "testing"
+        }));
+        assert!(backend.iter().any(|rule| {
+            rule["action"] == "context-mode_*"
+                && rule["resource"] == "*"
+                && rule["effect"] == "deny"
+        }));
+        assert!(
+            !backend
+                .iter()
+                .any(|rule| rule["action"] == "postgres_*")
+        );
+
+        let planner = config["agents"]["planner"]["permissions"]
+            .as_array()
+            .unwrap();
+        assert!(planner.iter().any(|rule| {
+            rule["action"] == "skill"
+                && rule["resource"] == "testing"
+                && rule["effect"] == "deny"
+        }));
+        assert!(
+            planner
+                .iter()
+                .any(|rule| rule["action"] == "postgres_*")
+        );
+        assert!(
+            planner
+                .iter()
+                .any(|rule| rule["action"] == "context-mode_*")
         );
     }
 
@@ -835,6 +980,7 @@ mod tests {
             model: None,
             tools: None,
             permissions: vec![],
+            agent_filters: BTreeMap::new(),
             agents_md: Some("instrucciones del perfil".into()),
         };
         profiles::write_lock(&workspace_dir, &lock).unwrap();

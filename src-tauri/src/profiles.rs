@@ -385,6 +385,7 @@ pub fn freeze_with(
             .or_else(|| manifest.models.first().cloned()),
         tools: manifest.tools.clone(),
         permissions: manifest.permissions.clone(),
+        agent_filters: manifest.agent_filters.clone(),
         agents_md: Some(read_agents_md(profiles_root, &manifest.id))
             .filter(|text| !text.is_empty()),
     };
@@ -447,6 +448,7 @@ mod tests {
             model: Some("provider/model".into()),
             tools: None,
             permissions: vec![],
+            agent_filters: BTreeMap::new(),
             created_at: 0,
             updated_at: 0,
         }
