@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useAppContext } from "../context/AppContext";
 import { errorText } from "../../domain/shared";
 import { parseModelRef } from "../../domain/chat/selection";
+import { codeModeEnabled, withCodeMode } from "../../domain/profiles/codeMode";
 import { slugify } from "../../domain/workspace/wizard";
 import type {
   AppSettings,
@@ -43,6 +44,7 @@ function emptyProfile(): ProfileManifest {
     agents: [],
     skills: [],
     mcps: [],
+    directMcps: [],
     commands: [],
     plugins: [],
     models: [],
@@ -552,6 +554,8 @@ export function ProfilesSection({
     return workspaces.filter((workspace) => workspace.repoId && repoIds.has(workspace.repoId));
   }, [draft.id, repos, workspaces]);
 
+  const codeMode = codeModeEnabled(draft.permissions ?? []);
+
   const modelOptions = useMemo<SelectEntry[]>(() => {
     const selected = draft.models.map((model) => model.trim()).filter(Boolean);
     const available = catalogModels.filter(
@@ -622,6 +626,38 @@ export function ProfilesSection({
     setProfileSaved(false);
   }
 
+  function toggleMcp(name: string) {
+    setDraft((prev) => {
+      const current = new Set(prev.mcps);
+      if (current.has(name)) current.delete(name);
+      else current.add(name);
+      return {
+        ...prev,
+        mcps: [...current],
+        directMcps: (prev.directMcps ?? []).filter((item) => current.has(item)),
+      };
+    });
+    setProfileSaved(false);
+  }
+
+  function toggleDirectMcp(name: string) {
+    setDraft((prev) => {
+      const current = new Set(prev.directMcps ?? []);
+      if (current.has(name)) current.delete(name);
+      else current.add(name);
+      return { ...prev, directMcps: [...current] };
+    });
+    setProfileSaved(false);
+  }
+
+  function toggleCodeMode(enabled: boolean) {
+    setDraft((prev) => ({
+      ...prev,
+      permissions: withCodeMode(prev.permissions ?? [], enabled),
+    }));
+    setProfileSaved(false);
+  }
+
   function setAgentFilter(agent: string, field: "skills" | "mcps", next: string[] | undefined) {
     setDraft((prev) => {
       const filters = { ...(prev.agentFilters ?? {}) };
@@ -676,6 +712,9 @@ export function ProfilesSection({
             (filter.skills !== undefined || filter.mcps !== undefined),
         ),
       );
+      const directMcps = [...new Set(draft.directMcps ?? [])].filter((mcp) =>
+        draft.mcps.includes(mcp),
+      );
       const saved = await composition.profiles.save({
         ...draft,
         id,
@@ -683,6 +722,7 @@ export function ProfilesSection({
         models,
         model,
         agentFilters,
+        directMcps,
       });
       await composition.profiles.saveAgentsMd(saved.id, agentsMd);
       onProfilesChanged(await composition.profiles.list());
@@ -914,6 +954,32 @@ export function ProfilesSection({
           El modelo por defecto se aplica a los agentes que no traen uno asignado.
         </p>
 
+        <section className="profile-code-mode">
+          <div className="section-head">
+            <h3>Code Mode</h3>
+            <span className="muted">{codeMode ? "activo" : "desactivado"}</span>
+          </div>
+          <label className={`check ${codeMode ? "on" : ""}`}>
+            <input
+              type="checkbox"
+              checked={codeMode}
+              aria-label="Code Mode (execute)"
+              onChange={(event) => toggleCodeMode(event.target.checked)}
+            />
+            <span className="check-main">
+              <span className="check-title">Permitir la herramienta execute</span>
+              <span className="check-sub">
+                Un paso del modelo encadena y filtra llamadas en JavaScript. Al apagarlo, las tools
+                de los MCPs se listan directamente y cada request gasta más tokens.
+              </span>
+            </span>
+          </label>
+          <p className="muted small-text">
+            Se aplica al actualizar la base del worktree: forma parte de la configuración del
+            contexto.
+          </p>
+        </section>
+
         <div className="profile-assets">
           <section>
             <div className="section-head">
@@ -959,22 +1025,44 @@ export function ProfilesSection({
             <div className="check-list compact">
               {library.mcps.map((mcp) => {
                 const checked = draft.mcps.includes(mcp.name);
+                const direct = checked && (draft.directMcps ?? []).includes(mcp.name);
                 return (
-                  <label key={mcp.name} className={`check ${checked ? "on" : ""}`}>
+                  <div key={mcp.name} className={`check mcp-check ${checked ? "on" : ""}`}>
                     <input
+                      id={`profile-mcp-${mcp.name}`}
                       type="checkbox"
                       checked={checked}
                       aria-label={mcp.name}
-                      onChange={() => toggle("mcps", mcp.name)}
+                      onChange={() => toggleMcp(mcp.name)}
                     />
-                    <span className="check-main">
+                    <label className="check-main" htmlFor={`profile-mcp-${mcp.name}`}>
                       <span className="check-title">{mcp.name}</span>
                       <span className="check-sub">{mcpSummary(mcp.config)}</span>
-                    </span>
-                  </label>
+                    </label>
+                    {checked && (
+                      <button
+                        type="button"
+                        className={`tool-chip mcp-codemode ${direct ? "on" : ""}`}
+                        aria-label={`Code Mode de ${mcp.name}`}
+                        aria-pressed={!direct}
+                        title={
+                          direct
+                            ? "Sus tools se listan directamente"
+                            : "Sus tools se usan desde execute"
+                        }
+                        onClick={() => toggleDirectMcp(mcp.name)}
+                      >
+                        {direct ? "directo" : "execute"}
+                      </button>
+                    )}
+                  </div>
                 );
               })}
             </div>
+            <p className="muted small-text">
+              Por defecto sus tools se usan desde <code>execute</code>; «directo» las lista en cada
+              request. Se aplica al actualizar la base del worktree.
+            </p>
           </section>
           <section>
             <div className="section-head">

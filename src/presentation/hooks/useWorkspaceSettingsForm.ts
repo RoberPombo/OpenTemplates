@@ -38,6 +38,9 @@ export function useWorkspaceSettingsForm({
   );
   const [model, setModel] = useState(workspace?.model ?? "");
   const [experimentalTodo, setExperimentalTodo] = useState(workspace?.experimentalTodo ?? false);
+  const [experimentalFullCodemode, setExperimentalFullCodemode] = useState(
+    workspace?.experimentalFullCodemode ?? false,
+  );
   const [worktreeMd, setWorktreeMd] = useState("");
   const [savingWorktree, setSavingWorktree] = useState(false);
   const [applying, setApplying] = useState(false);
@@ -104,6 +107,7 @@ export function useWorkspaceSettingsForm({
     setSelectedSkills(new Map((workspace?.skills ?? []).map((skill) => [skill.id, skill])));
     setModel(workspace?.model ?? "");
     setExperimentalTodo(workspace?.experimentalTodo ?? false);
+    setExperimentalFullCodemode(workspace?.experimentalFullCodemode ?? false);
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- reset al cambiar de workspace
     setBudgetText(workspace ? (root.preferences.get(prefKeys.budget(workspace.id)) ?? "") : "");
     setBudgetError(null);
@@ -162,6 +166,11 @@ export function useWorkspaceSettingsForm({
 
   function changeExperimentalTodo(value: boolean) {
     setExperimentalTodo(value);
+    setApplied(false);
+  }
+
+  function changeExperimentalFullCodemode(value: boolean) {
+    setExperimentalFullCodemode(value);
     setApplied(false);
   }
 
@@ -226,6 +235,7 @@ export function useWorkspaceSettingsForm({
           skills: [...selectedSkills.values()],
           model,
           experimentalTodo,
+          experimentalFullCodemode,
           mcps,
         });
       setWarnings(outcome.warnings);
@@ -251,6 +261,7 @@ export function useWorkspaceSettingsForm({
       setSelectedSkills(new Map(outcome.workspace.skills.map((skill) => [skill.id, skill])));
       setModel(outcome.workspace.model ?? "");
       setExperimentalTodo(outcome.workspace.experimentalTodo ?? false);
+      setExperimentalFullCodemode(outcome.workspace.experimentalFullCodemode ?? false);
       setWarnings(outcome.warnings);
       onWorkspaceUpdated?.(outcome.workspace, outcome.warnings);
       setApplied(true);
@@ -269,6 +280,7 @@ export function useWorkspaceSettingsForm({
     selectedSkills,
     model,
     experimentalTodo,
+    experimentalFullCodemode,
     worktreeMd,
     savingWorktree,
     budgetText,
@@ -280,6 +292,7 @@ export function useWorkspaceSettingsForm({
     applied,
     changeModel,
     changeExperimentalTodo,
+    changeExperimentalFullCodemode,
     changeWorktreeMd,
     saveWorktreeMd,
     changeBudget,

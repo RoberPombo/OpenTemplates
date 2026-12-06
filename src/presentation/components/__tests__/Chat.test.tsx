@@ -808,3 +808,55 @@ describe("Chat — todos del agente", () => {
     expect(screen.getByText("Escribir")).toBeInTheDocument();
   });
 });
+
+describe("Chat — Code Mode", () => {
+  const messagesWithExecute = [
+    { type: "user", id: "u1", text: "lee y dime", time: { created: 1 } },
+    {
+      type: "assistant",
+      id: "a1",
+      content: [
+        { type: "text", text: "hecho" },
+        {
+          type: "tool",
+          id: "exec-1",
+          name: "execute",
+          state: {
+            status: "completed",
+            input: {
+              code: "const [a, b] = await Promise.all([read('package.json'), read('README.md')]);\nreturn { a, b };",
+            },
+            content: [{ type: "text", text: '{"ok":true}' }],
+            metadata: {
+              toolCalls: [
+                { tool: "read", status: "completed", input: { path: "package.json" } },
+                { tool: "read", status: "completed", input: { path: "README.md" } },
+              ],
+            },
+          },
+        },
+      ],
+      time: { created: 2 },
+    },
+  ];
+
+  test("la fila execute enseña llamadas, código y resultado al desplegarla", async () => {
+    const user = userEvent.setup();
+    const { client } = renderChat({ messages: messagesWithExecute });
+    await ready(client);
+    await screen.findByText("hecho");
+
+    await user.click(screen.getByText(/Actividad/));
+    expect(screen.getByText(/2 llamadas/)).toBeInTheDocument();
+
+    await user.click(screen.getByText("Llamadas"));
+    expect(screen.getByText("package.json")).toBeInTheDocument();
+    expect(screen.getByText("README.md")).toBeInTheDocument();
+
+    await user.click(screen.getByText("Código"));
+    expect(screen.getByText(/Promise\.all/)).toBeInTheDocument();
+
+    await user.click(screen.getByText("Resultado"));
+    expect(screen.getByText('{"ok":true}')).toBeInTheDocument();
+  });
+});

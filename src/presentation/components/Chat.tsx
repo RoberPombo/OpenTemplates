@@ -651,14 +651,66 @@ function Activity({ tools }: { tools: ToolActivity[] }) {
       </summary>
       <ul>
         {tools.map((tool) => (
-          <li key={tool.id}>
-            <span className={`tool-status ${tool.status}`} aria-hidden="true" />
-            <span className="tool-name">{tool.name}</span>
-            {tool.detail && <code>{tool.detail}</code>}
+          <li key={tool.id} className={hasCodeDetails(tool) ? "activity-execute" : undefined}>
+            <span className="tool-row">
+              <span className={`tool-status ${tool.status}`} aria-hidden="true" />
+              <span className="tool-name">{tool.name}</span>
+              {tool.detail && <code>{tool.detail}</code>}
+              {tool.calls && tool.calls.length > 0 && (
+                <span className="muted">
+                  · {tool.calls.length} llamada{tool.calls.length === 1 ? "" : "s"}
+                </span>
+              )}
+            </span>
+            {tool.calls && tool.calls.length > 0 && (
+              <details className="tool-calls">
+                <summary>Llamadas</summary>
+                <ul>
+                  {tool.calls.map((call) => (
+                    <li key={call.id}>
+                      <span className={`tool-status ${call.status}`} aria-hidden="true" />
+                      <span className="tool-name">{call.name}</span>
+                      {call.detail && <code>{call.detail}</code>}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+            {tool.code && (
+              <details className="tool-code">
+                <summary>Código</summary>
+                <CodeBlock text={tool.code} />
+              </details>
+            )}
+            {tool.result && (
+              <details className="tool-result">
+                <summary>Resultado{tool.truncated ? " (recortado)" : ""}</summary>
+                <CodeBlock text={tool.result} />
+              </details>
+            )}
           </li>
         ))}
       </ul>
     </details>
+  );
+}
+
+function hasCodeDetails(tool: ToolActivity): boolean {
+  return Boolean(tool.code || tool.result || (tool.calls && tool.calls.length > 0));
+}
+
+/** Tope de texto en el DOM para un script o un resultado de Code Mode. */
+const CODE_PREVIEW_LIMIT = 12_000;
+
+function CodeBlock({ text }: { text: string }) {
+  const clipped = text.length > CODE_PREVIEW_LIMIT;
+  return (
+    <>
+      <pre>
+        <code>{clipped ? `${text.slice(0, CODE_PREVIEW_LIMIT)}\n…` : text}</code>
+      </pre>
+      {clipped && <p className="muted small-text">Recortado para la vista.</p>}
+    </>
   );
 }
 

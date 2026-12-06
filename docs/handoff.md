@@ -145,6 +145,14 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
   workspace, apagado por defecto. Reconstruye el progreso del stream
   (`session.tool.input.started` + `session.tool.called`/`success`) y usa el
   historial persistido como respaldo.
+- **Code Mode** (`execute`) lo aporta opencode v2 y la config generada no lo
+  apaga; el chat ya pinta la fila con código, llamadas anidadas y resultado, y
+  el perfil permite apagarlo o listar las tools de un MCP directamente
+  (`directMcps`). Las tools de fichero y shell siguen siendo directas por
+  defecto; Ajustes → Experimental → «Code Mode completo» activa
+  `experimental.full_codemode` por workspace para meterlas en `execute`. Falta
+  verificarlo en una sesión real con una part `execute`; plan y evidencia en
+  [`analisis-code-mode-2026-12-06.md`](analisis-code-mode-2026-12-06.md).
 
 ### Inspector, git y PR
 

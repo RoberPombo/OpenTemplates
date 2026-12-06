@@ -55,6 +55,48 @@ describe("toToolActivity", () => {
     );
   });
 
+  test("execute adjunta código, resultado y llamadas anidadas", () => {
+    const activity = toToolActivity(
+      {
+        id: "call_1",
+        name: "execute",
+        state: {
+          status: "completed",
+          input: { code: "const [a] = await Promise.all([...]); return a" },
+          content: [{ type: "text", text: '{"ok":true}' }],
+          metadata: {
+            toolCalls: [
+              { tool: "read", status: "completed", input: { path: "README.md" } },
+              { tool: "grep", status: "error", input: { pattern: "TODO" } },
+            ],
+            truncated: true,
+          },
+        },
+      },
+      0,
+    );
+
+    expect(activity.code).toContain("Promise.all");
+    expect(activity.result).toBe('{"ok":true}');
+    expect(activity.truncated).toBe(true);
+    expect(activity.calls).toEqual([
+      { id: "read-0", name: "read", status: "completed", detail: "README.md" },
+      { id: "grep-1", name: "grep", status: "error", detail: "TODO" },
+    ]);
+  });
+
+  test("execute sin código ni metadata no inventa campos", () => {
+    const activity = toToolActivity(
+      { name: "execute", state: { status: "running", input: {} } },
+      0,
+    );
+
+    expect(activity.code).toBeUndefined();
+    expect(activity.result).toBeUndefined();
+    expect(activity.calls).toBeUndefined();
+    expect(activity.truncated).toBeUndefined();
+  });
+
   test("todowrite completado adjunta la lista parseada", () => {
     const todos = [
       { content: "Leer", status: "completed" },

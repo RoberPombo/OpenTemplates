@@ -134,7 +134,8 @@ preferencias con prefijo `openconf:`.
 - Selector de perfil en el workspace; cada perfil conserva sus sesiones, modelo y
   agente, y el badge indica cuándo se comparte servidor.
 - MCPs en caliente; skills y modelo recargan la location de ese contexto.
-- Chat con sesiones, streaming, permisos, preguntas, objetivos y multi-run.
+- Chat con sesiones, streaming, permisos, preguntas, objetivos y multi-run;
+  Code Mode (`execute`) con código, llamadas anidadas y resultado.
 - Inspector con consumo, estado de git, diff, ficheros, MCPs y recursos.
 - Terminal, preview de la app en marcha, comandos `/`, paleta y atajos.
 - Persistencia de selecciones y sesión activa.

@@ -1174,6 +1174,7 @@ pub fn create_workspace(
         models: Vec::new(),
         base_branch,
         experimental_todo: false,
+        experimental_full_codemode: false,
         context_hash: None,
         created_at: now,
         updated_at: now,
@@ -1253,6 +1254,7 @@ pub fn update_workspace(
     skills: Vec<SkillRef>,
     model: Option<String>,
     experimental_todo: bool,
+    experimental_full_codemode: bool,
 ) -> Result<ConfigOutcome, String> {
     let workspace = {
         let mut workspaces = state.workspaces.lock().map_err(|_| "estado bloqueado")?;
@@ -1264,6 +1266,7 @@ pub fn update_workspace(
         workspace.skills = skills;
         workspace.model = model.filter(|m| !m.trim().is_empty());
         workspace.experimental_todo = experimental_todo;
+        workspace.experimental_full_codemode = experimental_full_codemode;
         workspace
             .disabled_mcps
             .retain(|name| workspace.mcp_names.contains(name));

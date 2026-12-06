@@ -118,6 +118,11 @@ pub struct Workspace {
     /// (`experimental.todo` en la config generada). Apagado por defecto.
     #[serde(default)]
     pub experimental_todo: bool,
+    /// Activa `experimental.full_codemode`: mete `read`, `edit`, `shell`, etc.
+    /// en el catálogo de Code Mode. Work in progress de opencode; apagado por
+    /// defecto.
+    #[serde(default)]
+    pub experimental_full_codemode: bool,
     /// Huella del contexto materializado que usa el workspace. `None` hasta que
     /// se materializa por primera vez (workspaces migrados desde el modelo anterior).
     #[serde(default)]
@@ -202,6 +207,10 @@ pub struct ProfileManifest {
     pub skills: Vec<String>,
     #[serde(default)]
     pub mcps: Vec<String>,
+    /// MCPs del perfil cuyas tools se listan directamente en vez de pasar por
+    /// Code Mode (`codemode: false` en la config del servidor).
+    #[serde(default)]
+    pub direct_mcps: Vec<String>,
     #[serde(default)]
     pub commands: Vec<String>,
     #[serde(default)]

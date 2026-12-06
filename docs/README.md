@@ -34,6 +34,7 @@
 | [`rendimiento-ui-y-decisiones.md`](rendimiento-ui-y-decisiones.md) | Enfoque de rendimiento de la UI y decisiones pendientes |
 | [`chat-historial-incremental-2026-11-26.md`](chat-historial-incremental-2026-11-26.md) | Historial de chat incremental y límites de la API de opencode |
 | [`decision-motor-pi-2026-12-02.md`](decision-motor-pi-2026-12-02.md) | Decisión de mantener opencode como motor: por qué Pi no compensa ahora y cuándo revisarlo (análisis en `archivo/`) |
+| [`analisis-code-mode-2026-12-06.md`](analisis-code-mode-2026-12-06.md) | Code Mode de Claude Code y el `execute` nativo de opencode: qué hay ya, qué falta en la UI y qué no conviene reimplementar |
 
 ## Producto y operación
 

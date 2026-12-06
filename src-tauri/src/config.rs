@@ -267,16 +267,25 @@ pub fn render_config(
         root["tools"] = tools;
     }
 
-    // El flag de todos es por workspace y opt-in: solo se escribe cuando está
-    // activo. Así un workspace existente con el flag apagado conserva su config
-    // y su huella, y no se crea un contexto nuevo al actualizar la app.
-    if workspace.experimental_todo {
+    // Los flags experimentales son por workspace y opt-in: solo se escriben
+    // cuando están activos. Así un workspace existente con los flags apagados
+    // conserva su config y su huella, y no se crea un contexto nuevo al
+    // actualizar la app.
+    let flags = [
+        (workspace.experimental_todo, "todo"),
+        (workspace.experimental_full_codemode, "full_codemode"),
+    ];
+    if flags.iter().any(|(enabled, _)| *enabled) {
         let mut experimental = root
             .get("experimental")
             .and_then(Value::as_object)
             .cloned()
             .unwrap_or_default();
-        experimental.insert("todo".into(), Value::Bool(true));
+        for (enabled, key) in flags {
+            if enabled {
+                experimental.insert(key.into(), Value::Bool(true));
+            }
+        }
         root["experimental"] = Value::Object(experimental);
     }
 
@@ -730,6 +739,23 @@ mod tests {
     }
 
     #[test]
+    fn writes_the_full_codemode_flag_per_workspace() {
+        let (config, _) = render_config(&workspace(), None, &json!({}));
+        assert!(config.get("experimental").is_none());
+
+        let mut enabled = workspace();
+        enabled.experimental_full_codemode = true;
+        let (config, _) = render_config(
+            &enabled,
+            None,
+            &json!({ "experimental": { "artifacts": true } }),
+        );
+        assert_eq!(config["experimental"]["full_codemode"], true);
+        assert_eq!(config["experimental"]["artifacts"], true);
+        assert!(config["experimental"].get("todo").is_none());
+    }
+
+    #[test]
     fn disables_items_without_removing_them() {
         let global = json!({
             "mcp": {
@@ -796,12 +822,19 @@ mod tests {
             }],
             mcps: BTreeMap::from([(
                 "frozen".to_string(),
-                json!({ "type": "remote", "url": "https://frozen.example" }),
+                json!({
+                    "type": "remote",
+                    "url": "https://frozen.example",
+                    "codemode": false
+                }),
             )]),
             models: vec!["frozen/model".into()],
             model: Some("frozen/model".into()),
             tools: Some(json!({ "bash": false })),
-            permissions: vec![json!({ "action": "edit", "resource": "*", "effect": "deny" })],
+            permissions: vec![
+                json!({ "action": "edit", "resource": "*", "effect": "deny" }),
+                json!({ "action": "execute", "resource": "*", "effect": "deny" }),
+            ],
             agent_filters: BTreeMap::new(),
             agents_md: Some("template".into()),
         };
@@ -814,6 +847,7 @@ mod tests {
 
         assert!(warnings.is_empty());
         assert!(config["mcp"]["servers"].get("frozen").is_some());
+        assert_eq!(config["mcp"]["servers"]["frozen"]["codemode"], json!(false));
         assert!(config["mcp"]["servers"].get("unused").is_none());
         assert_eq!(config["model"], "frozen/model");
         assert_eq!(config["tools"]["bash"], false);
@@ -825,6 +859,9 @@ mod tests {
                 .iter()
                 .any(|rule| rule["action"] == "edit" && rule["effect"] == "deny")
         );
+        assert!(permissions.iter().any(|rule| {
+            rule["action"] == "execute" && rule["resource"] == "*" && rule["effect"] == "deny"
+        }));
     }
 
     #[test]

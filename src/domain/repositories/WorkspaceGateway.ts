@@ -16,6 +16,8 @@ export interface WorkspaceGateway {
     model: string | null;
     /** Activa la herramienta experimental `todowrite` en el workspace. */
     experimentalTodo: boolean;
+    /** Mete read/edit/shell/... en el catálogo de Code Mode. */
+    experimentalFullCodemode: boolean;
   }): Promise<ConfigOutcome>;
   setDisabled(input: {
     id: string;

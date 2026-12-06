@@ -1281,3 +1281,39 @@ mergeado). Sin release.
 
 Gate: `pnpm check` 945 tests, `pnpm build` 403.46 kB / 515 kB, `cargo test
 --locked` 155 pasan + 3 ignorados y `clippy` limpio.
+
+## Code Mode en el chat y en los perfiles (2026-12-06)
+
+`develop` sobre `521edd6`. Sin release.
+
+- **Fila Execute** en el chat: `execute` muestra código plegable, llamadas
+  anidadas (`metadata.toolCalls`) y resultado; el texto visible se recorta a
+  12 000 caracteres por bloque.
+- **Code Mode por perfil**: interruptor en el editor que añade o quita la regla
+  `execute * deny` de `permissions`. No hay campo nuevo ni migración.
+- **MCP directo**: `directMcps` en el manifiesto escribe `codemode: false` al
+  congelar el lock; sus tools se listan en cada request en vez de ir por
+  `execute`.
+- Análisis, fuentes y límites en
+  [`analisis-code-mode-2026-12-06.md`](analisis-code-mode-2026-12-06.md).
+
+Gate: `pnpm check` 953 tests, `pnpm build`, `cargo test` 156 pasan + 3 ignorados
+y `clippy` limpio. Pendiente: verificación real de una part `execute` en la app.
+
+## Code Mode completo por workspace (2026-12-06)
+
+`develop` sobre `e4f1aa6`. Sin release.
+
+- **Ajustes → Experimental → Code Mode completo**: escribe
+  `experimental.full_codemode` en la config del workspace, como el flag de
+  todos. Mete `read`, `edit`, `write`, `patch`, `shell`, `webfetch` y
+  `websearch` en el catálogo de `execute`; `glob`, `grep`, `question`, `skill`
+  y `subagent` siguen directas.
+- El flag entra en la huella del contexto, así que activarlo estrena contexto
+  (misma advertencia que `experimental.todo`).
+- `experimentalTodo` y `experimentalFullCodemode` comparten el bloque
+  `experimental` de la config generada.
+
+Gate: `pnpm check` 955 tests, `pnpm build`, `cargo test` 157 pasan + 3 ignorados
+y `clippy` limpio. Pendiente: verificar en una sesión real que las tools de
+fichero aparecen dentro de `execute`.
