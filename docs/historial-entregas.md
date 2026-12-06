@@ -1281,3 +1281,21 @@ mergeado). Sin release.
 
 Gate: `pnpm check` 945 tests, `pnpm build` 403.46 kB / 515 kB, `cargo test
 --locked` 155 pasan + 3 ignorados y `clippy` limpio.
+
+## Code Mode en el chat y en los perfiles (2026-12-06)
+
+`develop` sobre `521edd6`. Sin release.
+
+- **Fila Execute** en el chat: `execute` muestra código plegable, llamadas
+  anidadas (`metadata.toolCalls`) y resultado; el texto visible se recorta a
+  12 000 caracteres por bloque.
+- **Code Mode por perfil**: interruptor en el editor que añade o quita la regla
+  `execute * deny` de `permissions`. No hay campo nuevo ni migración.
+- **MCP directo**: `directMcps` en el manifiesto escribe `codemode: false` al
+  congelar el lock; sus tools se listan en cada request en vez de ir por
+  `execute`.
+- Análisis, fuentes y límites en
+  [`analisis-code-mode-2026-12-06.md`](analisis-code-mode-2026-12-06.md).
+
+Gate: `pnpm check` 953 tests, `pnpm build`, `cargo test` 156 pasan + 3 ignorados
+y `clippy` limpio. Pendiente: verificación real de una part `execute` en la app.
