@@ -17,8 +17,8 @@ use crate::model::{
     CreateWorkspaceInput, Feature, FeatureArtifact, FeatureDeleteOutcome, FeatureDeletePreview,
     FeatureProvisionOutcome, GhStatus, GitCommitResult, GitCommitSummary, GitHubIssue,
     GitMergeResult, GitPushResult, GitStatusOutput, Library, McpInfo, ModelCost, ModelDetail,
-    ModelLimit, ProfileManifest, PullRequestCheck, PullRequestInfo, Repo, ServerInfo,
-    SkillInfo, SkillRef, Workspace, WorkspaceMode, WorktreeStatus,
+    ModelLimit, ProfileManifest, PullRequestCheck, PullRequestInfo, Repo, ServerInfo, SkillInfo,
+    SkillRef, Subprofile, Workspace, WorkspaceMode, WorktreeStatus,
 };
 use crate::preview::{self, PreviewProbe};
 use crate::preview_proxy::{self, PreviewProxySession};
@@ -69,6 +69,7 @@ fn repo_from_path(path: &Path) -> Result<Repo, String> {
         provider: git::provider(remote.as_deref()),
         remote,
         main_branch: git::main_branch(&toplevel),
+        profile_id: None,
         bootstrap: Vec::new(),
         created_at: now,
         updated_at: now,
@@ -167,6 +168,47 @@ fn conflicts(workspaces: &[Workspace], candidate: &Workspace) -> Vec<String> {
     warnings
 }
 
+fn profile_pending_for(state: &AppState, workspace: &Workspace) -> bool {
+    let Some(repo_id) = workspace.repo_id.as_deref() else {
+        return false;
+    };
+    let repo_profile = state
+        .repos
+        .lock()
+        .ok()
+        .and_then(|repos| repos.iter().find(|repo| repo.id == repo_id).cloned())
+        .and_then(|repo| repo.profile_id);
+    let Some(profile_id) = repo_profile else {
+        return false;
+    };
+    let current = state
+        .profiles
+        .lock()
+        .ok()
+        .and_then(|profiles| {
+            profiles
+                .iter()
+                .find(|profile| profile.id == profile_id)
+                .cloned()
+        })
+        .map(|profile| profile.version);
+    let frozen = profiles::read_lock(&state.data_dir.join("workspaces").join(&workspace.id));
+    if let Some(lock) = &frozen
+        && lock.profile_id.as_deref() != Some(profile_id.as_str())
+    {
+        return true;
+    }
+    let frozen = frozen.map(|lock| {
+        lock.repo_profile_revision
+            .or(lock.profile_version)
+            .unwrap_or(0)
+    });
+    match (current, frozen) {
+        (Some(current), Some(frozen)) => current > frozen,
+        _ => false,
+    }
+}
+
 #[tauri::command]
 pub fn bootstrap(state: State<'_, AppState>) -> Bootstrap {
     let mut running = Vec::new();
@@ -195,6 +237,7 @@ pub fn bootstrap(state: State<'_, AppState>) -> Bootstrap {
         .unwrap_or_default();
     for workspace in &mut workspaces {
         workspace.missing = !Path::new(&workspace.project_path).is_dir();
+        workspace.profile_pending = profile_pending_for(&state, workspace);
     }
     let repos = state
         .repos
@@ -207,6 +250,12 @@ pub fn bootstrap(state: State<'_, AppState>) -> Bootstrap {
         .map(|items| items.clone())
         .unwrap_or_default();
     profiles.sort_by_key(|a| a.name.to_lowercase());
+    let mut subprofiles = state
+        .subprofiles
+        .lock()
+        .map(|items| items.clone())
+        .unwrap_or_default();
+    subprofiles.sort_by_key(|a| a.name.to_lowercase());
     let settings = state
         .settings
         .lock()
@@ -224,6 +273,7 @@ pub fn bootstrap(state: State<'_, AppState>) -> Bootstrap {
         workspaces,
         repos,
         profiles,
+        subprofiles,
         settings,
         worktrees_root,
         running,
@@ -452,6 +502,37 @@ pub fn refresh_repo(state: State<'_, AppState>, id: String) -> Result<Repo, Stri
 }
 
 #[tauri::command]
+pub fn update_repo_profile(
+    state: State<'_, AppState>,
+    id: String,
+    profile_id: Option<String>,
+) -> Result<Repo, String> {
+    let profile_id = profile_id.filter(|id| !id.trim().is_empty());
+    if let Some(profile_id) = &profile_id {
+        let exists = state
+            .profiles
+            .lock()
+            .map_err(|_| "estado bloqueado")?
+            .iter()
+            .any(|profile| profile.id == *profile_id);
+        if !exists {
+            return Err(format!("El perfil '{profile_id}' no existe"));
+        }
+    }
+    let mut repos = state.repos.lock().map_err(|_| "estado bloqueado")?;
+    let repo = repos
+        .iter_mut()
+        .find(|repo| repo.id == id)
+        .ok_or_else(|| format!("El repositorio '{id}' no existe"))?;
+    repo.profile_id = profile_id;
+    repo.updated_at = now_ms();
+    let repo = repo.clone();
+    drop(repos);
+    state.save()?;
+    Ok(repo)
+}
+
+#[tauri::command]
 pub fn remove_repo(state: State<'_, AppState>, id: String) -> Result<(), String> {
     {
         let workspaces = state.workspaces.lock().map_err(|_| "estado bloqueado")?;
@@ -518,7 +599,13 @@ fn persist_profile(
     if manifest.name.is_empty() {
         return Err("El perfil necesita un nombre".into());
     }
-    manifest.version = manifest.version.max(1);
+    let existing = profiles::read_manifest(&state.profiles_root(), &manifest.id);
+    // Guardar el perfil incrementa su revisión. Es un contador del catálogo y
+    // las instrucciones, no la versión que el usuario escriba en el formulario.
+    manifest.version = match &existing {
+        Some(previous) => previous.version.saturating_add(1),
+        None => manifest.version.max(1),
+    };
     let mut models: Vec<String> = Vec::new();
     for model in manifest.models.drain(..) {
         let model = model.trim().to_string();
@@ -540,7 +627,6 @@ fn persist_profile(
         manifest.model = manifest.models.first().cloned();
     }
     let root = state.profiles_root();
-    let existing = profiles::read_manifest(&root, &manifest.id);
     manifest.created_at = existing
         .as_ref()
         .map(|item| item.created_at)
@@ -624,6 +710,79 @@ pub fn save_profile_agents_md(
 }
 
 // ---------------------------------------------------------------------------
+// Subperfiles de target
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn list_subprofiles(state: State<'_, AppState>) -> Vec<Subprofile> {
+    let mut items = state
+        .subprofiles
+        .lock()
+        .map(|items| items.clone())
+        .unwrap_or_default();
+    items.sort_by_key(|a| a.name.to_lowercase());
+    items
+}
+
+fn persist_subprofile(state: &AppState, mut subprofile: Subprofile) -> Result<Subprofile, String> {
+    subprofile.id = normalize_profile_id(&subprofile.id)?;
+    subprofile.name = subprofile.name.trim().to_string();
+    if subprofile.name.is_empty() {
+        return Err("El subperfil necesita un nombre".into());
+    }
+    let mut stored = state.subprofiles.lock().map_err(|_| "estado bloqueado")?;
+    let existing = stored.iter().find(|item| item.id == subprofile.id).cloned();
+    subprofile.version = match existing {
+        Some(previous) => previous.version.saturating_add(1),
+        None => subprofile.version.max(1),
+    };
+    subprofile.created_at = stored
+        .iter()
+        .find(|item| item.id == subprofile.id)
+        .map(|item| item.created_at)
+        .unwrap_or_else(now_ms);
+    subprofile.updated_at = now_ms();
+    match stored.iter_mut().find(|item| item.id == subprofile.id) {
+        Some(item) => *item = subprofile.clone(),
+        None => stored.push(subprofile.clone()),
+    }
+    stored.sort_by_key(|a| a.name.to_lowercase());
+    drop(stored);
+    state.save()?;
+    Ok(subprofile)
+}
+
+#[tauri::command]
+pub fn save_subprofile(
+    state: State<'_, AppState>,
+    subprofile: Subprofile,
+) -> Result<Subprofile, String> {
+    persist_subprofile(&state, subprofile)
+}
+
+#[tauri::command]
+pub fn delete_subprofile(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    {
+        let features = state.features.lock().map_err(|_| "estado bloqueado")?;
+        if features
+            .iter()
+            .flat_map(|feature| feature.targets.iter())
+            .any(|target| target.subprofile_id.as_deref() == Some(id.as_str()))
+        {
+            return Err("El subperfil está ligado a un target; cámbialo antes de borrarlo.".into());
+        }
+    }
+    let mut stored = state.subprofiles.lock().map_err(|_| "estado bloqueado")?;
+    let before = stored.len();
+    stored.retain(|item| item.id != id);
+    if stored.len() == before {
+        return Err(format!("El subperfil '{id}' no existe"));
+    }
+    drop(stored);
+    state.save()
+}
+
+// ---------------------------------------------------------------------------
 // Features
 // ---------------------------------------------------------------------------
 
@@ -636,6 +795,35 @@ pub fn list_features(state: State<'_, AppState>) -> Vec<Feature> {
         .unwrap_or_default()
 }
 
+/// Asegura que cada target tenga un subperfil. Si no lo trae, crea uno vacío;
+/// es la semilla del editor de AGENTS.md del target.
+fn ensure_target_subprofiles(state: &AppState, feature: &mut Feature) -> Result<(), String> {
+    let mut stored = state.subprofiles.lock().map_err(|_| "estado bloqueado")?;
+    for target in feature.targets.iter_mut() {
+        let id = target.subprofile_id.clone().unwrap_or_else(|| {
+            format!(
+                "sub-{}-{}",
+                crate::store::sanitize_id(&feature.id),
+                crate::store::sanitize_id(&target.id)
+            )
+        });
+        if !stored.iter().any(|item| item.id == id) {
+            let now = now_ms();
+            stored.push(Subprofile {
+                id: id.clone(),
+                repo_id: target.repo_id.clone(),
+                name: format!("{} · {}", feature.name, target.name),
+                instructions: String::new(),
+                version: 1,
+                created_at: now,
+                updated_at: now,
+            });
+        }
+        target.subprofile_id = Some(id);
+    }
+    Ok(())
+}
+
 /// Upsert de una feature. El dominio (tipos, flujo y pasos) vive en el frontend;
 /// aquí solo se valida lo mínimo y se persiste.
 #[tauri::command]
@@ -646,6 +834,8 @@ pub fn save_feature(state: State<'_, AppState>, feature: Feature) -> Result<Feat
     if feature.name.trim().is_empty() {
         return Err("Ponle un nombre a la feature".into());
     }
+    let mut feature = feature;
+    ensure_target_subprofiles(&state, &mut feature)?;
     crate::artifacts::ensure_issue(&feature)?;
     {
         let mut features = state.features.lock().map_err(|_| "estado bloqueado")?;
@@ -816,7 +1006,23 @@ pub fn create_workspace(
 
     let mut warnings: Vec<String> = Vec::new();
     let profiles_root = state.profiles_root();
-    let manifest = match input.profile_id.as_deref().filter(|id| !id.is_empty()) {
+    // El perfil ya no se elige por sesión: manda el del repo. En carpetas
+    // sueltas o repos sin perfil se acepta el del alta como semilla.
+    let requested_profile_id = repo
+        .as_ref()
+        .and_then(|repo| repo.profile_id.clone())
+        .or_else(|| input.profile_id.clone())
+        .filter(|id| !id.is_empty());
+    if let (Some(repo), Some(profile_id)) = (&repo, &requested_profile_id)
+        && repo.profile_id.is_none()
+    {
+        let mut repos = state.repos.lock().map_err(|_| "estado bloqueado")?;
+        if let Some(stored) = repos.iter_mut().find(|item| item.id == repo.id) {
+            stored.profile_id = Some(profile_id.clone());
+            stored.updated_at = now_ms();
+        }
+    }
+    let manifest = match requested_profile_id.as_deref() {
         Some(id) => Some(
             state
                 .profiles
@@ -972,6 +1178,7 @@ pub fn create_workspace(
         created_at: now,
         updated_at: now,
         missing: false,
+        profile_pending: false,
     };
 
     let workspace_dir = ensure_workspace_dir(&state.data_dir, &id);
@@ -1171,6 +1378,9 @@ pub fn reapply_profile(state: State<'_, AppState>, id: String) -> Result<ConfigO
         if let Some(instructions) = previous.agents_md.filter(|text| !text.trim().is_empty()) {
             lock.agents_md = Some(instructions);
         }
+        lock.subprofile_id = previous.subprofile_id;
+        lock.subprofile_version = previous.subprofile_version;
+        lock.subprofile_agents_md = previous.subprofile_agents_md;
         for agent in previous.agents {
             if !lock.agents.iter().any(|item| item.id == agent.id) {
                 lock.agents.push(agent);
@@ -1210,6 +1420,105 @@ pub fn reapply_profile(state: State<'_, AppState>, id: String) -> Result<ConfigO
     warnings.append(&mut outcome.warnings);
     outcome.warnings = warnings;
     state.save()?;
+    Ok(outcome)
+}
+
+/// Actualiza la base congelada de un worktree a la revisión actual del perfil
+/// del repo, conservando sus instrucciones propias y su subperfil. Si el
+/// servidor estaba arrancado, lo reinicia con el contexto nuevo (la DB se copia
+/// al materializar). No se aplica en masa: el usuario elige el worktree.
+#[tauri::command]
+pub async fn update_workspace_profile(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<ConfigOutcome, String> {
+    let workspace = state
+        .workspaces
+        .lock()
+        .map_err(|_| "estado bloqueado")?
+        .iter()
+        .find(|workspace| workspace.id == id)
+        .cloned()
+        .ok_or_else(|| format!("Workspace '{id}' no existe"))?;
+    let profile_id = state
+        .repos
+        .lock()
+        .ok()
+        .and_then(|repos| {
+            workspace.repo_id.as_ref().and_then(|repo_id| {
+                repos
+                    .iter()
+                    .find(|repo| &repo.id == repo_id)
+                    .and_then(|repo| repo.profile_id.clone())
+            })
+        })
+        .or_else(|| workspace.profile_id.clone())
+        .ok_or("Este workspace no tiene perfil de repo")?;
+    let manifest = state
+        .profiles
+        .lock()
+        .map_err(|_| "estado bloqueado")?
+        .iter()
+        .find(|profile| profile.id == profile_id)
+        .cloned()
+        .ok_or_else(|| format!("El perfil '{profile_id}' ya no existe"))?;
+
+    let workspace_dir = ensure_workspace_dir(&state.data_dir, &id);
+    let previous = profiles::read_lock(&workspace_dir);
+    let (mut lock, mut warnings) = profiles::freeze(&manifest, &state.profiles_root())?;
+    if let Some(previous) = previous {
+        lock.agents_md = previous.agents_md;
+        lock.subprofile_id = previous.subprofile_id;
+        lock.subprofile_version = previous.subprofile_version;
+        lock.subprofile_agents_md = previous.subprofile_agents_md;
+        if let Some(model) = previous.model {
+            lock.model = Some(model);
+        }
+        lock.models = previous.models;
+    }
+    profiles::write_lock(&workspace_dir, &lock)?;
+
+    let refreshed = {
+        let mut workspaces = state.workspaces.lock().map_err(|_| "estado bloqueado")?;
+        let workspace = workspaces
+            .iter_mut()
+            .find(|workspace| workspace.id == id)
+            .ok_or_else(|| format!("Workspace '{id}' no existe"))?;
+        workspace.profile_id = Some(manifest.id.clone());
+        workspace.profile_version = Some(manifest.version);
+        workspace.mcp_names = lock.mcps.keys().cloned().collect();
+        workspace.skills = lock.skills.clone();
+        workspace.agents = lock.agents.clone();
+        workspace.commands = lock.commands.clone();
+        workspace.plugins = lock.plugins.clone();
+        workspace.updated_at = now_ms();
+        workspace.clone()
+    };
+
+    let was_running = state
+        .servers
+        .lock()
+        .map(|mut servers| {
+            servers.values_mut().any(|handle| {
+                handle.workspaces.iter().any(|workspace| workspace == &id)
+                    && server::is_alive(handle)
+            })
+        })
+        .unwrap_or(false);
+
+    let (refreshed, materialized) = materialize_and_remember(&state, &refreshed, &workspace_dir)?;
+    let mut outcome = outcome(refreshed, materialized);
+    warnings.append(&mut outcome.warnings);
+    outcome.warnings = warnings;
+    state.save()?;
+
+    if was_running {
+        runner::stop_owner(state.clone(), Owner::Workspace(id.clone())).await?;
+        start_workspace(state, id).await?;
+        outcome.warnings.push(
+            "Contexto actualizado y servidor reiniciado; la DB se copió al contexto nuevo.".into(),
+        );
+    }
     Ok(outcome)
 }
 
@@ -1488,16 +1797,30 @@ pub async fn start_profile(
     Ok(info)
 }
 
-/// Suma el rol por defecto a la base en cada arranque. Solo toca lo que es del
-/// rol (agentes, comandos y recorte por agente); MCPs, skills, plugins e
-/// instrucciones siguen congelados en la base del worktree. Así editar el perfil
-/// y reiniciar basta para aplicar los filtros, sin reaplicar la base entera.
-fn merge_default_role(
+/// Siembra la base del worktree si aún no existe. La base es del repo y queda
+/// congelada: a partir de aquí solo una actualización explícita la cambia.
+fn seed_missing_base(
     state: &AppState,
     workspace: &Workspace,
     workspace_dir: &Path,
 ) -> Result<Vec<String>, String> {
-    let Some(profile_id) = workspace.profile_id.as_deref() else {
+    if profiles::read_lock(workspace_dir).is_some() {
+        return Ok(Vec::new());
+    }
+    let profile_id = state
+        .repos
+        .lock()
+        .ok()
+        .and_then(|repos| {
+            workspace.repo_id.as_ref().and_then(|repo_id| {
+                repos
+                    .iter()
+                    .find(|repo| &repo.id == repo_id)
+                    .and_then(|repo| repo.profile_id.clone())
+            })
+        })
+        .or_else(|| workspace.profile_id.clone());
+    let Some(profile_id) = profile_id else {
         return Ok(Vec::new());
     };
     let manifest = state
@@ -1509,27 +1832,11 @@ fn merge_default_role(
         .cloned();
     let Some(manifest) = manifest else {
         return Ok(vec![format!(
-            "El perfil '{profile_id}' ya no existe; se conserva la base del worktree."
+            "El perfil '{profile_id}' ya no existe; el worktree no tiene base."
         )]);
     };
-    let (role, warnings) = profiles::freeze(&manifest, &state.profiles_root())?;
-    if let Some(mut base) = profiles::read_lock(workspace_dir) {
-        profiles::merge_role_into_base(&mut base, &role);
-        // Un worktree sin instrucciones propias adopta las del perfil; en cuanto
-        // tenga las suyas, mandan ellas.
-        if base
-            .agents_md
-            .as_deref()
-            .is_none_or(|text| text.trim().is_empty())
-            && let Some(instructions) = role
-                .agents_md
-                .clone()
-                .filter(|text| !text.trim().is_empty())
-        {
-            base.agents_md = Some(instructions);
-        }
-        profiles::write_lock(workspace_dir, &base)?;
-    }
+    let (lock, warnings) = profiles::freeze(&manifest, &state.profiles_root())?;
+    profiles::write_lock(workspace_dir, &lock)?;
     Ok(warnings)
 }
 
@@ -1545,9 +1852,8 @@ pub async fn start_workspace(state: State<'_, AppState>, id: String) -> Result<S
         .ok_or_else(|| format!("Workspace '{id}' no existe"))?;
 
     let workspace_dir = ensure_workspace_dir(&state.data_dir, &id);
-    let mut warnings = merge_default_role(&state, &workspace, &workspace_dir)?;
-    let (hash, mut materialized) =
-        materialize_workspace(&state, &workspace, &workspace_dir)?;
+    let mut warnings = seed_missing_base(&state, &workspace, &workspace_dir)?;
+    let (hash, mut materialized) = materialize_workspace(&state, &workspace, &workspace_dir)?;
     warnings.append(&mut materialized.warnings);
     materialized.warnings = warnings;
     for warning in &materialized.warnings {
@@ -2848,6 +3154,7 @@ mod tests {
             remote: None,
             provider: "none".into(),
             main_branch: git::main_branch(&canonical_repo),
+            profile_id: None,
             bootstrap: Vec::new(),
             created_at: 0,
             updated_at: 0,

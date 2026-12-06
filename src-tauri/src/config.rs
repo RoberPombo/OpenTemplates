@@ -214,7 +214,9 @@ pub fn render_config(
     // Recorte por agente: la base sigue cargada en el servidor y el agente
     // deniega lo que no le toca. No entra en la huella (ver context.rs), así que
     // cambiar un rol no levanta otro servidor.
-    let agent_filters = lock.map(|lock| lock.agent_filters.clone()).unwrap_or_default();
+    let agent_filters = lock
+        .map(|lock| lock.agent_filters.clone())
+        .unwrap_or_default();
     if !agent_filters.is_empty() {
         let mut agents = Map::new();
         for (agent_id, filter) in &agent_filters {
@@ -415,8 +417,10 @@ fn repo_agents_files(root: &Path) -> Vec<(String, String)> {
 }
 
 pub fn build_agents_md(
-    template_md: Option<&str>,
+    worktree_md: Option<&str>,
     global_md: Option<&str>,
+    repo_md: Option<&str>,
+    subprofile_md: Option<&str>,
     repo_files: &[(String, String)],
     issue: Option<&crate::model::IssueRef>,
 ) -> String {
@@ -427,14 +431,26 @@ pub fn build_agents_md(
     if let Some(global) = global_md.filter(|text| !text.trim().is_empty()) {
         sections.push(format!("## Instrucciones globales\n\n{}", global.trim()));
     }
-    if let Some(worktree) = template_md.filter(|text| !text.trim().is_empty()) {
+    if let Some(worktree) = worktree_md.filter(|text| !text.trim().is_empty()) {
         sections.push(format!(
             "## Instrucciones del worktree\n\n{}",
             worktree.trim()
         ));
     }
+    if let Some(repo) = repo_md.filter(|text| !text.trim().is_empty()) {
+        sections.push(format!(
+            "## Instrucciones del repositorio\n\n{}",
+            repo.trim()
+        ));
+    }
+    if let Some(subprofile) = subprofile_md.filter(|text| !text.trim().is_empty()) {
+        sections.push(format!(
+            "## Instrucciones del subperfil\n\n{}",
+            subprofile.trim()
+        ));
+    }
     if !repo_files.is_empty() {
-        let mut part = String::from("## Instrucciones del repositorio\n");
+        let mut part = String::from("## AGENTS.md del checkout\n");
         for (path, content) in repo_files {
             part.push_str(&format!("\n### `{path}`\n\n{}\n", content.trim()));
         }
@@ -538,6 +554,10 @@ pub fn plan_with_lock(
     let agents_md = build_agents_md(
         lock.as_ref().and_then(|lock| lock.agents_md.as_deref()),
         global_md.as_deref(),
+        lock.as_ref()
+            .and_then(|lock| lock.repo_agents_md.as_deref()),
+        lock.as_ref()
+            .and_then(|lock| lock.subprofile_agents_md.as_deref()),
         &repo_files,
         workspace.issue.as_ref(),
     );
@@ -753,6 +773,11 @@ mod tests {
         let lock = ProfileLock {
             profile_id: Some("backend".into()),
             profile_version: Some(4),
+            repo_profile_revision: Some(4),
+            repo_agents_md: Some("repo template".into()),
+            subprofile_id: None,
+            subprofile_version: None,
+            subprofile_agents_md: None,
             frozen_at: 0,
             agents: vec![AssetRef {
                 id: "reviewer".into(),
@@ -858,33 +883,25 @@ mod tests {
                 && rule["resource"] == "clean-architecture"
                 && rule["effect"] == "deny"
         }));
-        assert!(!backend.iter().any(|rule| {
-            rule["action"] == "skill" && rule["resource"] == "testing"
-        }));
+        assert!(
+            !backend
+                .iter()
+                .any(|rule| { rule["action"] == "skill" && rule["resource"] == "testing" })
+        );
         assert!(backend.iter().any(|rule| {
             rule["action"] == "context-mode_*"
                 && rule["resource"] == "*"
                 && rule["effect"] == "deny"
         }));
-        assert!(
-            !backend
-                .iter()
-                .any(|rule| rule["action"] == "postgres_*")
-        );
+        assert!(!backend.iter().any(|rule| rule["action"] == "postgres_*"));
 
         let planner = config["agents"]["planner"]["permissions"]
             .as_array()
             .unwrap();
         assert!(planner.iter().any(|rule| {
-            rule["action"] == "skill"
-                && rule["resource"] == "testing"
-                && rule["effect"] == "deny"
+            rule["action"] == "skill" && rule["resource"] == "testing" && rule["effect"] == "deny"
         }));
-        assert!(
-            planner
-                .iter()
-                .any(|rule| rule["action"] == "postgres_*")
-        );
+        assert!(planner.iter().any(|rule| rule["action"] == "postgres_*"));
         assert!(
             planner
                 .iter()
@@ -923,15 +940,21 @@ mod tests {
         let text = build_agents_md(
             Some("TEMPLATE_MARK"),
             Some("GLOBAL_MARK"),
+            Some("REPO_PROFILE_MARK"),
+            Some("SUBPROFILE_MARK"),
             &[("AGENTS.md".into(), "REPO_MARK".into())],
             Some(&issue),
         );
 
         let global_at = text.find("GLOBAL_MARK").unwrap();
         let template_at = text.find("TEMPLATE_MARK").unwrap();
+        let repo_profile_at = text.find("REPO_PROFILE_MARK").unwrap();
+        let subprofile_at = text.find("SUBPROFILE_MARK").unwrap();
         let repo_at = text.find("REPO_MARK").unwrap();
         let issue_at = text.find("Issue #12").unwrap();
-        assert!(global_at < template_at && template_at < repo_at && repo_at < issue_at);
+        assert!(global_at < template_at && template_at < repo_profile_at);
+        assert!(repo_profile_at < subprofile_at && subprofile_at < repo_at);
+        assert!(repo_at < issue_at);
     }
 
     #[test]
@@ -962,6 +985,11 @@ mod tests {
         let lock = ProfileLock {
             profile_id: Some("backend".into()),
             profile_version: Some(1),
+            repo_profile_revision: Some(1),
+            repo_agents_md: Some("instrucciones del perfil".into()),
+            subprofile_id: None,
+            subprofile_version: None,
+            subprofile_agents_md: None,
             frozen_at: 0,
             agents: vec![AssetRef {
                 id: "reviewer".into(),
@@ -981,7 +1009,7 @@ mod tests {
             tools: None,
             permissions: vec![],
             agent_filters: BTreeMap::new(),
-            agents_md: Some("instrucciones del perfil".into()),
+            agents_md: None,
         };
         profiles::write_lock(&workspace_dir, &lock).unwrap();
 

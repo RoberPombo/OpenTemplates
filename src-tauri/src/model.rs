@@ -127,6 +127,10 @@ pub struct Workspace {
     /// Solo en memoria: la carpeta del workspace ya no existe.
     #[serde(skip)]
     pub missing: bool,
+    /// Solo en memoria: el perfil del repo tiene una revisión más nueva que la
+    /// congelada en `profile.lock.json`.
+    #[serde(skip)]
+    pub profile_pending: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -154,6 +158,10 @@ pub struct Repo {
     pub provider: String,
     #[serde(default = "default_main_branch")]
     pub main_branch: String,
+    /// Perfil del repo: catálogo de MCPs, skills y plugins, capa AGENTS.md y
+    /// agentes disponibles. Es la base de todos los worktrees del repo.
+    #[serde(default, alias = "profileId")]
+    pub profile_id: Option<String>,
     /// Ficheros/dirs ignorados que se traen al worktree de una feature.
     #[serde(default)]
     pub bootstrap: Vec<BootstrapEntry>,
@@ -230,6 +238,20 @@ pub struct ProfileLock {
     pub profile_id: Option<String>,
     #[serde(default, alias = "templateVersion")]
     pub profile_version: Option<u32>,
+    /// Revisión del perfil del repo congelada en este worktree. `profile_version`
+    /// se conserva por compatibilidad; el código nuevo usa esta.
+    #[serde(default)]
+    pub repo_profile_revision: Option<u32>,
+    /// Capa AGENTS.md del perfil del repo (no la del worktree).
+    #[serde(default)]
+    pub repo_agents_md: Option<String>,
+    /// Subperfil del target: solo añade su capa AGENTS.md.
+    #[serde(default)]
+    pub subprofile_id: Option<String>,
+    #[serde(default)]
+    pub subprofile_version: Option<u32>,
+    #[serde(default)]
+    pub subprofile_agents_md: Option<String>,
     #[serde(default)]
     pub frozen_at: u64,
     #[serde(default)]
@@ -383,6 +405,7 @@ pub struct Bootstrap {
     pub workspaces: Vec<Workspace>,
     pub repos: Vec<Repo>,
     pub profiles: Vec<ProfileManifest>,
+    pub subprofiles: Vec<Subprofile>,
     pub settings: AppSettings,
     pub worktrees_root: String,
     pub running: Vec<ServerInfo>,
@@ -535,6 +558,34 @@ pub struct ProfileStore {
     pub profiles: Vec<ProfileManifest>,
 }
 
+/// Subperfil de un target: no toca el catálogo del repo, solo añade una capa de
+/// instrucciones al AGENTS.md combinado de ese worktree.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Subprofile {
+    pub id: String,
+    #[serde(default)]
+    pub repo_id: Option<String>,
+    pub name: String,
+    #[serde(default)]
+    pub instructions: String,
+    #[serde(default = "default_version")]
+    pub version: u32,
+    #[serde(default)]
+    pub created_at: u64,
+    #[serde(default)]
+    pub updated_at: u64,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubprofileStore {
+    #[serde(default)]
+    pub version: u32,
+    #[serde(default)]
+    pub subprofiles: Vec<Subprofile>,
+}
+
 // ---------------------------------------------------------------------------
 // Features
 // ---------------------------------------------------------------------------
@@ -566,6 +617,9 @@ pub struct FeatureTarget {
     pub id: String,
     #[serde(default)]
     pub repo_id: Option<String>,
+    /// Subperfil que solo añade instrucciones AGENTS.md a este target.
+    #[serde(default)]
+    pub subprofile_id: Option<String>,
     pub name: String,
     pub repo_path: String,
     pub base_branch: String,
@@ -661,6 +715,30 @@ pub struct FeatureRunnerInfo {
     pub server: ServerInfo,
     #[serde(default)]
     pub warnings: Vec<String>,
+}
+
+/// Estado de revisión de un worktree de feature against the repo profile and
+/// its target subprofile.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FeatureProfileStatus {
+    /// `None` para la raíz.
+    #[serde(default)]
+    pub target_id: Option<String>,
+    pub name: String,
+    #[serde(default)]
+    pub profile_id: Option<String>,
+    #[serde(default)]
+    pub current_revision: Option<u32>,
+    #[serde(default)]
+    pub frozen_revision: Option<u32>,
+    #[serde(default)]
+    pub subprofile_id: Option<String>,
+    #[serde(default)]
+    pub subprofile_current: Option<u32>,
+    #[serde(default)]
+    pub subprofile_frozen: Option<u32>,
+    pub pending: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

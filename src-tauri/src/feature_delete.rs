@@ -334,6 +334,7 @@ mod tests {
             targets: vec![FeatureTarget {
                 id: "target-sub".into(),
                 repo_id: None,
+                subprofile_id: None,
                 name: "Sub".into(),
                 repo_path: sub.to_string_lossy().to_string(),
                 base_branch: "main".into(),

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
-use crate::model::{AppSettings, Feature, ProfileManifest, Repo, Workspace};
+use crate::model::{AppSettings, Feature, ProfileManifest, Repo, Subprofile, Workspace};
 use crate::server::ServerHandle;
 use crate::store;
 
@@ -42,6 +42,7 @@ pub struct AppState {
     pub repos: Mutex<Vec<Repo>>,
     pub features: Mutex<Vec<Feature>>,
     pub profiles: Mutex<Vec<ProfileManifest>>,
+    pub subprofiles: Mutex<Vec<Subprofile>>,
     pub settings: Mutex<AppSettings>,
     pub servers: Mutex<HashMap<String, ServerHandle>>,
     /// Serializa arranques, reanudaciones, suspensiones y paradas.
@@ -57,11 +58,31 @@ pub struct AppState {
 impl AppState {
     pub fn load(data_dir: PathBuf) -> Self {
         let (workspaces, mut notices) = store::load_workspaces(&data_dir);
-        let repos = store::load_repos(&data_dir);
-        let (features, feature_notices) = store::load_features(&data_dir);
+        let mut repos = store::load_repos(&data_dir);
+        let (mut features, feature_notices) = store::load_features(&data_dir);
         notices.extend(feature_notices);
         let (profiles, profile_notices) = store::load_profiles(&data_dir);
         notices.extend(profile_notices);
+        let mut subprofiles = store::load_subprofiles(&data_dir);
+
+        // Migración del modelo anterior: perfil del repo desde el workspace o su
+        // base congelada, y un subperfil vacío por cada target existente.
+        if store::migrate_repo_profiles(&data_dir, &mut repos, &workspaces) {
+            if let Err(error) = store::save_repos(&data_dir, &repos) {
+                notices.push(format!("No se pudo migrar el perfil de los repos: {error}"));
+            } else {
+                notices.push("Perfil de repo migrado desde los workspaces.".into());
+            }
+        }
+        if store::migrate_target_subprofiles(&mut features, &mut subprofiles) {
+            if let Err(error) = store::save_features(&data_dir, &features) {
+                notices.push(format!("No se pudo migrar los subperfiles: {error}"));
+            } else {
+                let _ = store::save_subprofiles(&data_dir, &subprofiles);
+                notices.push("Subperfiles de target creados vacíos.".into());
+            }
+        }
+
         let settings = store::load_settings(&data_dir);
         let state = Self {
             data_dir,
@@ -69,6 +90,7 @@ impl AppState {
             repos: Mutex::new(repos),
             features: Mutex::new(features),
             profiles: Mutex::new(profiles),
+            subprofiles: Mutex::new(subprofiles),
             settings: Mutex::new(settings),
             servers: Mutex::new(HashMap::new()),
             lifecycle: tokio::sync::Mutex::new(()),
@@ -175,6 +197,11 @@ impl AppState {
             .lock()
             .map_err(|_| "estado bloqueado")?
             .clone();
+        let subprofiles = self
+            .subprofiles
+            .lock()
+            .map_err(|_| "estado bloqueado")?
+            .clone();
         let settings = self
             .settings
             .lock()
@@ -185,6 +212,7 @@ impl AppState {
         store::save_repos(&self.data_dir, &repos)?;
         store::save_features(&self.data_dir, &features)?;
         store::save_profiles(&self.data_dir, &profiles)?;
+        store::save_subprofiles(&self.data_dir, &subprofiles)?;
         store::save_settings(&self.data_dir, &settings)?;
         Ok(())
     }
