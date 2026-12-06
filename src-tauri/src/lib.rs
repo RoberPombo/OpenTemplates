@@ -105,6 +105,8 @@ pub fn run() {
             commands::update_workspace,
             commands::set_workspace_disabled,
             commands::reapply_profile,
+            commands::worktree_md,
+            commands::save_worktree_md,
             commands::delete_workspace,
             commands::start_workspace,
             commands::start_profile,

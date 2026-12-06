@@ -1150,7 +1150,11 @@ pub fn reapply_profile(state: State<'_, AppState>, id: String) -> Result<ConfigO
         .ok_or_else(|| format!("El perfil '{profile_id}' ya no existe"))?;
 
     let workspace_dir = ensure_workspace_dir(&state.data_dir, &id);
-    let (lock, mut warnings) = profiles::freeze(&manifest, &state.profiles_root())?;
+    let (mut lock, mut warnings) = profiles::freeze(&manifest, &state.profiles_root())?;
+    // Las instrucciones son del worktree: reaplicar el perfil no las pisa.
+    if let Some(instructions) = profiles::read_lock(&workspace_dir).and_then(|base| base.agents_md) {
+        lock.agents_md = Some(instructions);
+    }
     profiles::write_lock(&workspace_dir, &lock)?;
 
     let refreshed = {
@@ -1159,7 +1163,7 @@ pub fn reapply_profile(state: State<'_, AppState>, id: String) -> Result<ConfigO
             .iter_mut()
             .find(|workspace| workspace.id == id)
             .ok_or_else(|| format!("Workspace '{id}' no existe"))?;
-        workspace.mcp_names = manifest.mcps.clone();
+        workspace.mcp_names = lock.mcps.keys().cloned().collect();
         workspace.skills = lock.skills.clone();
         workspace.agents = lock.agents.clone();
         workspace.commands = lock.commands.clone();
@@ -1175,6 +1179,47 @@ pub fn reapply_profile(state: State<'_, AppState>, id: String) -> Result<ConfigO
     let mut outcome = outcome(refreshed, materialized);
     warnings.append(&mut outcome.warnings);
     outcome.warnings = warnings;
+    state.save()?;
+    Ok(outcome)
+}
+
+/// Capa de instrucciones del worktree: se escribe tal cual en el AGENTS.md
+/// combinado de su contexto y entra en la huella.
+#[tauri::command]
+pub fn worktree_md(state: State<'_, AppState>, id: String) -> Result<String, String> {
+    let workspace_dir = ensure_workspace_dir(&state.data_dir, &id);
+    Ok(profiles::read_lock(&workspace_dir)
+        .and_then(|lock| lock.agents_md)
+        .unwrap_or_default())
+}
+
+#[tauri::command]
+pub fn save_worktree_md(
+    state: State<'_, AppState>,
+    id: String,
+    content: String,
+) -> Result<ConfigOutcome, String> {
+    let workspace = {
+        let workspaces = state.workspaces.lock().map_err(|_| "estado bloqueado")?;
+        workspaces
+            .iter()
+            .find(|workspace| workspace.id == id)
+            .cloned()
+            .ok_or_else(|| format!("Workspace '{id}' no existe"))?
+    };
+    let workspace_dir = ensure_workspace_dir(&state.data_dir, &id);
+    let mut lock = profiles::read_lock(&workspace_dir).ok_or(
+        "Este workspace todavía no tiene base de worktree; arranca o reaplica el perfil primero.",
+    )?;
+    lock.agents_md = Some(content).filter(|text| !text.trim().is_empty());
+    profiles::write_lock(&workspace_dir, &lock)?;
+
+    let (workspace, materialized) = materialize_and_remember(&state, &workspace, &workspace_dir)?;
+    let mut outcome = outcome(workspace, materialized);
+    outcome.warnings.push(
+        "Las instrucciones del worktree cambian su contexto; reinicia el workspace para aplicarlas."
+            .into(),
+    );
     state.save()?;
     Ok(outcome)
 }

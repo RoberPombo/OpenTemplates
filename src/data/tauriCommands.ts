@@ -90,6 +90,9 @@ export const api = {
   setWorkspaceDisabled: (input: { id: string; disabledMcps: string[]; disabledSkills: string[] }) =>
     invoke<ConfigOutcome>("set_workspace_disabled", input),
   reapplyProfile: (id: string) => invoke<ConfigOutcome>("reapply_profile", { id }),
+  worktreeMd: (id: string) => invoke<string>("worktree_md", { id }),
+  saveWorktreeMd: (id: string, content: string) =>
+    invoke<ConfigOutcome>("save_worktree_md", { id, content }),
   deleteWorkspace: (
     id: string,
     options?: { removeWorktree?: boolean; force?: boolean; deleteDb?: boolean },

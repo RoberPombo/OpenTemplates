@@ -106,6 +106,8 @@ export function SettingsDialog({
     selectedSkills,
     model,
     experimentalTodo,
+    worktreeMd,
+    savingWorktree,
     budgetText,
     budgetError,
     applying,
@@ -115,6 +117,8 @@ export function SettingsDialog({
     applied,
     changeModel,
     changeExperimentalTodo,
+    changeWorktreeMd,
+    saveWorktreeMd,
     changeBudget,
     toggleMcp,
     toggleSkill,
@@ -354,6 +358,28 @@ export function SettingsDialog({
                   Perfiles.
                 </p>
               )}
+              <label className="field" htmlFor="worktree-md">
+                <span>Instrucciones del worktree</span>
+                <textarea
+                  id="worktree-md"
+                  className="text-area"
+                  rows={6}
+                  value={worktreeMd}
+                  placeholder="Hechos y reglas de este worktree; se añaden al AGENTS.md combinado…"
+                  onChange={(event) => changeWorktreeMd(event.target.value)}
+                />
+              </label>
+              <button
+                className="ghost"
+                onClick={() => void saveWorktreeMd()}
+                disabled={savingWorktree}
+              >
+                {savingWorktree ? "Guardando…" : "Guardar instrucciones"}
+              </button>
+              <p className="muted small-text">
+                Cambian el contexto del worktree: al guardar se estrena contexto y hay que reiniciar
+                el workspace para aplicarlas.
+              </p>
             </div>
           ) : activeSection === "contexts" ? (
             <ContextsSection />

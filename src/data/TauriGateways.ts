@@ -95,6 +95,14 @@ export class TauriWorkspaceGateway implements WorkspaceGateway {
     return call(api.reapplyProfile(id));
   }
 
+  worktreeMd(id: string): Promise<string> {
+    return call(api.worktreeMd(id));
+  }
+
+  saveWorktreeMd(id: string, content: string): Promise<ConfigOutcome> {
+    return call(api.saveWorktreeMd(id, content));
+  }
+
   delete(
     id: string,
     options?: { removeWorktree?: boolean; force?: boolean; deleteDb?: boolean },
