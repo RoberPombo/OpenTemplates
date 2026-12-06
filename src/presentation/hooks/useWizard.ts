@@ -81,6 +81,7 @@ export function useWizard({
   function selectRepo(id: string) {
     setRepoId(id);
     setLoose(false);
+    setProfileId(repos.find((item) => item.id === id)?.profileId ?? null);
     setError(null);
   }
 
@@ -202,20 +203,22 @@ export function useWizard({
       return;
     }
     const isWorktree = !loose && mode === "worktree";
+    // El perfil ya no se elige por sesión: para un repo manda el suyo. En una
+    // carpeta suelta se conserva la elección del wizard.
+    const effectiveProfileId = loose ? profileId : (repo?.profileId ?? profileId);
     const input: CreateWorkspaceInput = {
       name: name.trim(),
       repoId: loose ? null : repoId,
       projectPath: loose ? loosePath : null,
-      // El perfil también aplica a carpetas sueltas: define agentes, skills y MCPs.
-      profileId,
+      profileId: effectiveProfileId,
       mode: loose ? "adhoc" : mode,
       branch: isWorktree ? branch.trim() || null : null,
       base: isWorktree ? base.trim() || null : null,
       worktreePath: isWorktree ? worktreePath.trim() || null : null,
       useExistingBranch: useExisting,
       fetch: fetchRemote,
-      mcpNames: profileId ? [] : [...selectedMcps],
-      skills: profileId ? [] : [...selectedSkills.values()],
+      mcpNames: effectiveProfileId ? [] : [...selectedMcps],
+      skills: effectiveProfileId ? [] : [...selectedSkills.values()],
       model: null,
     };
     setSubmitting(true);

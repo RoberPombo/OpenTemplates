@@ -82,6 +82,18 @@ function fakeGateway(overrides: Partial<FeatureGateway> = {}): FeatureGateway {
     })),
     runnerStatus: vi.fn(async () => null),
     stopRunner: vi.fn(async () => undefined),
+    profileStatus: vi.fn(async () => []),
+    updateTargetProfile: vi.fn(async () => ({
+      targetId: null,
+      name: "Demo",
+      profileId: null,
+      currentRevision: null,
+      frozenRevision: null,
+      subprofileId: null,
+      subprofileCurrent: null,
+      subprofileFrozen: null,
+      pending: false,
+    })),
     ...overrides,
   };
 }
@@ -113,6 +125,9 @@ function fakeProfiles(profiles: ProfileManifest[] = [profile()]): ProfileGateway
     delete: vi.fn(async () => undefined),
     agentsMd: vi.fn(async () => ""),
     saveAgentsMd: vi.fn(async (_id: string, content: string) => content),
+    listSubprofiles: vi.fn(async () => []),
+    saveSubprofile: vi.fn(async (subprofile: any) => subprofile),
+    deleteSubprofile: vi.fn(async () => undefined),
   };
 }
 

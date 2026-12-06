@@ -23,6 +23,19 @@ export type FeatureRunnerInfo = {
   warnings: string[];
 };
 
+/** Revisión congelada de un worktree frente al perfil del repo y su subperfil. */
+export type FeatureProfileStatus = {
+  targetId: string | null;
+  name: string;
+  profileId: string | null;
+  currentRevision: number | null;
+  frozenRevision: number | null;
+  subprofileId: string | null;
+  subprofileCurrent: number | null;
+  subprofileFrozen: number | null;
+  pending: boolean;
+};
+
 export type CoordinatorProfile = { id: string; name: string };
 
 /** Identificador de la "sesión" sintética que pinta el chat del coordinador. */

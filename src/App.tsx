@@ -89,6 +89,7 @@ function App() {
     workspaces,
     repos,
     profiles,
+    subprofiles,
     library,
     worktreesRoot,
     running,
@@ -104,17 +105,18 @@ function App() {
     fatal,
     select,
     start,
-    startProfile,
     stop,
     remove,
     repair,
     updated,
+    updateProfile,
     profileCreated,
     created,
     markUnseen,
     setNotice,
     setRepos,
     setProfiles,
+    setSubprofiles,
     setWorktreesRoot,
   } = useWorkspaces();
   const featuresState = useFeatures(boot?.settings.defaultProfileId ?? null);
@@ -669,6 +671,8 @@ function App() {
               feature={featuresState.selected}
               artifacts={featuresState.artifacts}
               profiles={profiles}
+              subprofiles={subprofiles}
+              profileStatus={featuresState.profileStatus}
               defaultProfileId={boot.settings.defaultProfileId}
               runner={featuresState.coordinator}
               coordinatorBusy={featuresState.coordinatorBusy}
@@ -684,6 +688,7 @@ function App() {
               onSaveArtifact={featuresState.saveArtifact}
               onLoadInstructions={featuresState.readInstructions}
               onSaveInstructions={featuresState.saveInstructions}
+              onUpdateTargetProfile={featuresState.updateTargetProfile}
               onReloadArtifacts={featuresState.reloadArtifacts}
               onLaunchCoordinator={(profileId) =>
                 featuresState.launchCoordinator(featuresState.selected!.id, profileId)
@@ -715,14 +720,13 @@ function App() {
               sharedWith={sharedWith}
               contexts={contexts.filter((context) => context.workspaceId === selected.id)}
               profiles={profiles}
-              onStartProfile={startProfile}
               server={running[selected.id]}
               runtime={runtimeFor(selected.id, contextHashes[selected.id] ?? selected.contextHash)}
               starting={startingId === selected.id}
               onStart={() => void start(selected.id)}
               onUpdated={updated}
+              onUpdateProfile={updateProfile}
               onRepair={() => void repair(selected.id)}
-              onProfileCreated={profileCreated}
               onOpenSettings={(client, section) =>
                 setSettings({ section: section ?? "model", client })
               }
@@ -814,12 +818,15 @@ function App() {
             onWorkspaceUpdated={updated}
             repos={repos}
             profiles={profiles}
+            subprofiles={subprofiles}
             library={library}
             workspaces={workspaces}
             worktreesRoot={worktreesRoot}
             defaultProfileId={boot.settings.defaultProfileId}
             onReposChanged={setRepos}
             onProfilesChanged={setProfiles}
+            onSubprofilesChanged={setSubprofiles}
+            onUpdateWorkspaceProfile={updateProfile}
             onWorktreesRootChanged={setWorktreesRoot}
             shortcutOverrides={shortcuts.overrides}
             onAssignShortcut={shortcuts.assign}

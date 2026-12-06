@@ -1,5 +1,5 @@
 /** Puerto de perfiles globales. */
-import type { ProfileManifest } from "../../types";
+import type { ProfileManifest, Subprofile } from "../../types";
 
 export interface ProfileGateway {
   list(): Promise<ProfileManifest[]>;
@@ -9,4 +9,8 @@ export interface ProfileGateway {
   delete(id: string): Promise<void>;
   agentsMd(id: string): Promise<string>;
   saveAgentsMd(id: string, content: string): Promise<string>;
+  /** Subperfiles de target: solo capa AGENTS.md. */
+  listSubprofiles(): Promise<Subprofile[]>;
+  saveSubprofile(subprofile: Subprofile): Promise<Subprofile>;
+  deleteSubprofile(id: string): Promise<void>;
 }

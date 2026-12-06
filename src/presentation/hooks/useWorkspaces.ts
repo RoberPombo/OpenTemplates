@@ -15,6 +15,7 @@ import type {
   Repo,
   ServerInfo,
   ProfileManifest,
+  Subprofile,
   Workspace,
 } from "../../types";
 
@@ -48,6 +49,7 @@ export function useWorkspaces() {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [repos, setRepos] = useState<Repo[]>([]);
   const [profiles, setProfiles] = useState<ProfileManifest[]>([]);
+  const [subprofiles, setSubprofiles] = useState<Subprofile[]>([]);
   const [library, setLibrary] = useState<Library>(EMPTY_LIBRARY);
   const [worktreesRoot, setWorktreesRoot] = useState("");
   const [contexts, setContexts] = useState<ServerInfo[]>([]);
@@ -128,6 +130,7 @@ export function useWorkspaces() {
       setWorkspaces(bootstrap.workspaces);
       setRepos(bootstrap.repos);
       setProfiles(bootstrap.profiles);
+      setSubprofiles(bootstrap.subprofiles ?? []);
       setWorktreesRoot(bootstrap.worktreesRoot);
       setContexts(bootstrap.running);
       if (bootstrap.notices.length > 0) {
@@ -325,6 +328,26 @@ export function useWorkspaces() {
     if (warnings.length > 0) setNotice(warnings.join(" · "));
   }, []);
 
+  /** Actualiza un solo worktree a la revisión actual del perfil del repo. */
+  const updateProfile = useCallback(
+    async (id: string) => {
+      setNotice(null);
+      try {
+        const outcome = await root.workspaces.updateProfile(id);
+        setWorkspaces((prev) =>
+          prev.map((item) => (item.id === outcome.workspace.id ? outcome.workspace : item)),
+        );
+        const servers = await root.workspaces.status().catch(() => []);
+        setContexts(servers);
+        const warnings = outcome.warnings;
+        setNotice(["Perfil del worktree actualizado.", ...warnings].join(" · "));
+      } catch (error) {
+        setNotice(errorText(error));
+      }
+    },
+    [root],
+  );
+
   /** Añade o actualiza un perfil recién guardado y mantiene el orden del listado. */
   const profileCreated = useCallback((profile: ProfileManifest) => {
     setProfiles((prev) => {
@@ -349,6 +372,7 @@ export function useWorkspaces() {
     workspaces,
     repos,
     profiles,
+    subprofiles,
     library,
     worktreesRoot,
     running,
@@ -371,11 +395,13 @@ export function useWorkspaces() {
     remove,
     repair,
     updated,
+    updateProfile,
     profileCreated,
     created,
     setNotice,
     setRepos,
     setProfiles,
+    setSubprofiles,
     setWorktreesRoot,
   };
 }

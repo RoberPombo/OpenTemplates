@@ -18,7 +18,7 @@ import { useWorkspaceSettingsForm } from "../hooks/useWorkspaceSettingsForm";
 import { prefKeys } from "../../domain/repositories/Preferences";
 import type { Shortcut, ShortcutOverrides } from "../../domain/palette/keybindings";
 import { NOTIFICATIONS_ON, notificationsEnabled } from "../../domain/chat/notifications";
-import type { Library, ProfileManifest, Repo, Workspace } from "../../types";
+import type { Library, ProfileManifest, Repo, Subprofile, Workspace } from "../../types";
 import type { ChatGateway as WorkspaceClient } from "../../domain/repositories/ChatGateway";
 import { Button } from "./ui";
 import { Modal } from "./ui/Modal";
@@ -31,12 +31,15 @@ type Props = {
   onWorkspaceUpdated?: (workspace: Workspace, warnings: string[]) => void;
   repos: Repo[];
   profiles: ProfileManifest[];
+  subprofiles?: Subprofile[];
   library: Library;
   workspaces: Workspace[];
   worktreesRoot: string;
   defaultProfileId?: string | null;
   onReposChanged: (repos: Repo[]) => void;
   onProfilesChanged: (profiles: ProfileManifest[]) => void;
+  onSubprofilesChanged?: (subprofiles: Subprofile[]) => void;
+  onUpdateWorkspaceProfile?: (id: string) => Promise<unknown>;
   onWorktreesRootChanged: (root: string) => void;
   shortcutOverrides?: ShortcutOverrides;
   onAssignShortcut?: (id: string, shortcut: Shortcut, replacedId?: string) => void;
@@ -75,12 +78,15 @@ export function SettingsDialog({
   onWorkspaceUpdated,
   repos,
   profiles,
+  subprofiles = [],
   library,
   workspaces,
   worktreesRoot,
   defaultProfileId,
   onReposChanged,
   onProfilesChanged,
+  onSubprofilesChanged = NOOP,
+  onUpdateWorkspaceProfile,
   onWorktreesRootChanged,
   shortcutOverrides = {},
   onAssignShortcut = NOOP,
@@ -350,7 +356,7 @@ export function SettingsDialog({
               />
               {workspace?.profileId ? (
                 <button className="ghost" onClick={() => void reapply()} disabled={reapplying}>
-                  {reapplying ? "Reaplicando…" : "Reaplicar perfil"}
+                  {reapplying ? "Actualizando…" : "Actualizar base del worktree"}
                 </button>
               ) : (
                 <p className="muted small-text">
@@ -384,12 +390,22 @@ export function SettingsDialog({
           ) : activeSection === "contexts" ? (
             <ContextsSection />
           ) : activeSection === "repos" ? (
-            <ReposSection repos={repos} workspaces={workspaces} onReposChanged={onReposChanged} />
+            <ReposSection
+              repos={repos}
+              workspaces={workspaces}
+              profiles={profiles}
+              subprofiles={subprofiles}
+              onReposChanged={onReposChanged}
+              onSubprofilesChanged={onSubprofilesChanged}
+            />
           ) : activeSection === "profiles" ? (
             <ProfilesSection
               profiles={profiles}
               library={library}
+              repos={repos}
+              workspaces={workspaces}
               onProfilesChanged={onProfilesChanged}
+              onUpdateWorkspaceProfile={onUpdateWorkspaceProfile}
             />
           ) : (
             <SystemSection

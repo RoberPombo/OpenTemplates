@@ -244,7 +244,7 @@ describe("SettingsDialog — perfiles", () => {
     expect(onProfilesChanged).toHaveBeenCalledWith([
       expect.objectContaining({ id: "backend-review", name: "Backend review" }),
     ]);
-    expect(await screen.findByText(/Profile guardado/)).toBeInTheDocument();
+    expect(await screen.findByText(/Perfil guardado/)).toBeInTheDocument();
   });
 
   test("el selector de suscripción filtra los modelos disponibles", async () => {
@@ -309,8 +309,8 @@ describe("SettingsDialog — perfiles", () => {
     expect(await screen.findByLabelText("Nombre")).toHaveValue("Plantilla");
     expect(screen.getByLabelText("Id")).toHaveValue("plantilla");
     expect(screen.getByLabelText("Descripción")).toBeInTheDocument();
-    expect(screen.getByLabelText("Versión")).toBeInTheDocument();
-    expect(screen.getByLabelText("AGENTS.md base del perfil")).toBeInTheDocument();
+    expect(screen.getByLabelText("Revisión")).toBeInTheDocument();
+    expect(screen.getByLabelText("AGENTS.md del perfil de repo")).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Modelos del perfil" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Modelo por defecto" })).toBeInTheDocument();
   });

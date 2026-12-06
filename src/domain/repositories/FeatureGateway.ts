@@ -1,6 +1,10 @@
 /** Puerto de persistencia de features. */
 import type { Feature } from "../features/model";
-import type { FeatureArtifact, FeatureRunnerInfo } from "../features/coordinator";
+import type {
+  FeatureArtifact,
+  FeatureProfileStatus,
+  FeatureRunnerInfo,
+} from "../features/coordinator";
 import type { FeatureProvisionOutcome } from "../features/provision";
 import type { FeatureDeleteOutcome, FeatureDeletePreview } from "../features/deletion";
 import type { BootstrapDetection } from "../../types";
@@ -25,6 +29,10 @@ export interface FeatureGateway {
   startStepRunner(id: string, stepId: string, profileId: string | null): Promise<FeatureRunnerInfo>;
   /** `null` si el coordinador no tiene servidor vivo. */
   runnerStatus(id: string): Promise<FeatureRunnerInfo | null>;
+  /** Revisión congelada de la raíz y de cada target. */
+  profileStatus(id: string): Promise<FeatureProfileStatus[]>;
+  /** Actualiza la base de la raíz o de un target al perfil actual del repo. */
+  updateTargetProfile(id: string, targetId: string | null): Promise<FeatureProfileStatus>;
   stopRunner(id: string): Promise<void>;
   /** Instrucciones comunes a todos los worktrees de la feature. */
   instructions(id: string): Promise<string>;

@@ -1,7 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { ModelDetails } from "../domain/models/details";
 import type { Feature } from "../domain/features/model";
-import type { FeatureArtifact, FeatureRunnerInfo } from "../domain/features/coordinator";
+import type {
+  FeatureArtifact,
+  FeatureProfileStatus,
+  FeatureRunnerInfo,
+} from "../domain/features/coordinator";
 import type { FeatureProvisionOutcome } from "../domain/features/provision";
 import type { FeatureDeleteOutcome, FeatureDeletePreview } from "../domain/features/deletion";
 import type { ContextGcCandidate, ContextGcOutcome, ContextRuntimeInfo } from "../types";
@@ -30,6 +34,7 @@ import type {
   SkillInfo,
   SkillRef,
   ProfileManifest,
+  Subprofile,
   WorktreeStatus,
 } from "../types";
 
@@ -48,6 +53,8 @@ export const api = {
   detectBootstrapCandidates: (repoId: string) =>
     invoke<BootstrapDetection>("detect_bootstrap_candidates", { repoId }),
   refreshRepo: (id: string) => invoke<Repo>("refresh_repo", { id }),
+  updateRepoProfile: (id: string, profileId: string | null) =>
+    invoke<Repo>("update_repo_profile", { id, profileId }),
   removeRepo: (id: string) => invoke<void>("remove_repo", { id }),
 
   listFeatures: () => invoke<Feature[]>("list_features"),
@@ -69,6 +76,10 @@ export const api = {
     invoke<Feature>("save_feature_instructions", { featureId: id, content }),
   featureRunnerStatus: (id: string) =>
     invoke<FeatureRunnerInfo | null>("feature_runner_status", { featureId: id }),
+  featureProfileStatus: (id: string) =>
+    invoke<FeatureProfileStatus[]>("feature_profile_status", { featureId: id }),
+  updateFeatureTargetProfile: (id: string, targetId: string | null) =>
+    invoke<FeatureProfileStatus>("update_feature_target_profile", { featureId: id, targetId }),
   stopFeatureRunner: (id: string) => invoke<void>("stop_feature_runner", { featureId: id }),
 
   listAvailableModels: () => invoke<ModelDetails[]>("list_available_models"),
@@ -80,6 +91,9 @@ export const api = {
   profileAgentsMd: (id: string) => invoke<string>("profile_agents_md", { id }),
   saveProfileAgentsMd: (id: string, content: string) =>
     invoke<string>("save_profile_agents_md", { id, content }),
+  listSubprofiles: () => invoke<Subprofile[]>("list_subprofiles"),
+  saveSubprofile: (subprofile: Subprofile) => invoke<Subprofile>("save_subprofile", { subprofile }),
+  deleteSubprofile: (id: string) => invoke<void>("delete_subprofile", { id }),
 
   createWorkspace: (input: CreateWorkspaceInput) =>
     invoke<ConfigOutcome>("create_workspace", { input }),
@@ -93,6 +107,7 @@ export const api = {
   setWorkspaceDisabled: (input: { id: string; disabledMcps: string[]; disabledSkills: string[] }) =>
     invoke<ConfigOutcome>("set_workspace_disabled", input),
   reapplyProfile: (id: string) => invoke<ConfigOutcome>("reapply_profile", { id }),
+  updateWorkspaceProfile: (id: string) => invoke<ConfigOutcome>("update_workspace_profile", { id }),
   worktreeMd: (id: string) => invoke<string>("worktree_md", { id }),
   saveWorktreeMd: (id: string, content: string) =>
     invoke<ConfigOutcome>("save_worktree_md", { id, content }),

@@ -31,7 +31,11 @@ import type { ContextsGateway } from "../domain/repositories/ContextsGateway";
 import type { FeatureGateway } from "../domain/repositories/FeatureGateway";
 import type { Feature } from "../domain/features/model";
 import type { GitHubIssue } from "../domain/features/issue";
-import type { FeatureArtifact, FeatureRunnerInfo } from "../domain/features/coordinator";
+import type {
+  FeatureArtifact,
+  FeatureProfileStatus,
+  FeatureRunnerInfo,
+} from "../domain/features/coordinator";
 import type { FeatureProvisionOutcome } from "../domain/features/provision";
 import type { FeatureDeleteOutcome, FeatureDeletePreview } from "../domain/features/deletion";
 import type {
@@ -51,6 +55,7 @@ import type {
   SkillInfo,
   SkillRef,
   ProfileManifest,
+  Subprofile,
   WorktreeStatus,
 } from "../types";
 
@@ -93,6 +98,10 @@ export class TauriWorkspaceGateway implements WorkspaceGateway {
 
   reapplyProfile(id: string): Promise<ConfigOutcome> {
     return call(api.reapplyProfile(id));
+  }
+
+  updateProfile(id: string): Promise<ConfigOutcome> {
+    return call(api.updateWorkspaceProfile(id));
   }
 
   worktreeMd(id: string): Promise<string> {
@@ -150,6 +159,10 @@ export class TauriRepoGateway implements RepoGateway {
 
   refresh(id: string): Promise<Repo> {
     return call(api.refreshRepo(id));
+  }
+
+  setProfile(id: string, profileId: string | null): Promise<Repo> {
+    return call(api.updateRepoProfile(id, profileId));
   }
 
   remove(id: string): Promise<void> {
@@ -252,6 +265,18 @@ export class TauriProfileGateway implements ProfileGateway {
 
   saveAgentsMd(id: string, content: string): Promise<string> {
     return call(api.saveProfileAgentsMd(id, content));
+  }
+
+  listSubprofiles(): Promise<Subprofile[]> {
+    return call(api.listSubprofiles());
+  }
+
+  saveSubprofile(subprofile: Subprofile): Promise<Subprofile> {
+    return call(api.saveSubprofile(subprofile));
+  }
+
+  deleteSubprofile(id: string): Promise<void> {
+    return call(api.deleteSubprofile(id));
   }
 }
 
@@ -380,6 +405,14 @@ export class TauriFeatureGateway implements FeatureGateway {
 
   runnerStatus(id: string): Promise<FeatureRunnerInfo | null> {
     return call(api.featureRunnerStatus(id));
+  }
+
+  profileStatus(id: string): Promise<FeatureProfileStatus[]> {
+    return call(api.featureProfileStatus(id));
+  }
+
+  updateTargetProfile(id: string, targetId: string | null): Promise<FeatureProfileStatus> {
+    return call(api.updateFeatureTargetProfile(id, targetId));
   }
 
   stopRunner(id: string): Promise<void> {
