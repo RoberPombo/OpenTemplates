@@ -1073,12 +1073,25 @@ pub fn update_workspace(
     // El lock congela la definición de los MCPs y la selección de skills.
     if let Some(mut lock) = profiles::read_lock(&workspace_dir) {
         let global = config::list_mcps();
-        let (mcps, mcp_warnings) = profiles::resolve_mcps(
+        let (mut mcps, mcp_warnings) = profiles::resolve_mcps(
             &workspace.mcp_names,
             workspace.profile_id.as_deref(),
             &state.profiles_root(),
             &global,
         );
+        // La base puede tener MCPs propios de otro perfil; si siguen
+        // seleccionados, se conserva su configuración congelada.
+        let mut missing = Vec::new();
+        for name in &workspace.mcp_names {
+            if !mcps.contains_key(name)
+                && let Some(config) = lock.mcps.get(name)
+            {
+                missing.push((name.clone(), config.clone()));
+            }
+        }
+        for (name, config) in missing {
+            mcps.insert(name, config);
+        }
         lock.mcps = mcps;
         lock.skills = workspace.skills.clone();
         lock.model = workspace.model.clone();

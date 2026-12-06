@@ -116,7 +116,9 @@ se elige por sesión.
   editarlos aquí no cambia ese worktree hasta «Reaplicar perfil».
 - `agentFilters` recorta por agente lo que ve el modelo. `null` o ausente = toda
   la base. Se escribe como reglas `deny` en la config del contexto; no cambia la
-  huella ni abre otro servidor.
+  huella ni abre otro servidor. El recorte es por **id de agente**: si dos perfiles
+  del mismo worktree definen el mismo agente con recortes distintos, gana el
+  último rol que arrancó. Mantén un agente por rol.
 - La **biblioteca global** son los MCPs, skills, agentes, comandos y plugins que
   ya existen en `~/.config/opencode`. El perfil selecciona de ahí y puede añadir
   los suyos. No se duplica lo instalado; los assets propios viven en su carpeta.
