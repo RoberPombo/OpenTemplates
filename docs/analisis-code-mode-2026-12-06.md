@@ -235,3 +235,24 @@ Se implementó la opción **B** en el árbol de trabajo:
 Queda pendiente la verificación manual de §6 en una sesión real: no hay ninguna
 part `execute` en los `opencode.db` de la app, así que el camino completo
 (servidor → stream → historial → chat) no se ha visto todavía con datos reales.
+
+## 9. Qué tools entran de verdad en `execute` (2026-12-06)
+
+Comprobado en una sesión v2.4.5 y en el binario: Code Mode no sustituye a todas
+las tools. Cada definición decide con `options.codemode`:
+
+- **En `execute` por defecto**: namespaces (sesión, worktrees, browser),
+  automatizaciones, `generate_image`/`generate_video` y las tools MCP o de plugin
+  que no pongan `codemode: false`.
+- **Directas por defecto; en `execute` solo con `experimental.full_codemode`**:
+  `read`, `edit`, `write`, `patch`, `shell`, `webfetch` y `websearch`. Con el flag
+  apagado el script no puede llamarlas (`tools.read` responde «Unknown tool») y el
+  modelo las sigue llamando fuera del script.
+- **Siempre directas**: `glob`, `grep`, `question`, `skill`, `subagent`,
+  `todowrite` y la búsqueda de sesiones; no entran en el catálogo ni con
+  `full_codemode`.
+
+Consecuencia: hoy Code Mode sirve sobre todo para orquestar MCPs, plugins y
+namespaces. Investigar y editar sigue siendo trabajo de tools directas. Para que
+un script encadene `read` + `grep` + `edit` hace falta `full_codemode`, que
+opencode marca como work in progress.

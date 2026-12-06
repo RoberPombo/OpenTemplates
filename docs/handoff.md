@@ -148,8 +148,9 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
 - **Code Mode** (`execute`) lo aporta opencode v2 y la config generada no lo
   apaga; el chat ya pinta la fila con código, llamadas anidadas y resultado, y
   el perfil permite apagarlo o listar las tools de un MCP directamente
-  (`directMcps`). Falta verificarlo en una sesión real con una part `execute`;
-  plan y evidencia en
+  (`directMcps`). Las tools de fichero y shell siguen siendo directas por
+  defecto: solo entran en `execute` con `experimental.full_codemode`. Falta
+  verificarlo en una sesión real con una part `execute`; plan y evidencia en
   [`analisis-code-mode-2026-12-06.md`](analisis-code-mode-2026-12-06.md).
 
 ### Inspector, git y PR
