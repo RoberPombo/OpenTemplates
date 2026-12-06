@@ -303,6 +303,32 @@ describe("SettingsDialog — perfiles", () => {
     );
   });
 
+  test("Code Mode y MCP directo se guardan en la config del perfil", async () => {
+    const user = userEvent.setup();
+    const conMcp: ProfileManifest = {
+      ...profile,
+      id: "con-mcp",
+      name: "Con MCP",
+      mcps: ["mcp-a"],
+    };
+    const { save } = setup([conMcp], "profiles");
+
+    await user.click(await screen.findByLabelText("Code Mode (execute)"));
+    await user.click(screen.getByRole("button", { name: "Code Mode de mcp-a" }));
+    await user.click(screen.getByRole("button", { name: "Guardar perfil" }));
+
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          directMcps: ["mcp-a"],
+          permissions: [
+            expect.objectContaining({ action: "execute", resource: "*", effect: "deny" }),
+          ],
+        }),
+      ),
+    );
+  });
+
   test("los campos del editor de perfiles tienen nombre accesible", async () => {
     setup([profile], "profiles");
 

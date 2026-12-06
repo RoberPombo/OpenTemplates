@@ -131,6 +131,8 @@ export type ProfileManifest = {
   agents: string[];
   skills: string[];
   mcps: string[];
+  /** MCPs cuyas tools se listan directamente en vez de pasar por Code Mode. */
+  directMcps?: string[];
   commands: string[];
   plugins: string[];
   models: string[];
