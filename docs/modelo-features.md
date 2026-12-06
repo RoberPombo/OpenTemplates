@@ -144,9 +144,9 @@ coordinate (feature)
 | integración | 1 | 1 | 1 |
 | worktrees (metarepo + subrepos) | 1 | 3 | 2 |
 
-A y B con raíz comparten servidor, porque en la base solo entra el AGENTS.md de la
-raíz y la huella no cambia por scope. B suelto necesita uno por repo, y ahí la
-orquestación la lleva la app: una sesión del coordinador no puede abrir sesiones
+A y B con raíz viven en worktrees distintos, así que cada uno tiene su contexto y
+su servidor; el coordinador vive en la raíz. B suelto necesita uno por repo, y ahí
+la orquestación la lleva la app: una sesión del coordinador no puede abrir sesiones
 en otro servidor.
 
 ## Multirepo con raíz
@@ -498,7 +498,8 @@ Cerradas:
    tener secretos: no se indexa ni se publica.
 8. Solo el AGENTS.md de la raíz entra en la base del contexto; ese texto remite al
    del subrepo. Los AGENTS.md hijos no se combinan ni cambian la huella, así que
-   front y back comparten servidor y el estándar del padre manda.
+   front y back del mismo worktree comparten servidor y el estándar del padre manda;
+   cada target con su propio worktree abre su contexto.
 9. Worktree perezoso hasta confirmar issue y alcance; después se crea (y se
    materializan los subrepos) antes de lanzar coordinador y plan.
 10. Base por defecto `main`, modificable por target al confirmar; `hotfix` parte de

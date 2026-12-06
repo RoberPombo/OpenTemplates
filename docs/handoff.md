@@ -115,7 +115,8 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
 - Hay una **base por worktree**: la raíz (coordinador y pasos sin target) y cada
   target. Los pasos del mismo target comparten contexto, lock y servidor; una
   feature con raíz y N targets abre como máximo N+1 servidores, no uno por paso ni
-  por rol.
+  por rol. `feature.instructions` es la capa común que se pinta en la base de todos
+  sus worktrees y se edita en la vista de la feature.
 - El alta detecta **candidatos de bootstrap** ignorados por el repo (`.env*`,
   `.npmrc`, `.tool-versions`, overrides…) y puede elegir **issues de GitHub** con
   `gh issue list` en el cwd del repo.
@@ -208,8 +209,9 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
   - `OPENCODE_DISABLE_PROJECT_CONFIG=1`
   - `OPENCODE_SERVER_PASSWORD` aleatoria y puerto libre.
   - Data dir compartido: `auth.json` compartido, un login para todos.
-  - La huella cubre raíz del proyecto + config renderizada + `AGENTS.md`
-    combinado. Dos workspaces con la misma huella comparten servidor y DB.
+  - La huella cubre carpeta del worktree + base renderizada + `AGENTS.md`
+    combinado. Sesiones y roles del mismo worktree comparten servidor y DB; otro
+    worktree, otro contexto.
 - CORS: pasar `http://localhost:1420`, `http://tauri.localhost`,
   `https://tauri.localhost`, `tauri://localhost`.
 - CSP: el preview necesita `frame-src http://localhost:* http://127.0.0.1:*`; la

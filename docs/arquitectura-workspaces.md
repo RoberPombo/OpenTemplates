@@ -21,7 +21,7 @@ Cada contexto se lanza como un `opencode serve` independiente con este entorno:
 
 | Variable | Valor | Efecto |
 |---|---|---|
-| `cwd` | raíz del proyecto | mismo proyecto para todos los contextos que comparten raíz |
+| `cwd` | carpeta del worktree | cada worktree tiene su propio cwd y contexto |
 | `XDG_CONFIG_HOME` | `<appdata>/contexts/<huella>/xdg` | config, agentes, comandos y plugins propios; no ve la config de `~/.config/opencode` |
 | `OPENCODE_DB` | `<appdata>/contexts/<huella>/opencode.db` | sesiones y mensajes aislados por contexto |
 | `OPENCODE_DISABLE_PROJECT_CONFIG` | `1` | ignora `opencode.json` del proyecto y de sus ancestros |

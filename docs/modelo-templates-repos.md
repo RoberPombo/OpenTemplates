@@ -160,6 +160,9 @@ se elige por sesión.
 - **Instrucciones del worktree**: capa propia entre las globales y las del repo.
   Se editan en Ajustes → Perfil → «Instrucciones del worktree» y sirven para los
   hechos y reglas de ese worktree, no para un rol concreto.
+- **Feature**: `feature.instructions` es la capa común que se escribe en la base de
+  todos sus worktrees (raíz y targets). Se edita en la vista de la feature y se
+  aplica al reiniciar el coordinador o el paso.
 - **Multirepo**: si hay raíz común, un solo proyecto y un solo `cwd` por worktree;
   las sesiones seleccionan qué subcarpetas entran en su brief. Si no hay raíz
   común, un proyecto por repo y servidores separados.
