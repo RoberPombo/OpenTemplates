@@ -438,8 +438,25 @@ pub async fn update_feature_target_profile(
             }
         }
     }
+    let stopped = !to_stop.is_empty();
     for handle in to_stop {
         server::stop(handle).await;
+    }
+    // Si el worktree estaba arrancado, se vuelve a levantar con el contexto
+    // nuevo. Para un target se usa el primer paso que viva en él; para la raíz,
+    // el coordinador.
+    if stopped {
+        if let Some(step) = feature
+            .steps
+            .iter()
+            .find(|step| step.target_id.as_deref() == target_id.as_deref())
+        {
+            let _ =
+                start_feature_step_runner(state.clone(), feature.id.clone(), step.id.clone(), None)
+                    .await;
+        } else if target_id.is_none() {
+            let _ = start_feature_runner(state.clone(), feature.id.clone(), None).await;
+        }
     }
     let mut status = worktree_profile_status(
         &state,
