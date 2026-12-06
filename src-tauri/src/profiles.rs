@@ -187,7 +187,9 @@ pub fn merge_base_into(base: &mut ProfileLock, source: &ProfileLock) {
         upsert_asset(&mut base.commands, command);
     }
     for (id, filter) in &source.agent_filters {
-        base.agent_filters.entry(id.clone()).or_insert_with(|| filter.clone());
+        base.agent_filters
+            .entry(id.clone())
+            .or_insert_with(|| filter.clone());
     }
 }
 
@@ -425,6 +427,12 @@ pub fn freeze_with(
     let lock = ProfileLock {
         profile_id: Some(manifest.id.clone()),
         profile_version: Some(manifest.version),
+        repo_profile_revision: Some(manifest.version),
+        repo_agents_md: Some(read_agents_md(profiles_root, &manifest.id))
+            .filter(|text| !text.is_empty()),
+        subprofile_id: None,
+        subprofile_version: None,
+        subprofile_agents_md: None,
         frozen_at: now_ms(),
         agents,
         commands,
@@ -439,10 +447,28 @@ pub fn freeze_with(
         tools: manifest.tools.clone(),
         permissions: manifest.permissions.clone(),
         agent_filters: manifest.agent_filters.clone(),
-        agents_md: Some(read_agents_md(profiles_root, &manifest.id))
-            .filter(|text| !text.is_empty()),
+        // La capa `agents_md` es del worktree/feature. La del perfil se guarda
+        // aparte en `repo_agents_md` para no pisarla al editar el worktree.
+        agents_md: None,
     };
     Ok((lock, warnings))
+}
+
+/// Añade (o reemplaza) la capa AGENTS.md de un subperfil en la base congelada.
+pub fn apply_subprofile(lock: &mut ProfileLock, subprofile: Option<&crate::model::Subprofile>) {
+    match subprofile {
+        Some(subprofile) => {
+            lock.subprofile_id = Some(subprofile.id.clone());
+            lock.subprofile_version = Some(subprofile.version);
+            lock.subprofile_agents_md =
+                Some(subprofile.instructions.clone()).filter(|text| !text.trim().is_empty());
+        }
+        None => {
+            lock.subprofile_id = None;
+            lock.subprofile_version = None;
+            lock.subprofile_agents_md = None;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -522,6 +548,7 @@ mod tests {
         let (lock, warnings) = freeze_with(&manifest(), &root, &library()).unwrap();
 
         assert_eq!(lock.profile_version, Some(3));
+        assert_eq!(lock.repo_profile_revision, Some(3));
         assert_eq!(
             lock.agents[0].path,
             dir.join("agents/reviewer.md").to_string_lossy()
@@ -531,9 +558,10 @@ mod tests {
         assert!(lock.mcps.contains_key("remote"));
         assert!(lock.mcps.contains_key("context-mode"));
         assert_eq!(
-            lock.agents_md.as_deref(),
+            lock.repo_agents_md.as_deref(),
             Some("instrucciones del template")
         );
+        assert!(lock.agents_md.is_none());
         assert!(
             warnings.iter().any(|warning| warning.contains("missing")),
             "{warnings:?}"
@@ -674,5 +702,29 @@ mod tests {
         assert!(error.contains("no existe"), "{error}");
         assert!(!profile_dir(&root, "otro").exists());
         fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn applies_a_subprofile_as_an_extra_agents_layer() {
+        let mut lock = ProfileLock::default();
+        let subprofile = crate::model::Subprofile {
+            id: "sub-web".into(),
+            repo_id: Some("r1".into()),
+            name: "Web".into(),
+            instructions: "solo front".into(),
+            version: 4,
+            created_at: 0,
+            updated_at: 0,
+        };
+
+        apply_subprofile(&mut lock, Some(&subprofile));
+
+        assert_eq!(lock.subprofile_id.as_deref(), Some("sub-web"));
+        assert_eq!(lock.subprofile_version, Some(4));
+        assert_eq!(lock.subprofile_agents_md.as_deref(), Some("solo front"));
+
+        apply_subprofile(&mut lock, None);
+        assert!(lock.subprofile_id.is_none());
+        assert!(lock.subprofile_agents_md.is_none());
     }
 }

@@ -48,6 +48,8 @@ export type Workspace = {
   createdAt: number;
   updatedAt: number;
   missing?: boolean;
+  /** El perfil del repo tiene una revisión más nueva que la base congelada. */
+  profilePending?: boolean;
 };
 
 /** Contexto de opencode que ya no usa ningún workspace; candidato a GC manual. */
@@ -83,6 +85,8 @@ export type Repo = {
   remote?: string | null;
   provider: string;
   mainBranch: string;
+  /** Perfil del repo: catálogo, capa AGENTS.md y agentes disponibles. */
+  profileId?: string | null;
   /** Ficheros/dirs ignorados que hay que traer al worktree de una feature. */
   bootstrap?: BootstrapEntry[];
   createdAt: number;
@@ -138,12 +142,22 @@ export type ProfileManifest = {
   updatedAt: number;
 };
 
+/** Subperfil de un target: solo añade una capa de instrucciones AGENTS.md. */
+export type Subprofile = {
+  id: string;
+  repoId?: string | null;
+  name: string;
+  instructions: string;
+  version: number;
+  createdAt: number;
+  updatedAt: number;
+};
+
 export type McpInfo = {
   name: string;
   config: Record<string, unknown>;
   source: string;
 };
-
 export type SkillInfo = {
   id: string;
   name: string;
@@ -234,6 +248,7 @@ export type Bootstrap = {
   workspaces: Workspace[];
   repos: Repo[];
   profiles: ProfileManifest[];
+  subprofiles?: Subprofile[];
   settings: AppSettings;
   worktreesRoot: string;
   running: ServerInfo[];

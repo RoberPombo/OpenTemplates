@@ -11,10 +11,12 @@ use tauri::State;
 use crate::config;
 use crate::context;
 use crate::model::{
-    Feature, FeatureRunnerInfo, FeatureStep, ProfileLock, ProfileManifest, Workspace, WorkspaceMode,
+    Feature, FeatureProfileStatus, FeatureRunnerInfo, FeatureStep, ProfileLock, ProfileManifest,
+    Subprofile, Workspace, WorkspaceMode,
 };
 use crate::profiles;
 use crate::runner::{self, Owner};
+use crate::server;
 use crate::state::AppState;
 
 fn now_ms() -> u64 {
@@ -132,6 +134,21 @@ pub(crate) fn step_directory(feature: &Feature, step: &FeatureStep) -> Result<Pa
     Ok(coordinator_directory(feature))
 }
 
+/// Worktree de la raíz o de un target, sin depender de un step concreto.
+fn worktree_directory(feature: &Feature, target_id: Option<&str>) -> Result<PathBuf, String> {
+    match target_id {
+        Some(target_id) => {
+            let target = feature
+                .targets
+                .iter()
+                .find(|target| target.id == target_id)
+                .ok_or_else(|| format!("El target '{target_id}' no existe en la feature"))?;
+            crate::features::safe_join(Path::new(&feature.directory), &target.relative_path)
+        }
+        None => Ok(coordinator_directory(feature)),
+    }
+}
+
 fn coordinator_id(
     state: &AppState,
     feature: &Feature,
@@ -221,9 +238,245 @@ fn manifest_of(state: &AppState, id: &str) -> Result<Option<ProfileManifest>, St
         .cloned())
 }
 
+fn repo_profile_id(state: &AppState, repo_id: Option<&str>) -> Option<String> {
+    let repo_id = repo_id?;
+    state
+        .repos
+        .lock()
+        .ok()?
+        .iter()
+        .find(|repo| repo.id == repo_id)
+        .and_then(|repo| repo.profile_id.clone())
+}
+
+fn subprofile_of(state: &AppState, id: Option<&str>) -> Option<Subprofile> {
+    let id = id?;
+    state
+        .subprofiles
+        .lock()
+        .ok()?
+        .iter()
+        .find(|subprofile| subprofile.id == id)
+        .cloned()
+}
+
+fn worktree_profile_status(
+    state: &AppState,
+    feature: &Feature,
+    target_id: Option<&str>,
+    name: String,
+) -> Result<FeatureProfileStatus, String> {
+    let target = target_id.and_then(|id| feature.targets.iter().find(|target| target.id == id));
+    let repo_id = target
+        .and_then(|target| target.repo_id.as_deref())
+        .or_else(|| {
+            feature
+                .root
+                .as_ref()
+                .and_then(|root| root.repo_id.as_deref())
+        });
+    let repo_profile_id = repo_profile_id(state, repo_id);
+    let current_revision = repo_profile_id
+        .as_deref()
+        .and_then(|id| manifest_of(state, id).ok().flatten())
+        .map(|manifest| manifest.version);
+    let subprofile_id = target.and_then(|target| target.subprofile_id.clone());
+    let subprofile_current = subprofile_of(state, subprofile_id.as_deref())
+        .map(|subprofile| subprofile.version)
+        .or_else(|| subprofile_id.as_ref().map(|_| 1));
+    let lock = profiles::read_lock(&target_state_dir(&state.data_dir, &feature.id, target_id));
+    let frozen_revision = lock
+        .as_ref()
+        .and_then(|lock| lock.repo_profile_revision.or(lock.profile_version));
+    let subprofile_frozen = lock.as_ref().and_then(|lock| lock.subprofile_version);
+    let profile_changed = match (repo_profile_id.as_deref(), lock.as_ref()) {
+        (Some(current), Some(lock)) => lock.profile_id.as_deref() != Some(current),
+        _ => false,
+    };
+    let pending = profile_changed
+        || match (current_revision, frozen_revision) {
+            (Some(current), Some(frozen)) => current > frozen,
+            (Some(_), None) => true,
+            _ => false,
+        }
+        || match (subprofile_current, subprofile_frozen) {
+            (Some(current), Some(frozen)) => current > frozen,
+            (Some(_), None) => subprofile_id.is_some(),
+            _ => false,
+        };
+    Ok(FeatureProfileStatus {
+        target_id: target_id.map(|id| id.to_string()),
+        name,
+        profile_id: repo_profile_id,
+        current_revision,
+        frozen_revision,
+        subprofile_id,
+        subprofile_current,
+        subprofile_frozen,
+        pending,
+    })
+}
+
+#[tauri::command]
+pub fn feature_profile_status(
+    state: State<'_, AppState>,
+    feature_id: String,
+) -> Result<Vec<FeatureProfileStatus>, String> {
+    let feature = feature_of(&state, &feature_id)?;
+    let mut statuses = vec![worktree_profile_status(
+        &state,
+        &feature,
+        None,
+        feature
+            .root
+            .as_ref()
+            .map(|root| root.name.clone())
+            .unwrap_or_else(|| feature.name.clone()),
+    )?];
+    for target in &feature.targets {
+        statuses.push(worktree_profile_status(
+            &state,
+            &feature,
+            Some(&target.id),
+            target.name.clone(),
+        )?);
+    }
+    Ok(statuses)
+}
+
+/// Actualiza la base congelada de la raíz o de un target a la revisión actual
+/// del perfil del repo y de su subperfil. Conserva las instrucciones de la
+/// feature y los agentes que hayan sumado los roles. Si había servidor, lo para:
+/// el siguiente paso lo arranca con el contexto nuevo.
+#[tauri::command]
+pub async fn update_feature_target_profile(
+    state: State<'_, AppState>,
+    feature_id: String,
+    target_id: Option<String>,
+) -> Result<FeatureProfileStatus, String> {
+    let feature = feature_of(&state, &feature_id)?;
+    let state_dir = target_state_dir(&state.data_dir, &feature.id, target_id.as_deref());
+    fs::create_dir_all(&state_dir)
+        .map_err(|e| format!("No se pudo crear {}: {e}", state_dir.display()))?;
+    let target = target_id
+        .as_deref()
+        .and_then(|id| feature.targets.iter().find(|target| target.id == id));
+    let repo_id = target
+        .and_then(|target| target.repo_id.as_deref())
+        .or_else(|| {
+            feature
+                .root
+                .as_ref()
+                .and_then(|root| root.repo_id.as_deref())
+        });
+    let repo_profile_id = repo_profile_id(&state, repo_id)
+        .ok_or_else(|| "El repo del worktree no tiene perfil asignado.".to_string())?;
+    let repo_manifest = manifest_of(&state, &repo_profile_id)?
+        .ok_or_else(|| "El perfil del repo ya no existe".to_string())?;
+    let subprofile = subprofile_of(
+        &state,
+        target.and_then(|target| target.subprofile_id.as_deref()),
+    );
+    let previous = profiles::read_lock(&state_dir);
+    let (mut lock, mut warnings) = profiles::freeze(&repo_manifest, &state.profiles_root())?;
+    profiles::apply_subprofile(&mut lock, subprofile.as_ref());
+    if let Some(previous) = previous {
+        lock.agents_md = previous.agents_md;
+        for agent in previous.agents {
+            if !lock.agents.iter().any(|item| item.id == agent.id) {
+                lock.agents.push(agent);
+            }
+        }
+        for command in previous.commands {
+            if !lock.commands.iter().any(|item| item.id == command.id) {
+                lock.commands.push(command);
+            }
+        }
+        for (id, filter) in previous.agent_filters {
+            lock.agent_filters.entry(id).or_insert(filter);
+        }
+    }
+    if !feature.instructions.trim().is_empty()
+        && lock
+            .agents_md
+            .as_deref()
+            .is_none_or(|text| text.trim().is_empty())
+    {
+        lock.agents_md = Some(feature.instructions.clone());
+    }
+    profiles::write_lock(&state_dir, &lock)?;
+    warnings.push("Base actualizada; el worktree usará el contexto nuevo al arrancar.".into());
+
+    // Solo se para el servidor de este worktree; la raíz y los demás targets
+    // conservan el suyo. El siguiente arranque materializa el contexto nuevo.
+    let worktree = worktree_directory(&feature, target_id.as_deref())?;
+    let worktree_root = fs::canonicalize(&worktree)
+        .unwrap_or(worktree)
+        .to_string_lossy()
+        .to_string();
+    let mut to_stop = Vec::new();
+    {
+        let mut servers = state.servers.lock().map_err(|_| "estado bloqueado")?;
+        let keys: Vec<String> = servers
+            .iter()
+            .filter(|(hash, handle)| {
+                handle.features.iter().any(|id| id == &feature.id)
+                    && context::read_meta(&context::context_dir(&state.data_dir, hash))
+                        .map(|meta| meta.root == worktree_root)
+                        .unwrap_or(false)
+            })
+            .map(|(hash, _)| hash.clone())
+            .collect();
+        for key in keys {
+            let mut empty = false;
+            if let Some(handle) = servers.get_mut(&key) {
+                handle.features.retain(|id| id != &feature.id);
+                empty = handle.is_empty();
+            }
+            if empty && let Some(handle) = servers.remove(&key) {
+                to_stop.push(handle);
+            }
+        }
+    }
+    let stopped = !to_stop.is_empty();
+    for handle in to_stop {
+        server::stop(handle).await;
+    }
+    // Si el worktree estaba arrancado, se vuelve a levantar con el contexto
+    // nuevo. Para un target se usa el primer paso que viva en él; para la raíz,
+    // el coordinador.
+    if stopped {
+        if let Some(step) = feature
+            .steps
+            .iter()
+            .find(|step| step.target_id.as_deref() == target_id.as_deref())
+        {
+            let _ =
+                start_feature_step_runner(state.clone(), feature.id.clone(), step.id.clone(), None)
+                    .await;
+        } else if target_id.is_none() {
+            let _ = start_feature_runner(state.clone(), feature.id.clone(), None).await;
+        }
+    }
+    let mut status = worktree_profile_status(
+        &state,
+        &feature,
+        target_id.as_deref(),
+        target
+            .map(|target| target.name.clone())
+            .unwrap_or_else(|| feature.name.clone()),
+    )?;
+    status.pending = false;
+    if !warnings.is_empty() {
+        eprintln!("[opentemplates] {}", warnings.join(" · "));
+    }
+    Ok(status)
+}
+
 fn feature_workspace(
     feature: &Feature,
     directory: &Path,
+    repo_id: Option<String>,
     profile_id: Option<&str>,
     name: String,
     branch: Option<String>,
@@ -231,7 +484,7 @@ fn feature_workspace(
     Workspace {
         id: feature.id.clone(),
         name,
-        repo_id: feature.root.as_ref().and_then(|root| root.repo_id.clone()),
+        repo_id,
         project_path: directory.to_string_lossy().to_string(),
         mode: WorkspaceMode::Worktree,
         branch,
@@ -255,6 +508,7 @@ async fn start_runner(
     chosen: Option<String>,
     previous_hash: Option<&str>,
     seed_profiles: &[String],
+    subprofile: Option<Subprofile>,
 ) -> Result<FeatureRunnerInfo, String> {
     let profile_id =
         chosen.ok_or_else(|| "Crea un perfil antes de lanzar la sesión.".to_string())?;
@@ -265,23 +519,46 @@ async fn start_runner(
         role_lock.agents_md = Some(feature.instructions.clone());
     }
 
-    // La base es del worktree. Al crearla se siembra con la unión de los perfiles
-    // que viven en él; después, los roles solo suman agentes, comandos y filtros.
+    let repo_profile_id = repo_profile_id(state, workspace.repo_id.as_deref());
+    let repo_manifest = match repo_profile_id.as_deref() {
+        Some(id) => manifest_of(state, id)?,
+        None => None,
+    };
+
+    // La base es del worktree. Si el repo tiene perfil, manda su catálogo y su
+    // AGENTS.md; el subperfil añade solo instrucciones. Sin perfil de repo se
+    // mantiene la siembra antigua con la unión de los perfiles de los pasos.
     let mut base: ProfileLock = match profiles::read_lock(state_dir) {
         Some(base) => base,
         None => {
-            let mut base = role_lock.clone();
-            for id in seed_profiles {
-                if id == &profile_id {
-                    continue;
+            let mut base = match &repo_manifest {
+                Some(repo_manifest) => {
+                    let (base, mut repo_warnings) =
+                        profiles::freeze(repo_manifest, &state.profiles_root())?;
+                    warnings.append(&mut repo_warnings);
+                    base
                 }
-                let Some(seed_manifest) = manifest_of(state, id)? else {
-                    continue;
-                };
-                let (seed_lock, mut seed_warnings) =
-                    profiles::freeze(&seed_manifest, &state.profiles_root())?;
-                warnings.append(&mut seed_warnings);
-                profiles::merge_base_into(&mut base, &seed_lock);
+                None => role_lock.clone(),
+            };
+            if repo_manifest.is_some() {
+                profiles::apply_subprofile(&mut base, subprofile.as_ref());
+            }
+            if !feature.instructions.trim().is_empty() {
+                base.agents_md = Some(feature.instructions.clone());
+            }
+            if repo_manifest.is_none() {
+                for id in seed_profiles {
+                    if id == &profile_id {
+                        continue;
+                    }
+                    let Some(seed_manifest) = manifest_of(state, id)? else {
+                        continue;
+                    };
+                    let (seed_lock, mut seed_warnings) =
+                        profiles::freeze(&seed_manifest, &state.profiles_root())?;
+                    warnings.append(&mut seed_warnings);
+                    profiles::merge_base_into(&mut base, &seed_lock);
+                }
             }
             base
         }
@@ -289,6 +566,7 @@ async fn start_runner(
     profiles::merge_role_into_base(&mut base, &role_lock);
     profiles::write_lock(state_dir, &base)?;
 
+    workspace.profile_id = base.profile_id.clone().or(Some(profile_id));
     workspace.mcp_names = base.mcps.keys().cloned().collect();
     workspace.skills = base.skills.clone();
     workspace.agents = base.agents.clone();
@@ -357,9 +635,11 @@ pub async fn start_feature_runner(
         .map_err(|e| format!("No se pudo crear {}: {e}", state_dir.display()))?;
 
     let chosen = coordinator_id(&state, &feature, profile_id.as_deref())?;
+    let repo_id = feature.root.as_ref().and_then(|root| root.repo_id.clone());
     let workspace = feature_workspace(
         &feature,
         &directory,
+        repo_id,
         chosen.as_deref(),
         format!("{} · coordinador", feature.name),
         feature.root.as_ref().map(|root| root.branch.clone()),
@@ -381,6 +661,7 @@ pub async fn start_feature_runner(
         chosen,
         previous_hash.as_deref(),
         &seed_profiles,
+        None,
     )
     .await?;
     write_runner_hash(&state.data_dir, &feature.id, &info.context_hash)?;
@@ -416,20 +697,24 @@ pub async fn start_feature_step_runner(
         .map_err(|e| format!("No se pudo crear {}: {e}", state_dir.display()))?;
 
     let chosen = step_profile_id(&state, &feature, &step, profile_id.as_deref())?;
-    let branch = step
-        .target_id
-        .as_ref()
-        .and_then(|target_id| {
-            feature
-                .targets
-                .iter()
-                .find(|target| &target.id == target_id)
-        })
+    let target = step.target_id.as_ref().and_then(|target_id| {
+        feature
+            .targets
+            .iter()
+            .find(|target| &target.id == target_id)
+    });
+    let branch = target
         .map(|target| target.branch.clone())
         .or_else(|| feature.root.as_ref().map(|root| root.branch.clone()));
+    let repo_id = target
+        .and_then(|target| target.repo_id.clone())
+        .or_else(|| feature.root.as_ref().and_then(|root| root.repo_id.clone()));
+    let subprofile =
+        target.and_then(|target| subprofile_of(&state, target.subprofile_id.as_deref()));
     let workspace = feature_workspace(
         &feature,
         &directory,
+        repo_id,
         chosen.as_deref(),
         format!("{} · {}", feature.name, step.step_type),
         branch,
@@ -451,6 +736,7 @@ pub async fn start_feature_step_runner(
         chosen,
         step.context_hash.as_deref(),
         &seed_profiles,
+        subprofile,
     )
     .await
 }
@@ -573,6 +859,7 @@ mod tests {
             targets: vec![FeatureTarget {
                 id: "target-web".into(),
                 repo_id: None,
+                subprofile_id: None,
                 name: "Web".into(),
                 repo_path: "/repos/web".into(),
                 base_branch: "main".into(),

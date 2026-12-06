@@ -246,7 +246,7 @@ export function useWorkspaceSettingsForm({
     setError(null);
     setWarnings([]);
     try {
-      const outcome = await root.workspaces.reapplyProfile(workspace.id);
+      const outcome = await root.workspaces.updateProfile(workspace.id);
       setSelectedMcps(new Set(outcome.workspace.mcpNames));
       setSelectedSkills(new Map(outcome.workspace.skills.map((skill) => [skill.id, skill])));
       setModel(outcome.workspace.model ?? "");

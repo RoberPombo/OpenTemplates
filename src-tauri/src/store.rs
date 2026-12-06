@@ -4,13 +4,16 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::model::{AppSettings, ProfileManifest, ProfileStore, RepoStore, WorkspaceStore};
+use crate::model::{
+    AppSettings, ProfileManifest, ProfileStore, RepoStore, SubprofileStore, WorkspaceStore,
+};
 
 pub const STORE_VERSION: u32 = 2;
 
 pub const WORKSPACES_FILE: &str = "workspaces.json";
 pub const REPOS_FILE: &str = "repos.json";
 pub const PROFILES_FILE: &str = "profiles.json";
+pub const SUBPROFILES_FILE: &str = "subprofiles.json";
 pub const FEATURES_FILE: &str = "features.json";
 const LEGACY_PROFILES_FILE: &str = "templates.json";
 const LEGACY_PROFILES_DIR: &str = "templates";
@@ -185,6 +188,116 @@ pub fn load_repos(data_dir: &Path) -> Vec<crate::model::Repo> {
     read_json::<RepoStore>(&data_dir.join(REPOS_FILE))
         .map(|store| store.repos)
         .unwrap_or_default()
+}
+
+pub fn load_subprofiles(data_dir: &Path) -> Vec<crate::model::Subprofile> {
+    read_json::<SubprofileStore>(&data_dir.join(SUBPROFILES_FILE))
+        .map(|store| store.subprofiles)
+        .unwrap_or_default()
+}
+
+pub fn save_subprofiles(
+    data_dir: &Path,
+    subprofiles: &[crate::model::Subprofile],
+) -> Result<(), String> {
+    let store = SubprofileStore {
+        version: STORE_VERSION,
+        subprofiles: subprofiles.to_vec(),
+    };
+    write_json(data_dir, SUBPROFILES_FILE, &store)
+}
+
+/// Migra el perfil del repo a partir del perfil o la base de sus workspaces.
+/// Es idempotente: solo rellena repos que no tengan perfil.
+pub fn migrate_repo_profiles(
+    data_dir: &Path,
+    repos: &mut [crate::model::Repo],
+    workspaces: &[crate::model::Workspace],
+) -> bool {
+    let mut changed = false;
+    for repo in repos.iter_mut() {
+        if repo.profile_id.is_some() {
+            continue;
+        }
+        let from_workspace = workspaces
+            .iter()
+            .find(|workspace| workspace.repo_id.as_deref() == Some(repo.id.as_str()))
+            .and_then(|workspace| {
+                workspace.profile_id.clone().or_else(|| {
+                    crate::profiles::read_lock(&data_dir.join("workspaces").join(&workspace.id))
+                        .and_then(|lock| lock.profile_id)
+                })
+            });
+        if from_workspace.is_some() {
+            repo.profile_id = from_workspace;
+            repo.updated_at = now_ms();
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// Crea un subperfil vacío por cada target que aún no tenga uno. Los targets
+/// antiguos quedan así migrados sin instrucciones, como pide el modelo nuevo.
+pub fn migrate_target_subprofiles(
+    features: &mut [crate::model::Feature],
+    subprofiles: &mut Vec<crate::model::Subprofile>,
+) -> bool {
+    let mut changed = false;
+    for feature in features.iter_mut() {
+        for target in feature.targets.iter_mut() {
+            if target.subprofile_id.is_some() {
+                continue;
+            }
+            let id = format!(
+                "sub-{}-{}",
+                sanitize_id(&feature.id),
+                sanitize_id(&target.id)
+            );
+            if !subprofiles.iter().any(|item| item.id == id) {
+                let now = now_ms();
+                subprofiles.push(crate::model::Subprofile {
+                    id: id.clone(),
+                    repo_id: target.repo_id.clone(),
+                    name: format!("{} · {}", feature.name, target.name),
+                    instructions: String::new(),
+                    version: 1,
+                    created_at: now,
+                    updated_at: now,
+                });
+            }
+            target.subprofile_id = Some(id);
+            changed = true;
+        }
+    }
+    changed
+}
+
+pub(crate) fn sanitize_id(raw: &str) -> String {
+    let mut out = String::new();
+    let mut last_dash = false;
+    for ch in raw.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            out.push(ch);
+            last_dash = false;
+        } else if !last_dash {
+            out.push('-');
+            last_dash = true;
+        }
+    }
+    let trimmed = out.trim_matches('-');
+    if trimmed.is_empty() {
+        "target".into()
+    } else {
+        trimmed.chars().take(80).collect()
+    }
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
 }
 
 pub fn load_profiles(data_dir: &Path) -> (Vec<ProfileManifest>, Vec<String>) {
@@ -460,5 +573,76 @@ mod tests {
         assert_eq!(profiles[0].id, "backend");
         assert!(dir.join(PROFILES_FILE).exists());
         fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn migrates_repo_profile_from_workspace_or_lock() {
+        let dir = temp_dir("repo-profile");
+        let mut repos = vec![crate::model::Repo {
+            id: "r1".into(),
+            name: "Repo".into(),
+            path: "/repo".into(),
+            remote: None,
+            provider: "none".into(),
+            main_branch: "main".into(),
+            profile_id: None,
+            bootstrap: Vec::new(),
+            created_at: 0,
+            updated_at: 0,
+        }];
+        let workspaces = vec![crate::model::Workspace {
+            id: "w1".into(),
+            repo_id: Some("r1".into()),
+            profile_id: Some("backend".into()),
+            ..crate::model::Workspace::default()
+        }];
+
+        assert!(migrate_repo_profiles(&dir, &mut repos, &workspaces));
+        assert_eq!(repos[0].profile_id.as_deref(), Some("backend"));
+        assert!(!migrate_repo_profiles(&dir, &mut repos, &workspaces));
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn creates_an_empty_subprofile_per_target() {
+        let now = 1;
+        let mut features = vec![crate::model::Feature {
+            id: "feat-1".into(),
+            name: "Demo".into(),
+            kind: "feature".into(),
+            flow: "standard".into(),
+            status: "confirmed".into(),
+            brief: "demo".into(),
+            instructions: String::new(),
+            issue: None,
+            directory: "/feature".into(),
+            root: None,
+            targets: vec![crate::model::FeatureTarget {
+                id: "target-web".into(),
+                repo_id: Some("r1".into()),
+                subprofile_id: None,
+                name: "Web".into(),
+                repo_path: "/web".into(),
+                base_branch: "main".into(),
+                branch: "feature/demo".into(),
+                relative_path: "web".into(),
+                scopes: Vec::new(),
+                bootstrap: Vec::new(),
+            }],
+            steps: Vec::new(),
+            created_at: now,
+            updated_at: now,
+        }];
+        let mut subprofiles = Vec::new();
+
+        assert!(migrate_target_subprofiles(&mut features, &mut subprofiles));
+        assert_eq!(subprofiles.len(), 1);
+        assert!(subprofiles[0].instructions.is_empty());
+        assert_eq!(
+            features[0].targets[0].subprofile_id.as_deref(),
+            Some(subprofiles[0].id.as_str())
+        );
+        assert!(!migrate_target_subprofiles(&mut features, &mut subprofiles));
+        fs::remove_dir_all(temp_dir("subprofiles")).ok();
     }
 }

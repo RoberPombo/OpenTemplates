@@ -58,6 +58,8 @@ export type FeatureRoot = {
 export type FeatureTarget = {
   id: string;
   repoId: string | null;
+  /** Subperfil ligado al target: solo añade instrucciones AGENTS.md. */
+  subprofileId?: string | null;
   name: string;
   /** Checkout principal del repo o subrepo (origen del worktree). */
   repoPath: string;
@@ -108,6 +110,7 @@ export type Feature = {
 export type FeatureTargetInput = {
   id?: string;
   repoId: string | null;
+  subprofileId?: string | null;
   name: string;
   repoPath: string;
   baseBranch?: string;
@@ -317,6 +320,7 @@ export function createFeatureDraft(input: CreateFeatureInput): Result<Feature> {
     targets.push({
       id: targetId(raw, targetIds),
       repoId: raw.repoId,
+      subprofileId: raw.subprofileId ?? null,
       name: targetName,
       repoPath,
       baseBranch: raw.baseBranch?.trim() || DEFAULT_BASE_BRANCH,

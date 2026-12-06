@@ -11,7 +11,6 @@ import { useContextLease } from "../hooks/useContextLease";
 import { Chat } from "./Chat";
 import { DockRail, dockLabel, isInspectorTab, type WorkspaceDockTab } from "./DockRail";
 import { RaceControls } from "./RaceControls";
-import { NewProfileDialog, type NewProfileInput } from "./NewProfileDialog";
 import type { SettingsSectionId } from "./settings/navigation";
 import { Button } from "./ui";
 
@@ -35,7 +34,6 @@ type Props = {
   /** Contextos arrancados del workspace (uno por perfil). */
   contexts?: ServerInfo[];
   profiles?: ProfileManifest[];
-  onStartProfile?: (workspaceId: string, profileId: string) => Promise<ServerInfo>;
   server?: ServerInfo;
   /** Estado runtime del contexto activo (puede estar suspendido). */
   runtime?: ContextRuntimeInfo;
@@ -44,8 +42,8 @@ type Props = {
   /** Reparar un workspace `worktree` en estado `missing`. */
   onRepair?: () => void;
   onUpdated: (workspace: Workspace, warnings: string[]) => void;
-  /** Añade a la lista un perfil creado desde el selector. */
-  onProfileCreated?: (profile: ProfileManifest) => void;
+  /** Actualiza la base congelada a la revisión actual del perfil del repo. */
+  onUpdateProfile?: (workspaceId: string) => Promise<unknown>;
   /** Abre el diálogo de ajustes de la app con el cliente del contexto activo. */
   onOpenSettings?: (client: ChatGateway | null, section?: SettingsSectionId) => void;
   /** El workspace terminó un turno sin foco: se marca en el sidebar. */
@@ -96,14 +94,13 @@ export function WorkspaceView({
   sharedWith = [],
   contexts = [],
   profiles = [],
-  onStartProfile,
   server: defaultServer,
   runtime,
   starting,
   onStart,
   onRepair,
   onUpdated,
-  onProfileCreated,
+  onUpdateProfile,
   onOpenSettings,
   onWorkspaceActivity,
   openSessionId: requestedSessionId,
@@ -117,43 +114,30 @@ export function WorkspaceView({
 }: Props) {
   const root = useAppContext();
   const defaultProfileId = workspace.profileId ?? profiles[0]?.id ?? null;
-  const [activeProfileIdState, setActiveProfileId] = useState<string | null>(defaultProfileId);
-  const [activeHashState, setActiveHash] = useState<string | null>(null);
-  const [startingProfile, setStartingProfile] = useState(false);
+  const [agentForce, setAgentForce] = useState<{ id: string; nonce: number } | null>(null);
+  const [updatingProfile, setUpdatingProfile] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
-  const [newProfileOpen, setNewProfileOpen] = useState(false);
-  const [extraServers, setExtraServers] = useState<ServerInfo[]>([]);
   const servers = useMemo(() => {
     const byHash = new Map<string, ServerInfo>();
-    for (const item of [defaultServer, ...contexts, ...extraServers]) {
+    for (const item of [defaultServer, ...contexts]) {
       if (item) byHash.set(item.contextHash ?? `${item.workspaceId}:${item.port}`, item);
     }
     return [...byHash.values()];
-  }, [defaultServer, contexts, extraServers]);
-  // Un contexto que desaparece del sondeo no puede seguir seleccionado: se
-  // ignora en render en vez de corregir el estado desde un efecto.
-  const activeHashValid =
-    activeHashState !== null && servers.some((item) => item.contextHash === activeHashState);
-  const activeHash = activeHashValid ? activeHashState : null;
-  const activeProfileId =
-    activeHashState !== null && !activeHashValid ? defaultProfileId : activeProfileIdState;
-  const activeServer = useMemo(() => {
-    if (activeHash) {
-      const found = servers.find((item) => item.contextHash === activeHash);
-      if (found) return found;
-    }
-    return (
+  }, [defaultServer, contexts]);
+  const activeProfileId = defaultProfileId;
+  const activeServer = useMemo(
+    () =>
       servers.find((item) => item.contextHash === workspace.contextHash) ??
       defaultServer ??
-      servers[0]
-    );
-  }, [activeHash, servers, workspace.contextHash, defaultServer]);
+      servers[0],
+    [servers, workspace.contextHash, defaultServer],
+  );
   // El resto del componente usa este `server` como el contexto activo.
   const server = activeServer;
   const activeContextHash = server?.contextHash;
   useEffect(() => {
     // La barra lateral lista las sesiones de este mismo contexto y etiqueta las
-    // altas con el perfil activo; al cambiar de perfil debe apuntar al nuevo.
+    // altas con el perfil del repo.
     onContextChange?.(workspace.id, activeContextHash, activeProfileId);
   }, [onContextChange, workspace.id, activeContextHash, activeProfileId]);
   const serverModel = server?.model;
@@ -165,15 +149,6 @@ export function WorkspaceView({
   const activeSessionProfile = useMemo(
     () => (activeProfile ? sessionProfile(activeProfile) : null),
     [activeProfile],
-  );
-  const modelOptions = useMemo(
-    () => [
-      ...profiles.flatMap((item) => [item.model ?? "", ...item.models]),
-      ...(workspace.models ?? []),
-      workspace.model ?? "",
-      ...(serverModels ?? []),
-    ],
-    [profiles, workspace.models, workspace.model, serverModels],
   );
   const chatWorkspace = useMemo(
     () => ({
@@ -192,34 +167,18 @@ export function WorkspaceView({
     const saved = root.preferences.get(prefKeys.panelTab(workspace.id));
     return saved === "cambios" || saved === "ficheros" ? saved : "resumen";
   });
-  async function switchProfile(profileId: string) {
-    if (!onStartProfile || startingProfile) return;
-    setActiveProfileId(profileId);
+
+  async function updateWorktreeProfile() {
+    if (!onUpdateProfile || updatingProfile) return;
+    setUpdatingProfile(true);
     setProfileError(null);
-    setStartingProfile(true);
     try {
-      const started = await onStartProfile(workspace.id, profileId);
-      setExtraServers((prev) => [
-        ...prev.filter((item) => item.contextHash !== started.contextHash),
-        started,
-      ]);
-      setActiveHash(started.contextHash ?? null);
+      await onUpdateProfile(workspace.id);
     } catch (error) {
       setProfileError(error instanceof Error ? error.message : String(error));
     } finally {
-      setStartingProfile(false);
+      setUpdatingProfile(false);
     }
-  }
-
-  /** Crea o duplica el perfil y lo deja activo sin reiniciar la app. */
-  async function createProfile(input: NewProfileInput) {
-    const saved = input.duplicateFrom
-      ? await root.profiles.duplicate(input.duplicateFrom, input.manifest)
-      : await root.profiles.save(input.manifest);
-    onProfileCreated?.(saved);
-    setNewProfileOpen(false);
-    if (onStartProfile) await switchProfile(saved.id);
-    else setActiveProfileId(saved.id);
   }
 
   const [sessionId, setSessionId] = useState<string | null>(() =>
@@ -241,7 +200,6 @@ export function WorkspaceView({
     Boolean(activeContextHash) && Boolean(server),
   );
   useContextLease(activeContextHash, `race:${workspace.id}`, "race", liveRace);
-  useContextLease(activeContextHash, `profile:${workspace.id}`, "profile", startingProfile);
   const suspended = !server && runtime?.state === "suspended";
   const resuming = !server && (starting || runtime?.state === "starting");
   // Los memo se anclan a los valores que definen el cliente (URL y contraseña)
@@ -365,18 +323,21 @@ export function WorkspaceView({
             <p className="muted small-text">
               {workspaceModeLabel(workspace.mode)}
               <span className="profile-switch">
-                {profiles.length > 0 && onStartProfile ? (
+                {workspace.agents.length > 0 ? (
                   <>
-                    {" · perfil "}
+                    {" · agente "}
                     <select
-                      aria-label="Perfil del workspace"
-                      value={activeProfileId ?? ""}
-                      disabled={startingProfile}
-                      onChange={(event) => void switchProfile(event.target.value)}
+                      aria-label="Agente del workspace"
+                      value={agentForce?.id ?? ""}
+                      onChange={(event) => {
+                        const id = event.target.value;
+                        setAgentForce(id ? { id, nonce: Date.now() } : null);
+                      }}
                     >
-                      {profiles.map((item) => (
+                      <option value="">Automático</option>
+                      {workspace.agents.map((item) => (
                         <option key={item.id} value={item.id}>
-                          {item.name}
+                          {item.id}
                         </option>
                       ))}
                     </select>
@@ -385,17 +346,6 @@ export function WorkspaceView({
                   ` · perfil ${profileName}`
                 ) : (
                   " · sin perfil"
-                )}
-                {onProfileCreated && (
-                  <Button
-                    variant="icon"
-                    size="small"
-                    title="Nuevo perfil"
-                    aria-label="Nuevo perfil"
-                    onClick={() => setNewProfileOpen(true)}
-                  >
-                    +
-                  </Button>
                 )}
               </span>
               {sharedWith.length > 0 ? ` · comparte servidor con ${sharedWith.join(", ")}` : ""}
@@ -444,6 +394,22 @@ export function WorkspaceView({
         </div>
       )}
 
+      {workspace.profilePending && onUpdateProfile && (
+        <div className="callout warning workspace-callout">
+          El perfil del repo tiene una revisión más nueva que la base de este worktree.
+          <Button
+            variant="primary"
+            onClick={() => void updateWorktreeProfile()}
+            disabled={updatingProfile}
+          >
+            {updatingProfile ? "Actualizando…" : "Actualizar ahora"}
+          </Button>
+          <span className="muted small-text">
+            Se crea un contexto nuevo, se copia la DB y se reinicia solo este servidor.
+          </span>
+        </div>
+      )}
+
       {workspace.missing && !server && (
         <div className="callout warning workspace-callout">
           La carpeta de este workspace ya no existe ({workspace.projectPath}).
@@ -466,6 +432,7 @@ export function WorkspaceView({
               scope={server.contextHash ?? "default"}
               contextHash={server.contextHash}
               profile={activeSessionProfile}
+              agentForce={agentForce}
               onSessionChange={(id) => {
                 setSessionId(id);
                 onSessionChange?.(workspace.id, id);
@@ -591,23 +558,6 @@ export function WorkspaceView({
             </div>
           </div>
         </div>
-      )}
-      {newProfileOpen && (
-        <NewProfileDialog
-          profiles={profiles}
-          sourceProfile={activeProfile}
-          modelOptions={modelOptions}
-          onSave={createProfile}
-          onOpenAdvanced={
-            onOpenSettings
-              ? () => {
-                  setNewProfileOpen(false);
-                  onOpenSettings(client, "profiles");
-                }
-              : undefined
-          }
-          onClose={() => setNewProfileOpen(false)}
-        />
       )}
     </section>
   );

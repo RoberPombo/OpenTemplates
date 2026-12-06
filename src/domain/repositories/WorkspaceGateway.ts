@@ -23,6 +23,8 @@ export interface WorkspaceGateway {
     disabledSkills: string[];
   }): Promise<ConfigOutcome>;
   reapplyProfile(id: string): Promise<ConfigOutcome>;
+  /** Actualiza la base congelada a la revisión actual del perfil del repo. */
+  updateProfile(id: string): Promise<ConfigOutcome>;
   /** Instrucciones propias del worktree, en su capa del AGENTS.md combinado. */
   worktreeMd(id: string): Promise<string>;
   saveWorktreeMd(id: string, content: string): Promise<ConfigOutcome>;

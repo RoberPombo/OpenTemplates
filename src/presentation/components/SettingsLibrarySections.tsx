@@ -9,6 +9,7 @@ import type {
   Library,
   ProfileManifest,
   Repo,
+  Subprofile,
   Workspace,
 } from "../../types";
 import type { ModelDetails } from "../../domain/models/details";
@@ -17,6 +18,10 @@ import { AsyncMultiSearchableSelect, Select } from "./ui";
 import type { SelectEntry, SelectOption } from "./ui";
 
 type ProfileField = "agents" | "skills" | "mcps" | "commands" | "plugins";
+
+function nowMs(): number {
+  return Date.now();
+}
 
 function splitModel(model: string): { provider: string; id: string } {
   const ref = parseModelRef(model);
@@ -130,20 +135,38 @@ function AssetChecks({
 export function ReposSection({
   repos,
   workspaces,
+  profiles,
+  subprofiles,
   onReposChanged,
+  onSubprofilesChanged,
 }: {
   repos: Repo[];
   workspaces: Workspace[];
+  profiles: ProfileManifest[];
+  subprofiles: Subprofile[];
   onReposChanged: (repos: Repo[]) => void;
+  onSubprofilesChanged: (subprofiles: Subprofile[]) => void;
 }) {
   const composition = useAppContext();
   const [selectedId, setSelectedId] = useState<string | null>(repos[0]?.id ?? null);
+  const [selectedSubprofileId, setSelectedSubprofileId] = useState<string | null>(null);
+  const [subDraft, setSubDraft] = useState<{ name: string; instructions: string }>({
+    name: "",
+    instructions: "",
+  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const current = repos.find((repo) => repo.id === selectedId) ?? repos[0] ?? null;
+  const repoSubprofiles = current ? subprofiles.filter((item) => item.repoId === current.id) : [];
+  const currentSubprofile =
+    repoSubprofiles.find((item) => item.id === selectedSubprofileId) ?? repoSubprofiles[0] ?? null;
 
   async function reloadRepos() {
     onReposChanged(await composition.repos.list());
+  }
+
+  async function reloadSubprofiles() {
+    onSubprofilesChanged(await composition.profiles.listSubprofiles());
   }
 
   async function addRepo() {
@@ -174,6 +197,71 @@ export function ReposSection({
     }
   }
 
+  async function setRepoProfile(repo: Repo, profileId: string) {
+    try {
+      setBusy(true);
+      setError(null);
+      await composition.repos.setProfile(repo.id, profileId || null);
+      await reloadRepos();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveSubprofile() {
+    if (!current) return;
+    const name = subDraft.name.trim() || currentSubprofile?.name || "";
+    if (!name) {
+      setError("El subperfil necesita un nombre.");
+      return;
+    }
+    try {
+      setBusy(true);
+      setError(null);
+      const saved = await composition.profiles.saveSubprofile({
+        id: currentSubprofile?.id ?? `sub-${slugify(current.name) || "repo"}-${nowMs()}`,
+        repoId: current.id,
+        name,
+        instructions: subDraft.instructions,
+        version: currentSubprofile?.version ?? 1,
+        createdAt: currentSubprofile?.createdAt ?? nowMs(),
+        updatedAt: nowMs(),
+      });
+      await reloadSubprofiles();
+      setSelectedSubprofileId(saved.id);
+      setSubDraft({ name: saved.name, instructions: saved.instructions });
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteSubprofile() {
+    if (!currentSubprofile) return;
+    if (
+      !(await composition.confirm.confirm(
+        `¿Borrar el subperfil «${currentSubprofile.name}»? Los targets que lo usen se quedarán sin esa capa.`,
+        { title: "Borrar subperfil", confirmLabel: "Borrar", tone: "danger" },
+      ))
+    )
+      return;
+    try {
+      setBusy(true);
+      setError(null);
+      await composition.profiles.deleteSubprofile(currentSubprofile.id);
+      await reloadSubprofiles();
+      setSelectedSubprofileId(null);
+      setSubDraft({ name: "", instructions: "" });
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function removeRepo(repo: Repo) {
     if (
       !(await composition.confirm.confirm(`¿Quitar el repositorio «${repo.name}» de la app?`, {
@@ -195,6 +283,15 @@ export function ReposSection({
     }
   }
 
+  function chooseSubprofile(subprofile: Subprofile | null) {
+    setSelectedSubprofileId(subprofile?.id ?? null);
+    setSubDraft({
+      name: subprofile?.name ?? "",
+      instructions: subprofile?.instructions ?? "",
+    });
+    setError(null);
+  }
+
   return (
     <div className="settings-split">
       <aside className="settings-list">
@@ -210,8 +307,7 @@ export function ReposSection({
         <div className="settings-list-scroll">
           {repos.length === 0 && (
             <p className="muted small-text settings-list-empty">
-              Añade la carpeta de un repo git. Se usa su checkout principal y su rama principal para
-              proponer worktrees.
+              Añade la carpeta de un repo git. Su perfil es la base de todos sus worktrees.
             </p>
           )}
           {repos.map((repo) => (
@@ -220,7 +316,12 @@ export function ReposSection({
               type="button"
               className={`settings-list-item ${current?.id === repo.id ? "selected" : ""}`}
               aria-label={`${repo.name} · ${repo.path}`}
-              onClick={() => setSelectedId(repo.id)}
+              onClick={() => {
+                setSelectedId(repo.id);
+                setSelectedSubprofileId(null);
+                setSubDraft({ name: "", instructions: "" });
+                setError(null);
+              }}
             >
               <span className="settings-list-main">
                 <span className="settings-list-title">{repo.name}</span>
@@ -250,6 +351,101 @@ export function ReposSection({
                 {workspaces.filter((workspace) => workspace.repoId === current.id).length}
               </strong>
             </div>
+
+            <label className="field" htmlFor="repo-profile">
+              <span>Perfil del repo</span>
+              <select
+                id="repo-profile"
+                className="text-input"
+                value={current.profileId ?? ""}
+                disabled={busy}
+                onChange={(event) => void setRepoProfile(current, event.target.value)}
+              >
+                <option value="">Sin perfil</option>
+                {profiles.map((profile) => (
+                  <option key={profile.id} value={profile.id}>
+                    {profile.name} · v{profile.version}
+                  </option>
+                ))}
+              </select>
+              <span className="field-hint">
+                Catálogo de MCPs, skills y plugins, AGENTS.md del repo y agentes disponibles. Es la
+                base de todos sus worktrees; guardar el perfil incrementa su revisión.
+              </span>
+            </label>
+
+            <section className="profile-agent-filters">
+              <div className="section-head">
+                <h3>Subperfiles de target</h3>
+                <button
+                  className="ghost small"
+                  onClick={() => chooseSubprofile(null)}
+                  disabled={busy}
+                >
+                  + Nuevo subperfil
+                </button>
+              </div>
+              <p className="muted small-text">
+                Solo añaden su capa de AGENTS.md al target. No tocan el catálogo del repo.
+              </p>
+              <div className="row">
+                {repoSubprofiles.map((subprofile) => (
+                  <button
+                    key={subprofile.id}
+                    type="button"
+                    className={`tool-chip ${
+                      currentSubprofile?.id === subprofile.id ? "selected" : ""
+                    }`}
+                    onClick={() => chooseSubprofile(subprofile)}
+                  >
+                    {subprofile.name} · v{subprofile.version}
+                  </button>
+                ))}
+                {repoSubprofiles.length === 0 && (
+                  <span className="muted small-text">Sin subperfiles en este repo.</span>
+                )}
+              </div>
+              <label className="field" htmlFor="subprofile-name">
+                <span>Nombre del subperfil</span>
+                <input
+                  id="subprofile-name"
+                  className="text-input"
+                  value={subDraft.name}
+                  placeholder="Front · Next"
+                  onChange={(event) =>
+                    setSubDraft((prev) => ({ ...prev, name: event.target.value }))
+                  }
+                />
+              </label>
+              <label className="field" htmlFor="subprofile-agents-md">
+                <span>AGENTS.md del subperfil</span>
+                <textarea
+                  id="subprofile-agents-md"
+                  className="text-area"
+                  rows={7}
+                  value={subDraft.instructions}
+                  placeholder="Instrucciones propias de este target; se añaden al AGENTS.md combinado…"
+                  onChange={(event) =>
+                    setSubDraft((prev) => ({ ...prev, instructions: event.target.value }))
+                  }
+                />
+              </label>
+              <div className="row">
+                {currentSubprofile && (
+                  <button
+                    className="ghost danger-text"
+                    onClick={() => void deleteSubprofile()}
+                    disabled={busy}
+                  >
+                    Borrar subperfil
+                  </button>
+                )}
+                <button className="primary" onClick={() => void saveSubprofile()} disabled={busy}>
+                  {busy ? "Guardando…" : "Guardar subperfil"}
+                </button>
+              </div>
+            </section>
+
             <div className="row">
               <button className="ghost" onClick={() => void refreshRepo(current)} disabled={busy}>
                 Refrescar
@@ -275,11 +471,17 @@ export function ReposSection({
 export function ProfilesSection({
   profiles,
   library,
+  repos = [],
+  workspaces = [],
   onProfilesChanged,
+  onUpdateWorkspaceProfile,
 }: {
   profiles: ProfileManifest[];
   library: Library;
+  repos?: Repo[];
+  workspaces?: Workspace[];
   onProfilesChanged: (profiles: ProfileManifest[]) => void;
+  onUpdateWorkspaceProfile?: (id: string) => Promise<unknown>;
 }) {
   const composition = useAppContext();
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(
@@ -341,6 +543,14 @@ export function ProfilesSection({
         .map((provider) => ({ value: provider, label: provider })),
     ];
   }, [catalogModels, draft.models]);
+
+  const affectedWorkspaces = useMemo(() => {
+    if (!draft.id) return [];
+    const repoIds = new Set(
+      repos.filter((repo) => repo.profileId === draft.id).map((repo) => repo.id),
+    );
+    return workspaces.filter((workspace) => workspace.repoId && repoIds.has(workspace.repoId));
+  }, [draft.id, repos, workspaces]);
 
   const modelOptions = useMemo<SelectEntry[]>(() => {
     const selected = draft.models.map((model) => model.trim()).filter(Boolean);
@@ -512,6 +722,19 @@ export function ProfilesSection({
     }
   }
 
+  async function updateAffectedWorkspace(id: string) {
+    if (!onUpdateWorkspaceProfile) return;
+    try {
+      setBusy(true);
+      setError(null);
+      await onUpdateWorkspaceProfile(id);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="settings-split">
       <aside className="settings-list">
@@ -586,19 +809,15 @@ export function ProfilesSection({
             />
           </label>
           <label className="field" htmlFor="profile-version">
-            <span>Versión</span>
+            <span>Revisión</span>
             <input
               id="profile-version"
               className="text-input"
               type="number"
               min={1}
               value={draft.version}
-              onChange={(event) =>
-                setDraft((prev) => ({
-                  ...prev,
-                  version: Number(event.target.value) || 1,
-                }))
-              }
+              readOnly
+              title="Se incrementa al guardar el perfil"
             />
           </label>
         </div>
@@ -834,13 +1053,13 @@ export function ProfilesSection({
         </section>
 
         <label className="field" htmlFor="profile-agents-md">
-          <span>AGENTS.md base del perfil</span>
+          <span>AGENTS.md del perfil de repo</span>
           <textarea
             id="profile-agents-md"
             className="text-area"
             rows={6}
             value={agentsMd}
-            placeholder="Instrucciones que siembran la base del worktree…"
+            placeholder="Instrucciones de la base del repo; se combinan con las del subperfil y del worktree…"
             onChange={(event) => {
               setAgentsMd(event.target.value);
               setProfileSaved(false);
@@ -848,12 +1067,29 @@ export function ProfilesSection({
           />
         </label>
         <p className="muted small-text">
-          Se copia a la base al crear un worktree. En uno existente, edita sus «Instrucciones del
-          worktree» en Ajustes → Perfil, o reaplica si todavía no tiene.
+          Guardar el perfil incrementa su revisión. Los worktrees existentes conservan la revisión
+          congelada hasta que los actualices uno a uno. Asigna el perfil a un repo en Ajustes →
+          Repositorios.
         </p>
         {profileSaved && (
           <div className="ok-box">
-            Profile guardado. Reaplícalo en los workspaces que quieras actualizar.
+            Perfil guardado · revisión v{draft.version}. Los worktrees conservan su base congelada
+            hasta que los actualices.
+            {affectedWorkspaces.length > 0 && (
+              <div className="row">
+                {affectedWorkspaces.map((workspace) => (
+                  <button
+                    key={workspace.id}
+                    className="ghost small"
+                    disabled={busy}
+                    onClick={() => void updateAffectedWorkspace(workspace.id)}
+                  >
+                    Actualizar {workspace.name}
+                    {workspace.profilePending ? " (pendiente)" : ""}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
         {error && <div className="inline-error">{error}</div>}

@@ -47,14 +47,14 @@ function setup(
       warnings: [],
     }),
   );
-  const reapplyProfile = vi.fn(async () => ({
+  const updateProfile = vi.fn(async () => ({
     workspace: { ...workspace, mcpNames: ["a", "b"] },
     configPath: "/cfg",
     agentsPath: "/agents",
-    warnings: ["reaplicado"],
+    warnings: ["actualizado"],
   }));
   const root = new CompositionRoot({
-    workspaces: { update, reapplyProfile } as never,
+    workspaces: { update, updateProfile } as never,
     library: {
       mcps: async () => [mcpA, mcpB],
       skills: async () => [],
@@ -82,7 +82,7 @@ function setup(
       />
     </AppProvider>,
   );
-  return { update, reapplyProfile, onUpdated, notifications };
+  return { update, updateProfile, onUpdated, notifications };
 }
 
 describe("SettingsDialog — aplicar", () => {
@@ -236,7 +236,7 @@ describe("SettingsDialog — notificaciones", () => {
   });
 });
 
-describe("SettingsDialog — reaplicar perfil", () => {
+describe("SettingsDialog — actualizar base del worktree", () => {
   test("delega en el gateway y notifica el workspace actualizado", async () => {
     const user = userEvent.setup();
     const workspace = makeWorkspace({
@@ -246,13 +246,13 @@ describe("SettingsDialog — reaplicar perfil", () => {
       profileId: "plantilla",
       profileVersion: 1,
     });
-    const { reapplyProfile, onUpdated } = setup(workspace, null, undefined, "workspace-profile");
+    const { updateProfile, onUpdated } = setup(workspace, null, undefined, "workspace-profile");
 
-    await user.click(screen.getByRole("button", { name: "Reaplicar perfil" }));
+    await user.click(screen.getByRole("button", { name: "Actualizar base del worktree" }));
 
-    expect(reapplyProfile).toHaveBeenCalledWith("w1");
+    expect(updateProfile).toHaveBeenCalledWith("w1");
     expect(onUpdated).toHaveBeenCalledWith(expect.objectContaining({ mcpNames: ["a", "b"] }), [
-      "reaplicado",
+      "actualizado",
     ]);
   });
 });

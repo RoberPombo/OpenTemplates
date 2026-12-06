@@ -55,6 +55,8 @@ type UseChatInput = {
   scope?: string;
   /** Perfil activo que se guarda en la metadata de las sesiones nuevas. */
   profile?: SessionProfile | null;
+  /** Agente elegido en la cabecera; fuerza la selección del chat al cambiar. */
+  agentForce?: { id: string; nonce: number } | null;
   onSessionChange?: (sessionId: string | null) => void;
   /** Marca actividad de este workspace terminada sin foco (aviso en el sidebar). */
   onWorkspaceActivity?: (workspaceId: string) => void;
@@ -76,6 +78,7 @@ export function useChat({
   workspace,
   scope,
   profile,
+  agentForce,
   onSessionChange,
   onWorkspaceActivity,
   openSessionId,
@@ -542,6 +545,12 @@ export function useChat({
   const chooseAgent = useCallback((id: string) => {
     dispatch({ kind: "choices", agentChoice: id });
   }, []);
+
+  // La cabecera del workspace elige agente; el chat usa el mismo estado para
+  // que la siguiente sesión y los turnos actuales lo respeten.
+  useEffect(() => {
+    if (agentForce?.id) dispatch({ kind: "choices", agentChoice: agentForce.id });
+  }, [agentForce?.id, agentForce?.nonce]);
 
   const chooseCommand = useCallback((next: ChatCommand) => {
     setCommand(next);

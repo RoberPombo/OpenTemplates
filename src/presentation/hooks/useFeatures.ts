@@ -6,7 +6,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAppContext } from "../context/AppContext";
 import { errorText } from "../../domain/shared";
 import type { Feature } from "../../domain/features/model";
-import type { FeatureArtifact, FeatureRunnerInfo } from "../../domain/features/coordinator";
+import type {
+  FeatureArtifact,
+  FeatureProfileStatus,
+  FeatureRunnerInfo,
+} from "../../domain/features/coordinator";
 import type { FeatureProvisionOutcome } from "../../domain/features/provision";
 import {
   deletionError,
@@ -23,6 +27,10 @@ export function useFeatures(defaultProfileId: string | null = null) {
   const [artifactsState, setArtifactsState] = useState<{
     id: string;
     items: FeatureArtifact[];
+  } | null>(null);
+  const [profileStatusState, setProfileStatusState] = useState<{
+    id: string;
+    items: FeatureProfileStatus[];
   } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -76,6 +84,8 @@ export function useFeatures(defaultProfileId: string | null = null) {
   const coordinator =
     coordinatorState && coordinatorState.id === selectedId ? coordinatorState.info : null;
   const artifacts = artifactsState && artifactsState.id === selectedId ? artifactsState.items : [];
+  const profileStatus =
+    profileStatusState && profileStatusState.id === selectedId ? profileStatusState.items : [];
   const stepSession =
     stepSessionState && stepSessionState.featureId === selectedId ? stepSessionState : null;
 
@@ -109,6 +119,24 @@ export function useFeatures(defaultProfileId: string | null = null) {
       })
       .catch(() => {
         if (alive) setArtifactsState({ id, items: [] });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [selectedId, root]);
+
+  useEffect(() => {
+    if (!selectedId) return;
+    const id = selectedId;
+    let alive = true;
+    root.features
+      .profileStatus(id)
+      .then((items) => {
+        if (alive) setProfileStatusState({ id, items });
+        return undefined;
+      })
+      .catch(() => {
+        if (alive) setProfileStatusState({ id, items: [] });
       });
     return () => {
       alive = false;
@@ -166,6 +194,24 @@ export function useFeatures(defaultProfileId: string | null = null) {
       return feature;
     },
     [root, upsert],
+  );
+
+  const updateTargetProfile = useCallback(
+    async (id: string, targetId: string | null) => {
+      setError(null);
+      const status = await root.features.updateTargetProfile(id, targetId);
+      setProfileStatusState((prev) => {
+        const items = prev && prev.id === id ? prev.items : [];
+        const key = status.targetId ?? null;
+        const next = items.some((item) => (item.targetId ?? null) === key)
+          ? items.map((item) => ((item.targetId ?? null) === key ? status : item))
+          : [...items, status];
+        return { id, items: next };
+      });
+      setNotice(`Base de ${status.name} actualizada; se aplicará al arrancar.`);
+      return status;
+    },
+    [root],
   );
 
   const provision = useCallback(
@@ -431,12 +477,14 @@ export function useFeatures(defaultProfileId: string | null = null) {
     selected,
     selectedId,
     artifacts,
+    profileStatus,
     select: setSelectedId,
     clearSelection: () => setSelectedId(null),
     reloadArtifacts: reloadSelectedArtifacts,
     start,
     readInstructions,
     saveInstructions,
+    updateTargetProfile,
     provision,
     launchCoordinator,
     stopCoordinator,

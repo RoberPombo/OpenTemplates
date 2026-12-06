@@ -50,14 +50,14 @@ function setup(workspace: Workspace, client: ChatGateway | null = fakeClient()) 
       warnings: [],
     }),
   );
-  const reapplyProfile = vi.fn(async () => ({
+  const updateProfile = vi.fn(async () => ({
     workspace: { ...workspace, mcpNames: ["a", "b"], model: "openai/reapply" },
     configPath: "/cfg",
     agentsPath: "/agents",
-    warnings: ["reaplicado"],
+    warnings: ["actualizado"],
   }));
   const root = new CompositionRoot({
-    workspaces: { update, reapplyProfile } as never,
+    workspaces: { update, updateProfile } as never,
     library: {
       mcps: async () => [mcpA, mcpB],
       skills: async () => [skillA],
@@ -72,7 +72,7 @@ function setup(workspace: Workspace, client: ChatGateway | null = fakeClient()) 
       useWorkspaceSettingsForm({ workspace: current, client, onWorkspaceUpdated }),
     { initialProps: { current: workspace }, wrapper },
   );
-  return { update, reapplyProfile, onWorkspaceUpdated, client, ...view };
+  return { update, updateProfile, onWorkspaceUpdated, client, ...view };
 }
 
 beforeEach(() => {
@@ -146,7 +146,7 @@ describe("useWorkspaceSettingsForm — aplicar", () => {
   });
 });
 
-describe("useWorkspaceSettingsForm — reaplicar perfil", () => {
+describe("useWorkspaceSettingsForm — actualizar base del worktree", () => {
   test("sustituye la selección con el resultado del perfil y propaga los avisos", async () => {
     const workspace = makeWorkspace({
       mcpNames: ["a"],
@@ -155,20 +155,20 @@ describe("useWorkspaceSettingsForm — reaplicar perfil", () => {
       profileId: "plantilla",
       profileVersion: 1,
     });
-    const { result, reapplyProfile, onWorkspaceUpdated } = setup(workspace);
+    const { result, updateProfile, onWorkspaceUpdated } = setup(workspace);
 
     await act(async () => {
       await result.current.reapply();
     });
 
-    expect(reapplyProfile).toHaveBeenCalledWith("w1");
+    expect(updateProfile).toHaveBeenCalledWith("w1");
     expect([...result.current.selectedMcps]).toEqual(["a", "b"]);
     expect(result.current.model).toBe("openai/reapply");
-    expect(result.current.warnings).toEqual(["reaplicado"]);
+    expect(result.current.warnings).toEqual(["actualizado"]);
     expect(result.current.applied).toBe(true);
     expect(onWorkspaceUpdated).toHaveBeenCalledWith(
       expect.objectContaining({ mcpNames: ["a", "b"] }),
-      ["reaplicado"],
+      ["actualizado"],
     );
   });
 });

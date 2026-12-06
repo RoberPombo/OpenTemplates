@@ -32,6 +32,8 @@ type Props = {
   scope?: string;
   /** Perfil activo que se guarda en la metadata de las sesiones nuevas. */
   profile?: SessionProfile | null;
+  /** Agente elegido en la cabecera; fuerza la selección del chat al cambiar. */
+  agentForce?: { id: string; nonce: number } | null;
   onSessionChange?: (sessionId: string | null) => void;
   /** Actividad terminada sin foco, para marcarla en el sidebar. */
   onWorkspaceActivity?: (workspaceId: string) => void;
@@ -64,6 +66,7 @@ export function Chat({
   projectName,
   scope,
   profile,
+  agentForce,
   onSessionChange,
   onWorkspaceActivity,
   openSessionId,
@@ -128,6 +131,7 @@ export function Chat({
     workspace,
     scope,
     profile,
+    agentForce,
     onSessionChange,
     onWorkspaceActivity,
     openSessionId,

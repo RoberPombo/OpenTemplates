@@ -2,8 +2,12 @@
 import { useEffect, useState } from "react";
 import type { Feature, FeatureStatus } from "../../domain/features/model";
 import { featureProgress } from "../../domain/features/model";
-import type { FeatureArtifact, FeatureRunnerInfo } from "../../domain/features/coordinator";
-import type { ProfileManifest } from "../../types";
+import type {
+  FeatureArtifact,
+  FeatureProfileStatus,
+  FeatureRunnerInfo,
+} from "../../domain/features/coordinator";
+import type { ProfileManifest, Subprofile } from "../../types";
 import { useContextLease } from "../hooks/useContextLease";
 import { CoordinatorPanel } from "./CoordinatorPanel";
 import { StepSessions } from "./StepSessions";
@@ -12,6 +16,8 @@ type Props = {
   feature: Feature;
   artifacts: FeatureArtifact[];
   profiles: ProfileManifest[];
+  subprofiles?: Subprofile[];
+  profileStatus?: FeatureProfileStatus[];
   defaultProfileId?: string | null;
   runner: FeatureRunnerInfo | null;
   coordinatorBusy: boolean;
@@ -25,6 +31,7 @@ type Props = {
   onSaveArtifact: (name: string, content: string) => Promise<unknown>;
   onLoadInstructions: (id: string) => Promise<string>;
   onSaveInstructions: (id: string, content: string) => Promise<unknown>;
+  onUpdateTargetProfile?: (id: string, targetId: string | null) => Promise<unknown>;
   onReloadArtifacts: () => Promise<unknown>;
   onLaunchCoordinator: (profileId: string | null) => Promise<unknown>;
   onStopCoordinator: () => Promise<unknown>;
@@ -122,6 +129,8 @@ export function FeatureView({
   feature,
   artifacts,
   profiles,
+  subprofiles = [],
+  profileStatus = [],
   defaultProfileId,
   runner,
   coordinatorBusy,
@@ -135,6 +144,7 @@ export function FeatureView({
   onSaveArtifact,
   onLoadInstructions,
   onSaveInstructions,
+  onUpdateTargetProfile,
   onReloadArtifacts,
   onLaunchCoordinator,
   onStopCoordinator,
@@ -226,20 +236,41 @@ export function FeatureView({
               <code className="feature-path">
                 {feature.directory}/{feature.root.relativePath}
               </code>
+              {profileStatus.find((item) => item.targetId === null)?.pending && (
+                <button
+                  className="ghost small"
+                  onClick={() => void onUpdateTargetProfile?.(feature.id, null)}
+                >
+                  Actualizar base
+                </button>
+              )}
             </li>
           )}
-          {feature.targets.map((target) => (
-            <li key={target.id}>
-              <span className="feature-target-name">{target.name}</span>
-              <span className="feature-target-meta">
-                rama {target.branch} · base {target.baseBranch} · scopes{" "}
-                {target.scopes.map((scope) => scope.path).join(", ")}
-              </span>
-              <code className="feature-path">
-                {feature.directory}/{target.relativePath}
-              </code>
-            </li>
-          ))}
+          {feature.targets.map((target) => {
+            const subprofile = subprofiles.find((item) => item.id === target.subprofileId);
+            const status = profileStatus.find((item) => item.targetId === target.id);
+            return (
+              <li key={target.id}>
+                <span className="feature-target-name">{target.name}</span>
+                <span className="feature-target-meta">
+                  rama {target.branch} · base {target.baseBranch} · scopes{" "}
+                  {target.scopes.map((scope) => scope.path).join(", ")}
+                  {subprofile ? ` · subperfil ${subprofile.name} v${subprofile.version}` : ""}
+                </span>
+                <code className="feature-path">
+                  {feature.directory}/{target.relativePath}
+                </code>
+                {status?.pending && (
+                  <button
+                    className="ghost small"
+                    onClick={() => void onUpdateTargetProfile?.(feature.id, target.id)}
+                  >
+                    Actualizar base
+                  </button>
+                )}
+              </li>
+            );
+          })}
         </ul>
         {feature.targets.length === 0 && <p className="muted">Sin repos todavía.</p>}
       </section>
