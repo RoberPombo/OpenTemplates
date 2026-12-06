@@ -267,16 +267,25 @@ pub fn render_config(
         root["tools"] = tools;
     }
 
-    // El flag de todos es por workspace y opt-in: solo se escribe cuando está
-    // activo. Así un workspace existente con el flag apagado conserva su config
-    // y su huella, y no se crea un contexto nuevo al actualizar la app.
-    if workspace.experimental_todo {
+    // Los flags experimentales son por workspace y opt-in: solo se escriben
+    // cuando están activos. Así un workspace existente con los flags apagados
+    // conserva su config y su huella, y no se crea un contexto nuevo al
+    // actualizar la app.
+    let flags = [
+        (workspace.experimental_todo, "todo"),
+        (workspace.experimental_full_codemode, "full_codemode"),
+    ];
+    if flags.iter().any(|(enabled, _)| *enabled) {
         let mut experimental = root
             .get("experimental")
             .and_then(Value::as_object)
             .cloned()
             .unwrap_or_default();
-        experimental.insert("todo".into(), Value::Bool(true));
+        for (enabled, key) in flags {
+            if enabled {
+                experimental.insert(key.into(), Value::Bool(true));
+            }
+        }
         root["experimental"] = Value::Object(experimental);
     }
 
@@ -727,6 +736,23 @@ mod tests {
         let (config, _) = render_config(&enabled, None, &global);
         assert_eq!(config["experimental"]["todo"], true);
         assert_eq!(config["experimental"]["artifacts"], true);
+    }
+
+    #[test]
+    fn writes_the_full_codemode_flag_per_workspace() {
+        let (config, _) = render_config(&workspace(), None, &json!({}));
+        assert!(config.get("experimental").is_none());
+
+        let mut enabled = workspace();
+        enabled.experimental_full_codemode = true;
+        let (config, _) = render_config(
+            &enabled,
+            None,
+            &json!({ "experimental": { "artifacts": true } }),
+        );
+        assert_eq!(config["experimental"]["full_codemode"], true);
+        assert_eq!(config["experimental"]["artifacts"], true);
+        assert!(config["experimental"].get("todo").is_none());
     }
 
     #[test]

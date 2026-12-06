@@ -43,6 +43,8 @@ export type Workspace = {
   baseBranch?: string | null;
   /** Activa la herramienta experimental `todowrite` en este workspace. */
   experimentalTodo?: boolean;
+  /** Mete read/edit/shell/... en el catálogo de Code Mode (`full_codemode`). */
+  experimentalFullCodemode?: boolean;
   /** Huella del contexto materializado que sirve el workspace. */
   contextHash?: string | null;
   createdAt: number;

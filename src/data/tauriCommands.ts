@@ -103,6 +103,7 @@ export const api = {
     skills: SkillRef[];
     model: string | null;
     experimentalTodo: boolean;
+    experimentalFullCodemode: boolean;
   }) => invoke<ConfigOutcome>("update_workspace", input),
   setWorkspaceDisabled: (input: { id: string; disabledMcps: string[]; disabledSkills: string[] }) =>
     invoke<ConfigOutcome>("set_workspace_disabled", input),

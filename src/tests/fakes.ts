@@ -55,6 +55,7 @@ export function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
     models: [],
     baseBranch: null,
     experimentalTodo: false,
+    experimentalFullCodemode: false,
     createdAt: 0,
     updatedAt: 0,
     missing: false,

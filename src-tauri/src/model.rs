@@ -118,6 +118,11 @@ pub struct Workspace {
     /// (`experimental.todo` en la config generada). Apagado por defecto.
     #[serde(default)]
     pub experimental_todo: bool,
+    /// Activa `experimental.full_codemode`: mete `read`, `edit`, `shell`, etc.
+    /// en el catálogo de Code Mode. Work in progress de opencode; apagado por
+    /// defecto.
+    #[serde(default)]
+    pub experimental_full_codemode: bool,
     /// Huella del contexto materializado que usa el workspace. `None` hasta que
     /// se materializa por primera vez (workspaces migrados desde el modelo anterior).
     #[serde(default)]

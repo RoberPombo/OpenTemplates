@@ -112,6 +112,7 @@ export function SettingsDialog({
     selectedSkills,
     model,
     experimentalTodo,
+    experimentalFullCodemode,
     worktreeMd,
     savingWorktree,
     budgetText,
@@ -123,6 +124,7 @@ export function SettingsDialog({
     applied,
     changeModel,
     changeExperimentalTodo,
+    changeExperimentalFullCodemode,
     changeWorktreeMd,
     saveWorktreeMd,
     changeBudget,
@@ -322,7 +324,7 @@ export function SettingsDialog({
             <div className="settings-pane">
               <SectionHead
                 title="Experimental"
-                meta={experimentalTodo ? "activado" : "desactivado"}
+                meta={experimentalTodo || experimentalFullCodemode ? "activado" : "desactivado"}
                 description="Funciones del servidor opencode que aún no son estables. Este ajuste solo afecta a este workspace."
               />
               <label className={`check ${experimentalTodo ? "on" : ""}`}>
@@ -339,6 +341,25 @@ export function SettingsDialog({
                     del chat. Se aplica al reiniciar el workspace. El flag forma parte del contexto:
                     al activarlo se estrena contexto y las sesiones anteriores no aparecen en esta
                     vista hasta desactivarlo.
+                  </span>
+                </span>
+              </label>
+              <label className={`check ${experimentalFullCodemode ? "on" : ""}`}>
+                <input
+                  type="checkbox"
+                  checked={experimentalFullCodemode}
+                  aria-label="Activar Code Mode completo (experimental)"
+                  onChange={(event) => changeExperimentalFullCodemode(event.target.checked)}
+                />
+                <span className="check-main">
+                  <span className="check-title">Code Mode completo</span>
+                  <span className="check-sub">
+                    Mete <code>read</code>, <code>edit</code>, <code>write</code>,{" "}
+                    <code>patch</code>, <code>shell</code>, <code>webfetch</code> y{" "}
+                    <code>websearch</code> en el catálogo de <code>execute</code>, para que un
+                    script investigue y edite. Es work in progress de opencode y puede cambiar o
+                    romper. Como el flag forma parte del contexto, al cambiarlo se estrena contexto
+                    y las sesiones anteriores no aparecen en esta vista hasta desactivarlo.
                   </span>
                 </span>
               </label>

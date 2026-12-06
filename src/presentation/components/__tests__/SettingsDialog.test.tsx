@@ -35,12 +35,14 @@ function setup(
       skills: unknown[];
       model: string | null;
       experimentalTodo: boolean;
+      experimentalFullCodemode: boolean;
     }) => ({
       workspace: {
         ...workspace,
         mcpNames: input.mcpNames,
         model: input.model,
         experimentalTodo: input.experimentalTodo,
+        experimentalFullCodemode: input.experimentalFullCodemode,
       },
       configPath: "/cfg",
       agentsPath: "/agents",
@@ -101,6 +103,7 @@ describe("SettingsDialog — aplicar", () => {
       skills: [],
       model: null,
       experimentalTodo: false,
+      experimentalFullCodemode: false,
     });
     expect(server.mcp.add).not.toHaveBeenCalled();
     expect(server.mcp.remove).not.toHaveBeenCalled();
@@ -124,6 +127,26 @@ describe("SettingsDialog — aplicar", () => {
 
     expect(update).toHaveBeenCalledWith(
       expect.objectContaining({ id: "w1", experimentalTodo: true }),
+    );
+    expect(server.location.reload).not.toHaveBeenCalled();
+  });
+
+  test("activar Code Mode completo lo persiste sin recargar el servidor", async () => {
+    const user = userEvent.setup();
+    const server = fakeServer();
+    const workspace = makeWorkspace({ mcpNames: ["a"], skills: [], model: null });
+    const { update } = setup(workspace, server, undefined, "experimental");
+
+    await screen.findByRole("heading", { name: "Experimental" });
+    const toggle = screen.getByRole("checkbox", {
+      name: "Activar Code Mode completo (experimental)",
+    });
+    expect(toggle).not.toBeChecked();
+    await user.click(toggle);
+    await user.click(screen.getByRole("button", { name: "Aplicar" }));
+
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "w1", experimentalFullCodemode: true }),
     );
     expect(server.location.reload).not.toHaveBeenCalled();
   });
