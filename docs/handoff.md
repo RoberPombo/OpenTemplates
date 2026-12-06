@@ -6,11 +6,9 @@ agrupa la configuración que opencode carga al arrancar (MCPs, skills, plugins e
 instrucciones) y sirve a todos los workspaces que producen la misma huella; los
 perfiles definen esa configuración por sesión.
 
-Última actualización: 2026-12-03, `develop` en `fc72475` (suspensión de
-contextos, PR #133 mergeado), más la rama `feature/ui-modales-arena` (modales,
-riel derecho, tipografía, comandos y Arena;
-[PR #134](https://github.com/RoberPombo/OpenTemplates/pull/134)). La verificación
-manual anterior está en **PASS** (V-WAY, V-SEL, V-ARCH, V-PROF, V-KEY, V-TODO,
+Última actualización: 2026-12-06, rama `feature/perfiles-repo` desde `develop`
+en `defcf4b` (PR #135 mergeado): perfiles por repo, subperfiles por target y
+actualización por revisión. La verificación manual anterior está en **PASS** (V-WAY, V-SEL, V-ARCH, V-PROF, V-KEY, V-TODO,
 V-GH-01, V-FEAT-01, V-GH-02, V-GC-01 y V-RACE-01); V-SUSP-01 queda como escenario
 manual nuevo. Versión `0.2.2`.
 
@@ -41,6 +39,14 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
   migración lee `templates.json`, `templates/` y `template.lock.json` como fallback
   y reescribe el formato nuevo; también migra el directorio legado
   `com.alukard.openconf` y las preferencias `openconf:`.
+- **Perfiles por repo y subperfiles**: `Repo.profileId` elige el perfil que fija
+  la base de todos sus worktrees (catálogo + AGENTS.md + agentes). Cada
+  `FeatureTarget` lleva `subprofileId`: un subperfil solo añade su capa AGENTS.md.
+  Guardar un perfil incrementa su revisión; `profile.lock.json` congela la
+  revisión y el subperfil usados. Los worktrees activos ofrecen «Actualizar
+  ahora» (contexto nuevo, copia de DB y reinicio de su servidor) y los inactivos
+  quedan pendientes y avisan al abrirse. No hay reaplicación en masa. La cabecera
+  del workspace elige **agente**, no perfil.
 - El workspace congela la base de su worktree en `profile.lock.json`. Se puede
   cambiar de rol desde la cabecera: `start_profile` suma ese perfil a la base,
   recarga la config y reutiliza el servidor. Varias sesiones del mismo worktree
@@ -234,9 +240,10 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
 - Parar un workspace solo para el servidor si ningún otro workspace de la misma
   huella sigue arrancado.
 - Parada: SIGTERM y esperar; SIGKILL solo como fallback.
-- El perfil principal del workspace está congelado en `profile.lock.json`; abrir
-  otro perfil es una acción explícita (`start_profile`) y reaplicar el congelado
-  es otra (`reapply_profile`), no un efecto colateral.
+- El perfil del repo está congelado en `profile.lock.json` por worktree; guardar
+  el perfil solo incrementa su revisión. Actualizar la base es explícito por
+  worktree (`update_workspace_profile` / `update_feature_target_profile`), nunca
+  en masa.
 - Comandos Tauri: args en camelCase desde JS.
 
 ## Decisiones que no conviene reabrir sin motivo
@@ -249,8 +256,8 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
   multiwebview con Wayland (opción B) sigue descartada. CSP y capabilities sin
   cambios.
 - Los permisos se responden en el dock; no se relajan en el perfil.
-- El template dejó de asociarse al repo o al workspace: es un perfil por sesión,
-  con un servidor por (raíz, huella de contexto). Ver
+- El perfil pertenece al repo y el subperfil al target; la sesión elige agente y
+  brief, con un servidor por worktree. Ver
   [`modelo-templates-repos.md`](modelo-templates-repos.md).
 - El motor es opencode. Pi se evaluó el 2026-11-30 y no compensa sustituirlo
   ahora; los análisis quedaron en `docs/archivo/` y las condiciones para revisarlo

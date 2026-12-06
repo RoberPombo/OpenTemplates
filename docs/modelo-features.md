@@ -16,7 +16,8 @@
 | **Scope** | Subcarpeta o subcarpetas donde trabaja un paso (`front`, `back`, `.`). **No** es un worktree. | `Step.scope` |
 | **Step** | Fase del flujo con un rol: coordinar, plan, implementar, verificar, integrar. Es la unidad de orquestación. | `feature.json` |
 | **Sesión** | El trabajador de opencode que ejecuta un step. 1:1 con el step por ahora. | DB del contexto |
-| **Perfil** | Paquete de rol (agentes, comandos, skills, MCPs, plugins, AGENTS.md base). Es el antiguo *template*. | `profiles.json` |
+| **Perfil** | Paquete de rol del **repo** (agentes, comandos, skills, MCPs, plugins, AGENTS.md base). Es el antiguo *template*. | `profiles.json`, `Repo.profileId` |
+| **Subperfil** | Solo la capa AGENTS.md de un target/subrepo; no toca el catálogo. | `subprofiles.json`, `FeatureTarget.subprofileId` |
 | **Flujo** | Receta que genera los steps (`standard`, `fast`). No es un perfil. | `flows.json` |
 | **Contexto** | Config materializada de una huella; un servidor por huella. | `contexts/<huella>/` |
 
@@ -368,20 +369,19 @@ Asociaciones:
 
 ```
 app / usuario        → config global (auth, modelos, defaults)
-repo                 → perfiles por defecto por tipo de paso (pista, no binding)
+repo                 → perfil del repo (catálogo + AGENTS.md + agentes)
+target               → subperfil (solo AGENTS.md)
 feature              → instrucciones propias (brief, issue, AGENTS extra)
-step                 → perfilId + agentId   ← binding real
-sesión               → override de modelo/agente
+step                 → agente + modelo
+sesión                → agente + brief
 ```
 
-Precedencia: `sesión > step > feature > repo > app`. El hijo gana por clave; en
-las allowlists (skills, tools) gana la más restrictiva. Solo lo que cambia la
-huella (MCPs, skills, plugins, AGENTS.md) crea contexto nuevo; modelo, agente y
-comandos no.
-
-Esto matiza la decisión cerrada nº 1 de `modelo-templates-repos.md` ("el perfil
-no se asocia al repo"): el repo aporta **defaults**, no un binding. Quien
-materializa el contexto sigue siendo el step/sesión.
+La base efectiva del worktree = catálogo del perfil del repo + AGENTS.md del
+perfil + AGENTS.md del subperfil + instrucciones del worktree/feature. El perfil
+del repo ya no se elige por sesión ni por step; el step elige agente y modelo.
+Guardar el perfil incrementa su revisión y solo actualiza el worktree cuando el
+usuario lo pide, nunca en masa. `profile.lock.json` guarda la revisión congelada y
+el subperfil usado.
 
 ## Qué recibe cada sesión
 
@@ -463,8 +463,9 @@ usuario la aprueba.
 <appdata>/features/<id>/*.md     # artefactos compartidos
 <appdata>/features/<id>/.runner/ # lock del perfil del coordinador
 <appdata>/flows.json             # recetas standard/fast
-<appdata>/profiles.json          # roles (ya existe)
-<appdata>/repos.json             # repos y subrepos; incluye bootstrap por repo
+<appdata>/profiles.json          # perfiles de repo (ya existe)
+<appdata>/subprofiles.json     # subperfiles de target (solo AGENTS.md)
+<appdata>/repos.json             # repos y subrepos; incluye profileId y bootstrap
 <appdata>/contexts/<huella>/     # config materializada y DB
 ```
 
@@ -523,12 +524,13 @@ Cerradas:
     confirmación y preview. Protege siempre la rama base, las publicadas en
     `origin` y las que usa otro worktree. Si la limpieza falla, la feature no
     desaparece del listado: se reintenta sin repetir lo ya hecho.
+19. El perfil se asocia al repo; el target aporta un subperfil que solo añade
+    AGENTS.md. La sesión elige agente y brief. Guardar el perfil incrementa su
+    revisión y la actualización de worktrees es explícita por worktree.
 
 Abiertas:
 
-1. Repo como defaults de perfil por tipo de step, no como binding (matiza la
-   decisión cerrada nº 1 de `modelo-templates-repos.md`).
-2. Al crear, la base remota puede no coincidir con el gitlink que versiona el
+1. Al crear, la base remota puede no coincidir con el gitlink que versiona el
    metarepo: decidir si se avisa, si se parte del gitlink o de la base.
 3. Qué pasa con una feature cuyo target es un repo sin git.
 4. Carreras: hoy son otra entidad; decidir si pasan a ser una feature con varios

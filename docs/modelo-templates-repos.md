@@ -14,19 +14,21 @@ Seis piezas declarativas y dos instancias:
 - **Base del worktree**: lo que el proceso opencode carga en esa carpeta: MCPs,
   skills, plugins e instrucciones (la capa del worktree del AGENTS.md combinado).
   Se siembra desde un perfil al crear el worktree y, a partir de ahí, es suya.
-- **Perfil** (hoy `template`): preset de rol. Define agentes, modelo y el recorte
-  de skills/MCPs por agente. No abre contexto propio ni cambia la base del
-  worktree cuando se elige en una sesión.
+- **Perfil del repo**: preset que pertenece al repositorio. Define el catálogo
+  (MCPs, skills, plugins), la capa AGENTS.md del repo y los agentes disponibles.
+  Es la base de todos los worktrees de ese repo.
+- **Subperfil**: por target/subrepo. Solo añade una capa de AGENTS.md; no toca el
+  catálogo. El `FeatureTarget` guarda su `subprofileId`.
 - **Huella de contexto**: valor derivado de la carpeta del worktree, su base y el
   AGENTS.md combinado. Identifica exactamente lo que opencode carga en un
   servidor. No se edita.
 - **Workspace**: frente de trabajo sobre un proyecto: carpeta, rama, modo e issue.
   Su base es la del worktree.
-- **Sesión**: el trabajador concreto. Elige perfil (rol) y agente dentro de la
-  base del worktree, y aporta su brief.
+- **Sesión**: el trabajador concreto. Elige agente y modelo dentro de la base del
+  worktree, y aporta su brief. El perfil ya no se elige por sesión.
 
-El repo nunca elige el perfil. El mismo repo puede tener sesiones de backend,
-frontend y métricas con perfiles distintos, todas sobre la base del worktree.
+El repo nunca elige el agente. El perfil del repo fija la base; la sesión elige
+agente y brief, y varios agentes del mismo worktree comparten servidor.
 
 ## Regla de aislamiento
 
@@ -149,6 +151,21 @@ se elige por sesión.
 - Si cambia la base o las instrucciones, el contexto es nuevo: las sesiones vivas
   siguen en el anterior hasta reiniciar; las nuevas van al nuevo con la DB copiada.
 
+## Revisión del perfil y actualización de worktrees
+
+- `Repo.profileId` apunta al perfil que siembra la base del repo. Guardar ese
+  perfil incrementa `ProfileManifest.version`, la revisión.
+- Cada base congelada guarda `repoProfileRevision` y el `subprofileId` con su
+  `subprofileVersion` en `profile.lock.json`.
+- Un worktree **no** se actualiza solo al guardar el perfil. Si estaba activo, la
+  UI ofrece «Actualizar ahora»: se calcula la base efectiva nueva, se copia la DB
+  al contexto nuevo y se reinicia solo el servidor de ese worktree.
+- Los worktrees inactivos quedan marcados como pendientes (revisión del lock
+  menor que la del perfil) y avisan al abrirlos. No hay reaplicación en masa.
+- La base efectiva se resuelve, en este orden: catálogo del perfil del repo +
+  AGENTS.md del perfil + AGENTS.md del subperfil + instrucciones del
+  worktree/feature. El subperfil nunca cambia MCPs, skills ni plugins.
+
 ## Repos e instrucciones
 
 - Los AGENTS.md del repo (raíz y anidados, sin `node_modules`/`.git`) se escanean y
@@ -186,9 +203,13 @@ se elige por sesión.
 
 - **Proyectos**: repos, raíz, rama principal.
 - **Perfiles**: lista y editor (agentes, skills, MCPs, prompts, plugins, modelo,
-  permisos, recorte por agente y AGENTS.md que siembra la base).
+  permisos, recorte por agente y AGENTS.md del repo). Se asigna un perfil a cada
+  repo desde Ajustes → Repositorios.
+- **Subperfiles**: editor de AGENTS.md por repo/target; se ligan a
+  `FeatureTarget.subprofileId`.
 - **Workspaces**: lista agrupada por proyecto, estado live/parado y sesiones dentro.
-  La cabecera elige rol; varias sesiones del mismo worktree comparten servidor.
+  La cabecera elige **agente**; varias sesiones del mismo worktree comparten
+  servidor y base.
 - **Ajustes del workspace**: base (MCPs y skills), instrucciones del worktree,
   modelo, issue y reaplicar. La base es del worktree; el rol no la cambia.
 - **Perfiles/roles**: el recorte por agente se edita en «Qué ve cada agente»; sin
@@ -197,9 +218,10 @@ se elige por sesión.
 ## Persistencia
 
 ```
-<appdata>/repos.json
+<appdata>/repos.json           # incluye profileId del repo
 <appdata>/profiles.json        # manifiestos; assets en profiles/<id>/
-<appdata>/workspaces.json      # projectId, repoId, modo, path, rama, issue, defaultProfileId
+<appdata>/subprofiles.json     # subperfiles de target (solo instructions)
+<appdata>/workspaces.json      # projectId, repoId, modo, path, rama, issue
 <appdata>/workspaces/<id>/profile.lock.json   # base del worktree
 <appdata>/features/<id>/.runner/profile.lock.json              # base de la raíz
 <appdata>/features/<id>/.runner/targets/<target>/profile.lock.json  # base de cada target
@@ -233,21 +255,24 @@ se elige por sesión.
    worktree.
 8. UI de contextos activos, GC manual y suspensión. Entregado.
 9. Base por worktree, un servidor por worktree y recorte por agente. Entregado.
+10. Perfiles por repo, subperfiles de target y actualización por revisión.
+    Entregado.
 
 ## Decisiones
 
 Cerradas:
 
-1. El perfil se asocia a la **sesión** (rol); no al repo ni al worktree.
+1. El perfil se asocia al **repo**; la sesión elige agente y brief. El subperfil
+   se asocia al target y solo añade AGENTS.md.
 2. El aislamiento se mide por **huella** y la huella es del **worktree**. Varios
-   roles del mismo worktree comparten servidor.
+   agentes del mismo worktree comparten servidor.
 3. El rol fino (prompt, modelo, permisos y recorte) es un **agente** dentro de la
    base del worktree.
 4. La base (MCPs, skills, plugins e instrucciones) es del worktree, no del perfil.
 5. El superset de la base se recorta por agente con permisos; el MCP sigue
    conectado pero sus tools no se anuncian al modelo del rol que no las usa.
-6. Huella congelada por contexto y reaplicación explícita; la DB se migra cuando
-   cambia la huella.
+6. Huella congelada por contexto y actualización explícita por worktree; la DB se
+   migra cuando cambia la huella. Guardar el perfil no reaplica en masa.
 
 Abiertas:
 

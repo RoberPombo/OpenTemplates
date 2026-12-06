@@ -1257,3 +1257,27 @@ Gate: `pnpm check` 946 tests, `pnpm build`, `cargo test` 152 pasan + 3 ignorados
 `clippy` limpio. Verificados en la app el recorte por agente y la migración de la
 DB; la capa de instrucciones y la feature de prueba quedan para la comprobación
 manual.
+
+## Perfiles por repositorio y subperfiles por target (2026-12-06)
+
+Rama `feature/perfiles-repo` desde `origin/develop` `defcf4b` (PR #135 ya
+mergeado). Sin release.
+
+- **Perfil del repo**: `Repo.profileId` apunta al perfil que fija el catálogo
+  (MCPs, skills, plugins), la capa AGENTS.md y los agentes de todos los worktrees
+  del repo. Guardar el perfil incrementa su revisión (`version`).
+- **Subperfil por target**: `FeatureTarget.subprofileId` y `subprofiles.json`.
+  Solo añade su capa AGENTS.md; no toca el catálogo.
+- **Base efectiva**: catálogo del perfil del repo + AGENTS.md del repo +
+  AGENTS.md del subperfil + instrucciones del worktree/feature. La revisión y el
+  subperfil congelados viven en `profile.lock.json`.
+- **Actualización explícita**: los worktrees activos ofrecen «Actualizar ahora»
+  (contexto nuevo, copia de DB y reinicio de su servidor); los inactivos quedan
+  pendientes y avisan al abrirse. No hay reaplicación en masa.
+- **Migración**: el perfil del repo se toma del workspace o de su lock actual y
+  se crean subperfiles vacíos por target. La cabecera del workspace elige agente;
+  el editor de perfiles se reutiliza y el subperfil es un editor de AGENTS.md en
+  Ajustes → Repositorios.
+
+Gate: `pnpm check` 945 tests, `pnpm build` 403.46 kB / 515 kB, `cargo test
+--locked` 155 pasan + 3 ignorados y `clippy` limpio.
