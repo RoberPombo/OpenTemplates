@@ -49,6 +49,10 @@ export type SessionRunInfo = {
   /** `succeeded`/`failed`/`interrupted` cuando el servidor ya cerró el turno. */
   outcome?: string | null;
   idle?: boolean;
+  /** Agente con el que corre la sesión. */
+  agent?: string | null;
+  /** Anotaciones de la sesión; incluye `opentemplates.profile`. */
+  metadata?: Record<string, unknown> | string | null;
 };
 
 export type WorktreeCreateInput = {
@@ -119,6 +123,8 @@ export interface ChatGateway {
       projectID?: string;
       tokens?: { input?: number; output?: number };
       outcome?: string | null;
+      agent?: string | null;
+      metadata?: Record<string, unknown> | string | null;
     } | null>;
     diff(input: {
       sessionID: string;

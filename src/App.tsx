@@ -682,6 +682,8 @@ function App() {
                 void featuresState.provision(featuresState.selected!.id).catch(() => undefined)
               }
               onSaveArtifact={featuresState.saveArtifact}
+              onLoadInstructions={featuresState.readInstructions}
+              onSaveInstructions={featuresState.saveInstructions}
               onReloadArtifacts={featuresState.reloadArtifacts}
               onLaunchCoordinator={(profileId) =>
                 featuresState.launchCoordinator(featuresState.selected!.id, profileId)

@@ -26,4 +26,7 @@ export interface FeatureGateway {
   /** `null` si el coordinador no tiene servidor vivo. */
   runnerStatus(id: string): Promise<FeatureRunnerInfo | null>;
   stopRunner(id: string): Promise<void>;
+  /** Instrucciones comunes a todos los worktrees de la feature. */
+  instructions(id: string): Promise<string>;
+  saveInstructions(id: string, content: string): Promise<Feature>;
 }

@@ -23,6 +23,9 @@ export interface WorkspaceGateway {
     disabledSkills: string[];
   }): Promise<ConfigOutcome>;
   reapplyProfile(id: string): Promise<ConfigOutcome>;
+  /** Instrucciones propias del worktree, en su capa del AGENTS.md combinado. */
+  worktreeMd(id: string): Promise<string>;
+  saveWorktreeMd(id: string, content: string): Promise<ConfigOutcome>;
   delete(
     id: string,
     options?: { removeWorktree?: boolean; force?: boolean; deleteDb?: boolean },

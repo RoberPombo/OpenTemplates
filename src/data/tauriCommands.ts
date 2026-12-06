@@ -64,6 +64,9 @@ export const api = {
     invoke<FeatureRunnerInfo>("start_feature_runner", { featureId: id, profileId }),
   startFeatureStepRunner: (id: string, stepId: string, profileId: string | null) =>
     invoke<FeatureRunnerInfo>("start_feature_step_runner", { featureId: id, stepId, profileId }),
+  featureInstructions: (id: string) => invoke<string>("feature_instructions", { featureId: id }),
+  saveFeatureInstructions: (id: string, content: string) =>
+    invoke<Feature>("save_feature_instructions", { featureId: id, content }),
   featureRunnerStatus: (id: string) =>
     invoke<FeatureRunnerInfo | null>("feature_runner_status", { featureId: id }),
   stopFeatureRunner: (id: string) => invoke<void>("stop_feature_runner", { featureId: id }),
@@ -90,6 +93,9 @@ export const api = {
   setWorkspaceDisabled: (input: { id: string; disabledMcps: string[]; disabledSkills: string[] }) =>
     invoke<ConfigOutcome>("set_workspace_disabled", input),
   reapplyProfile: (id: string) => invoke<ConfigOutcome>("reapply_profile", { id }),
+  worktreeMd: (id: string) => invoke<string>("worktree_md", { id }),
+  saveWorktreeMd: (id: string, content: string) =>
+    invoke<ConfigOutcome>("save_worktree_md", { id, content }),
   deleteWorkspace: (
     id: string,
     options?: { removeWorktree?: boolean; force?: boolean; deleteDb?: boolean },

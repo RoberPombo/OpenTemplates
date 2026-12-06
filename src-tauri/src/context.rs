@@ -66,15 +66,62 @@ pub fn fingerprint(root: &str, config: &Value, agents_md: &str) -> String {
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// Huella del contexto tal como se comparte entre perfiles: el modelo no entra,
-/// porque se elige por sesión (`session.create` acepta `model`) y no cambia lo
-/// que opencode carga al arrancar.
+/// Huella del contexto tal como se comparte entre roles: ni el modelo ni el
+/// recorte por agente entran. Se eligen por sesión y se recargan en caliente, así
+/// que cambiar de rol no levanta otro servidor. Los plugins son parte de la base
+/// del worktree y sí cambian la huella.
 pub fn fingerprint_without_model(root: &str, config: &Value, agents_md: &str) -> String {
     let mut config = config.clone();
     if let Some(object) = config.as_object_mut() {
         object.remove("model");
+        object.remove("agents");
     }
     fingerprint(root, &config, agents_md)
+}
+
+fn copy_db_files(from: &Path, to: &Path, warnings: &mut Vec<String>) {
+    let Ok(entries) = fs::read_dir(from) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !name.starts_with("opencode.db") {
+            continue;
+        }
+        let target = to.join(&name);
+        if let Err(error) = fs::copy(entry.path(), &target) {
+            warnings.push(format!(
+                "No se pudo migrar {name} al contexto del worktree: {error}"
+            ));
+        }
+    }
+}
+
+/// Copia la DB del contexto anterior al nuevo. Al pasar a un contexto por
+/// worktree la huella cambia; sin esto se perderían las sesiones vivas.
+pub fn migrate_db(
+    data_dir: &Path,
+    previous_hash: Option<&str>,
+    target_dir: &Path,
+    warnings: &mut Vec<String>,
+) {
+    let Some(previous_hash) = previous_hash else {
+        return;
+    };
+    let previous = context_dir(data_dir, previous_hash);
+    if previous == target_dir || !previous.is_dir() || target_dir.join("opencode.db").exists() {
+        return;
+    }
+    copy_db_files(&previous, target_dir, warnings);
+}
+
+/// Migración desde el modelo anterior, que guardaba la DB en
+/// `workspaces/<id>/opencode.db`.
+pub fn migrate_legacy_db(legacy_dir: &Path, context_dir: &Path, warnings: &mut Vec<String>) {
+    if context_dir.join("opencode.db").exists() || !legacy_dir.is_dir() {
+        return;
+    }
+    copy_db_files(legacy_dir, context_dir, warnings);
 }
 
 /// Crea (si hace falta) la carpeta del contexto y deja constancia de la raíz.
@@ -210,6 +257,24 @@ mod tests {
     }
 
     #[test]
+    fn agent_filters_do_not_change_the_shared_fingerprint() {
+        let without = json!({ "permissions": [] });
+        let with = json!({
+            "permissions": [],
+            "agents": {
+                "backend": { "permissions": [
+                    { "action": "skill", "resource": "testing", "effect": "deny" }
+                ] }
+            }
+        });
+
+        assert_eq!(
+            fingerprint_without_model("/repo", &without, "# AGENTS"),
+            fingerprint_without_model("/repo", &with, "# AGENTS")
+        );
+    }
+
+    #[test]
     fn model_does_not_change_the_shared_fingerprint() {
         let first = json!({ "model": "anthropic/a", "permissions": [] });
         let second = json!({ "model": "openai/b", "permissions": [] });
@@ -256,6 +321,31 @@ mod tests {
         let meta = read_meta(&context_dir(&dir, hash)).unwrap();
         assert_eq!(meta.root, "/repo");
         assert!(meta.workspaces.is_empty());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn migrate_db_copies_the_previous_context_database() {
+        let dir = std::env::temp_dir().join(format!(
+            "opentemplates-context-migrate-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let previous = context_dir(&dir, "old");
+        fs::create_dir_all(&previous).unwrap();
+        fs::write(previous.join("opencode.db"), b"sqlite").unwrap();
+        let target = context_dir(&dir, "new");
+        fs::create_dir_all(&target).unwrap();
+
+        let mut warnings = Vec::new();
+        migrate_db(&dir, Some("old"), &target, &mut warnings);
+        assert_eq!(fs::read(target.join("opencode.db")).unwrap(), b"sqlite");
+        assert!(warnings.is_empty());
+
+        // Nunca pisa una DB que ya existe.
+        fs::write(target.join("opencode.db"), b"nueva").unwrap();
+        migrate_db(&dir, Some("old"), &target, &mut warnings);
+        assert_eq!(fs::read(target.join("opencode.db")).unwrap(), b"nueva");
 
         let _ = fs::remove_dir_all(&dir);
     }

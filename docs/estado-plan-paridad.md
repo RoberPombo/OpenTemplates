@@ -26,7 +26,7 @@ vigente por áreas está en [`handoff.md`](handoff.md); la cronología, en
 | 7 | Uso por workspace | #36 | `session.stats`; rangos, desglose por modelo y presupuesto |
 | 8 | Export/import/fork | #37 | `session.export/import/fork` + comandos Tauri de JSON |
 | 9 | Terminal | #38 | PTY por WebSocket con ticket + xterm |
-| 10 | Multi-run y fusión | #40, #115 | N sesiones en worktrees del mismo servidor; fusión de la ganadora |
+| 10 | Multi-run y fusión | #40, #115 | N sesiones en worktrees distintos; fusión de la ganadora |
 | 11 | Objetivos de sesión | #39 | `generate.decisions` (`continue`/`done`/`blocked`) con guardas duras |
 | 12 | Git y PR | #42 | Stage selectivo, commit, push y tarjeta de PR con `gh` |
 | 13 | Preview y selector | #43, #120 | Dock inferior; selector con proxy loopback propio (fase 1) |

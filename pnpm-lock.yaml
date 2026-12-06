@@ -12,8 +12,8 @@ importers:
         specifier: 1.9.0
         version: 1.9.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@opencode/client':
-        specifier: 2.4.2
-        version: 2.4.2(effect@4.1.0)
+        specifier: 2.4.5
+        version: 2.4.5(effect@4.1.0)
       '@tauri-apps/api':
         specifier: 2.13.0
         version: 2.13.0
@@ -198,8 +198,8 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@opencode/client@2.4.2':
-    resolution: {integrity: sha512-Wnb/wMl3HzPHu7WR4DYc4TkziFDdB6xUpNoLGGz7SMUIbBWPYhV2wPRenR7UEeMdlHlKgaYcxixTH80H+5YP2g==}
+  '@opencode/client@2.4.5':
+    resolution: {integrity: sha512-RSWFOP5I2EvG2FkIUp8n4Qu2sjG1pt8kb6HaAMU/KgWVWrsxjP/Xx6tzrdxKx5oGJG9go087ug4LwxdWuoXqEw==}
     peerDependencies:
       effect: 4.1.0
       solid-js: '>=1.9.0'
@@ -209,11 +209,11 @@ packages:
       solid-js:
         optional: true
 
-  '@opencode/protocol@2.4.2':
-    resolution: {integrity: sha512-w87Ym2Xd449fngSXNNbWE5d5mWl5sxeK8I/yp0TVb0rpQM1+jriwKh6g2Akxrp1Xzdwrz84gfms+ZEtM30R00g==}
+  '@opencode/protocol@2.4.5':
+    resolution: {integrity: sha512-3/RERxIP5cK001eJu69ydQG6G0wljILNgabcM47wSpsZ8eZSt50Px/HODQCkzdS0oYgccb8WlodyxBksU/8Gag==}
 
-  '@opencode/schema@2.4.2':
-    resolution: {integrity: sha512-/qAbNPjIO4uOvaBB9UcxUZUGXtdp8OeR65gUi8HrVrxSJMxocMg7Yky7U2iiZzGiE9mE4NsQQK9F8cN/2vjkoA==}
+  '@opencode/schema@2.4.5':
+    resolution: {integrity: sha512-NdBSz9TDD7SdBYnCkESqCu9s8KC21CGDBsE1rYvwW6rfAEc10OGcHseHg9niWttSeiTMihujE8mtkwgv00o/3Q==}
 
   '@oxc-project/types@0.160.0':
     resolution: {integrity: sha512-gw4k9syEmnckbOgw2A2FU1TBDdX9hfwV9jEn/uio65pguPzwWiXQS3OIJDMEhv9m06tj9XiEe6RoD0YA+LgreA==}
@@ -1659,19 +1659,19 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.3
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@opencode/client@2.4.2(effect@4.1.0)':
+  '@opencode/client@2.4.5(effect@4.1.0)':
     dependencies:
-      '@opencode/protocol': 2.4.2
-      '@opencode/schema': 2.4.2
+      '@opencode/protocol': 2.4.5
+      '@opencode/schema': 2.4.5
     optionalDependencies:
       effect: 4.1.0
 
-  '@opencode/protocol@2.4.2':
+  '@opencode/protocol@2.4.5':
     dependencies:
-      '@opencode/schema': 2.4.2
+      '@opencode/schema': 2.4.5
       effect: 4.1.0
 
-  '@opencode/schema@2.4.2':
+  '@opencode/schema@2.4.5':
     dependencies:
       '@standard-schema/spec': 1.1.0
       effect: 4.1.0

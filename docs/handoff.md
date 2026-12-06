@@ -23,25 +23,37 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
 
 ### Contextos y perfiles
 
-- La **huella de contexto** (SHA-256, versión 1) resume la raíz del proyecto, la
-  configuración renderizada y el `AGENTS.md` combinado. El modelo **no** entra en
-  la huella: se elige al crear cada sesión y el contexto lo usa como fallback.
-- Un único `opencode serve` por huella, compartido por todos sus workspaces. Cada
-  contexto vive en `<appdata>/contexts/<huella>/` con `xdg/opencode/opencode.json`,
-  `xdg/opencode/AGENTS.md`, `opencode.db`, `profile.lock.json`, `context.json`
-  (raíz y workspaces) y `logs/server.log`. El `auth.json` es compartido: un login
-  sirve para todos los contextos.
-- Los **perfiles** (antes templates) agrupan rol, agentes, skills, MCPs, comandos,
-  plugins y modelo por defecto. Persisten en `profiles.json` y
-  `profiles/<id>/` (`profile.json`, `AGENTS.md` y assets). La migración lee
-  `templates.json`, `templates/` y `template.lock.json` como fallback y reescribe
-  el formato nuevo; también migra el directorio legado `com.alukard.openconf` y
-  las preferencias `openconf:`.
-- El workspace congela su perfil principal (`profile.lock.json`) y se puede
-  cambiar de perfil desde la cabecera: `start_profile` materializa ese perfil sin
-  tocar el lock, arranca o reutiliza su contexto y cambia la lista de sesiones.
-  Cada contexto guarda sus claves de sesión, modelo y agente, así que dos perfiles
-  no comparten historial. La lista marca con un badge el perfil de cada sesión.
+- La **huella de contexto** (SHA-256, versión 1) resume la carpeta del worktree,
+  la base congelada (MCPs, skills, plugins) y el `AGENTS.md` combinado. El modelo y
+  el recorte por agente **no** entran: se eligen por sesión y se recargan en
+  caliente.
+- Un único `opencode serve` por **worktree**: la huella incluye su carpeta, así que
+  los roles del mismo worktree comparten servidor y DB, y otro worktree tiene el
+  suyo. Cada contexto vive en `<appdata>/contexts/<huella>/` con
+  `xdg/opencode/opencode.json`, `xdg/opencode/AGENTS.md`, `opencode.db`,
+  `profile.lock.json`, `context.json` (raíz y workspaces) y `logs/server.log`. El
+  `auth.json` es compartido: un login sirve para todos los contextos.
+- Los **perfiles** (antes templates) son presets de rol: agentes, skills, MCPs,
+  comandos, plugins, modelo y `agentFilters` por agente. Al crear el worktree
+  siembran su base; después, elegir otro perfil en una sesión solo suma sus
+  agentes y filtros, sin cambiar la base ni abrir otro servidor. Persisten en
+  `profiles.json` y `profiles/<id>/` (`profile.json`, `AGENTS.md` y assets). La
+  migración lee `templates.json`, `templates/` y `template.lock.json` como fallback
+  y reescribe el formato nuevo; también migra el directorio legado
+  `com.alukard.openconf` y las preferencias `openconf:`.
+- El workspace congela la base de su worktree en `profile.lock.json`. Se puede
+  cambiar de rol desde la cabecera: `start_profile` suma ese perfil a la base,
+  recarga la config y reutiliza el servidor. Varias sesiones del mismo worktree
+  comparten el historial del contexto; el modelo y el agente siguen siendo de cada
+  sesión.
+- **Recorte por agente**: `agentFilters` escribe reglas `deny` de skill y
+  `<server>_*` en la config del contexto. El MCP sigue conectado en la base, pero
+  el modelo del rol no ve sus tools. Se edita en Biblioteca → Perfiles → «Qué ve
+  cada agente» y no cambia la huella.
+- **Instrucciones del worktree**: `profile.lock.json.agents_md` se pinta como capa
+  propia del AGENTS.md combinado (global → worktree → repo → issue). Se editan en
+  Ajustes → Perfil → «Instrucciones del worktree»; al guardarlas cambia la huella y
+  la DB se copia al contexto nuevo.
 - El selector permite **alta rápida** («Nuevo perfil», con opción de duplicar el
   activo) mediante `duplicate_profile`, que copia los assets del perfil de origen.
 - El **GC de contextos** es manual: Ajustes → Sistema → Contextos muestra los
@@ -94,17 +106,22 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
 ### Features con worktrees
 
 - El flujo de una feature parte de un issue o de un encargo manual, provisiona
-  sus worktrees y lo ejecuta con un coordinador y un runner por feature.
+  sus worktrees y lo ejecuta con un coordinador y un runner por worktree.
 - Las **sesiones por step** resuelven perfil y agente por tipo de paso
   (`coordinate`, `recon`, `plan`, `implement`, `verify`, `integrate`), con la
   elección explícita por delante del `profileId` guardado y del perfil cuyo id o
   nombre coincide. El usuario confirma terminar y aprobar cada step; el avance no
   es automático.
+- Hay una **base por worktree**: la raíz (coordinador y pasos sin target) y cada
+  target. Los pasos del mismo target comparten contexto, lock y servidor; una
+  feature con raíz y N targets abre como máximo N+1 servidores, no uno por paso ni
+  por rol. `feature.instructions` es la capa común que se pinta en la base de todos
+  sus worktrees y se edita en la vista de la feature.
 - El alta detecta **candidatos de bootstrap** ignorados por el repo (`.env*`,
   `.npmrc`, `.tool-versions`, overrides…) y puede elegir **issues de GitHub** con
   `gh issue list` en el cwd del repo.
-- El **multi-run** lanza la misma petición en varias sesiones sobre worktrees del
-  mismo servidor y permite comparar; `git_merge_worktree` fusiona la ganadora
+- El **multi-run** lanza la misma petición en varias sesiones sobre worktrees
+  distintos y permite comparar; `git_merge_worktree` fusiona la ganadora
   aplicando un parche desde el ancestro común, sin crear commits ni ramas, y
   devuelve `conflict` sin escribir si no encaja.
 
@@ -192,8 +209,9 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
   - `OPENCODE_DISABLE_PROJECT_CONFIG=1`
   - `OPENCODE_SERVER_PASSWORD` aleatoria y puerto libre.
   - Data dir compartido: `auth.json` compartido, un login para todos.
-  - La huella cubre raíz del proyecto + config renderizada + `AGENTS.md`
-    combinado. Dos workspaces con la misma huella comparten servidor y DB.
+  - La huella cubre carpeta del worktree + base renderizada + `AGENTS.md`
+    combinado. Sesiones y roles del mismo worktree comparten servidor y DB; otro
+    worktree, otro contexto.
 - CORS: pasar `http://localhost:1420`, `http://tauri.localhost`,
   `https://tauri.localhost`, `tauri://localhost`.
 - CSP: el preview necesita `frame-src http://localhost:* http://127.0.0.1:*`; la

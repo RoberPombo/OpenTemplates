@@ -93,6 +93,8 @@ export type Feature = {
   flow: FlowName;
   status: FeatureStatus;
   brief: string;
+  /** Capa común al AGENTS.md de todos los worktrees de la feature. */
+  instructions?: string;
   issue: IssueRef | null;
   /** Carpeta de la feature; puede no existir en disco todavía. */
   directory: string;
@@ -130,6 +132,7 @@ export type CreateFeatureInput = {
   name: string;
   kind: FeatureKind;
   brief?: string;
+  instructions?: string;
   issue?: IssueRef | null;
   directory: string;
   root?: FeatureRootInput | null;
@@ -333,6 +336,7 @@ export function createFeatureDraft(input: CreateFeatureInput): Result<Feature> {
       flow: flowForKind(input.kind),
       status: "draft",
       brief: input.brief?.trim() ?? "",
+      instructions: input.instructions?.trim() ?? "",
       issue: input.issue ?? null,
       directory: input.directory.trim(),
       root,

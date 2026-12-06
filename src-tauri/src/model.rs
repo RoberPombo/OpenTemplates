@@ -165,6 +165,20 @@ fn default_main_branch() -> String {
     "main".into()
 }
 
+/// Recorte por agente de lo que ve el modelo. La base del contexto sigue
+/// cargando todas las skills y MCPs en el servidor; el agente deniega los que no
+/// le tocan. Así un mismo contexto sirve a varios roles sin abrir más servidores.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentFilter {
+    /// `None` = hereda todas las skills de la base.
+    #[serde(default)]
+    pub skills: Option<Vec<String>>,
+    /// `None` = hereda todos los MCPs de la base.
+    #[serde(default)]
+    pub mcps: Option<Vec<String>>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProfileManifest {
@@ -194,6 +208,10 @@ pub struct ProfileManifest {
     pub tools: Option<Value>,
     #[serde(default)]
     pub permissions: Vec<Value>,
+    /// Recorte por id de agente (skills y MCPs). No entra en la huella: se
+    /// recarga en caliente y no obliga a levantar otro servidor.
+    #[serde(default)]
+    pub agent_filters: BTreeMap<String, AgentFilter>,
     #[serde(default)]
     pub created_at: u64,
     #[serde(default)]
@@ -232,6 +250,9 @@ pub struct ProfileLock {
     pub tools: Option<Value>,
     #[serde(default)]
     pub permissions: Vec<Value>,
+    /// Recorte por id de agente congelado con el perfil.
+    #[serde(default)]
+    pub agent_filters: BTreeMap<String, AgentFilter>,
     /// Contenido del AGENTS.md del template en el momento de congelar.
     #[serde(default)]
     pub agents_md: Option<String>,
@@ -592,6 +613,10 @@ pub struct Feature {
     pub status: String,
     #[serde(default)]
     pub brief: String,
+    /// Capa de instrucciones común a todos los worktrees de la feature. Se
+    /// escribe en sus AGENTS.md combinados, no en el prompt de cada paso.
+    #[serde(default)]
+    pub instructions: String,
     #[serde(default)]
     pub issue: Option<IssueRef>,
     pub directory: String,

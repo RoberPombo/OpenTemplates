@@ -18,6 +18,10 @@ function fakeGateway(overrides: Partial<FeatureGateway> = {}): FeatureGateway {
     list: vi.fn(async () => [makeFeature()]),
     bootstrapCandidates: vi.fn(async () => ({ candidates: [], truncated: false })),
     save: vi.fn(async (feature) => feature),
+    instructions: vi.fn(async () => ""),
+    saveInstructions: vi.fn(async (_id: string, content: string) =>
+      makeFeature({ instructions: content }),
+    ),
     deletePreview: vi.fn(async (id: string) => ({
       featureId: id,
       name: "Demo",

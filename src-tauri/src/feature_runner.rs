@@ -1,7 +1,7 @@
-//! Runner de la feature: materializa la config de un perfil en su propio
-//! contexto y arranca un servidor sin crear un workspace. El coordinador vive
-//! en la raíz de la feature; cada paso vive en su worktree y conserva el lock
-//! de su perfil por separado para no pisar el del coordinador.
+//! Runner de la feature: un contexto y un servidor por worktree. El coordinador
+//! y los pasos que viven en la raíz comparten la base de la raíz; cada target
+//! tiene la suya. Los perfiles de los pasos solo añaden agentes, modelo y
+//! filtros, así que no abren servidores nuevos.
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -11,7 +11,7 @@ use tauri::State;
 use crate::config;
 use crate::context;
 use crate::model::{
-    Feature, FeatureRunnerInfo, FeatureStep, ProfileManifest, Workspace, WorkspaceMode,
+    Feature, FeatureRunnerInfo, FeatureStep, ProfileLock, ProfileManifest, Workspace, WorkspaceMode,
 };
 use crate::profiles;
 use crate::runner::{self, Owner};
@@ -44,16 +44,11 @@ pub fn coordinator_directory(feature: &Feature) -> PathBuf {
     }
 }
 
-/// Raíz estable para la huella: checkout principal del metarepo o la carpeta
-/// que se pase (la carpeta de la feature o el worktree sin raíz).
-fn fingerprint_root(feature: &Feature, directory: &Path) -> String {
-    let seed = feature
-        .root
-        .as_ref()
-        .map(|root| PathBuf::from(&root.repo_path))
-        .unwrap_or_else(|| directory.to_path_buf());
-    fs::canonicalize(&seed)
-        .unwrap_or(seed)
+/// Raíz estable para la huella: la carpeta del worktree. Cada worktree tiene su
+/// contexto y sus instrucciones; los pasos del mismo worktree lo comparten.
+fn fingerprint_root(_feature: &Feature, directory: &Path) -> String {
+    fs::canonicalize(directory)
+        .unwrap_or_else(|_| directory.to_path_buf())
         .to_string_lossy()
         .to_string()
 }
@@ -84,10 +79,15 @@ fn sanitize_step_id(step_id: &str) -> String {
     }
 }
 
-fn step_state_dir(data_dir: &Path, feature_id: &str, step_id: &str) -> PathBuf {
-    runner_state_dir(data_dir, feature_id)
-        .join("steps")
-        .join(sanitize_step_id(step_id))
+/// Base congelada de un worktree: la raíz de la feature o la de un target. Los
+/// pasos del mismo target comparten este directorio y, por tanto, el servidor.
+fn target_state_dir(data_dir: &Path, feature_id: &str, target_id: Option<&str>) -> PathBuf {
+    match target_id {
+        Some(id) => runner_state_dir(data_dir, feature_id)
+            .join("targets")
+            .join(sanitize_step_id(id)),
+        None => runner_state_dir(data_dir, feature_id),
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -190,6 +190,27 @@ fn step_profile_id(
     coordinator_id(state, feature, None)
 }
 
+/// Perfiles de los pasos que comparten un worktree. La base se siembra con la
+/// unión de sus MCPs, skills y plugins.
+fn worktree_profile_ids(
+    state: &AppState,
+    feature: &Feature,
+    target_id: Option<&str>,
+) -> Result<Vec<String>, String> {
+    let mut ids = Vec::new();
+    for step in &feature.steps {
+        if step.target_id.as_deref() != target_id {
+            continue;
+        }
+        if let Some(id) = step_profile_id(state, feature, step, None)?
+            && !ids.contains(&id)
+        {
+            ids.push(id);
+        }
+    }
+    Ok(ids)
+}
+
 fn manifest_of(state: &AppState, id: &str) -> Result<Option<ProfileManifest>, String> {
     Ok(state
         .profiles
@@ -223,20 +244,7 @@ fn feature_workspace(
     }
 }
 
-fn apply_lock(
-    workspace: &mut Workspace,
-    manifest: &ProfileManifest,
-    lock: &crate::model::ProfileLock,
-) {
-    workspace.mcp_names = manifest.mcps.clone();
-    workspace.skills = lock.skills.clone();
-    workspace.agents = lock.agents.clone();
-    workspace.commands = lock.commands.clone();
-    workspace.plugins = lock.plugins.clone();
-    workspace.model = lock.model.clone();
-    workspace.models = lock.models.clone();
-}
-
+#[allow(clippy::too_many_arguments)]
 async fn start_runner(
     state: &AppState,
     feature: &Feature,
@@ -245,21 +253,57 @@ async fn start_runner(
     session_directory: &Path,
     state_dir: &Path,
     chosen: Option<String>,
+    previous_hash: Option<&str>,
+    seed_profiles: &[String],
 ) -> Result<FeatureRunnerInfo, String> {
     let profile_id =
         chosen.ok_or_else(|| "Crea un perfil antes de lanzar la sesión.".to_string())?;
     let manifest = manifest_of(state, &profile_id)?
         .ok_or_else(|| format!("El perfil '{profile_id}' no existe"))?;
-    let (lock, mut warnings) = profiles::freeze(&manifest, &state.profiles_root())?;
-    apply_lock(&mut workspace, &manifest, &lock);
-    profiles::write_lock(state_dir, &lock)?;
+    let (mut role_lock, mut warnings) = profiles::freeze(&manifest, &state.profiles_root())?;
+    if !feature.instructions.trim().is_empty() {
+        role_lock.agents_md = Some(feature.instructions.clone());
+    }
+
+    // La base es del worktree. Al crearla se siembra con la unión de los perfiles
+    // que viven en él; después, los roles solo suman agentes, comandos y filtros.
+    let mut base: ProfileLock = match profiles::read_lock(state_dir) {
+        Some(base) => base,
+        None => {
+            let mut base = role_lock.clone();
+            for id in seed_profiles {
+                if id == &profile_id {
+                    continue;
+                }
+                let Some(seed_manifest) = manifest_of(state, id)? else {
+                    continue;
+                };
+                let (seed_lock, mut seed_warnings) =
+                    profiles::freeze(&seed_manifest, &state.profiles_root())?;
+                warnings.append(&mut seed_warnings);
+                profiles::merge_base_into(&mut base, &seed_lock);
+            }
+            base
+        }
+    };
+    profiles::merge_role_into_base(&mut base, &role_lock);
+    profiles::write_lock(state_dir, &base)?;
+
+    workspace.mcp_names = base.mcps.keys().cloned().collect();
+    workspace.skills = base.skills.clone();
+    workspace.agents = base.agents.clone();
+    workspace.commands = base.commands.clone();
+    workspace.plugins = base.plugins.clone();
+    workspace.model = role_lock.model.clone();
+    workspace.models = role_lock.models.clone();
 
     let (global, global_error) = config::read_global_config();
     let global_dir = config::global_config_dir();
     let root = fingerprint_root(feature, workspace_dir);
-    let plan = config::plan_with_lock(&workspace, Some(lock), &global_dir, &global);
+    let plan = config::plan_with_lock(&workspace, Some(base), &global_dir, &global);
     let hash = context::fingerprint_without_model(&root, &plan.config, &plan.agents_md);
     let context_dir = context::ensure(&state.data_dir, &hash, &root)?;
+    context::migrate_db(&state.data_dir, previous_hash, &context_dir, &mut warnings);
     let materialized = config::write_plan(&workspace, state_dir, &context_dir, &plan)?;
     warnings.extend(materialized.warnings);
     if let Some(error) = global_error {
@@ -320,17 +364,32 @@ pub async fn start_feature_runner(
         format!("{} · coordinador", feature.name),
         feature.root.as_ref().map(|root| root.branch.clone()),
     );
+    let previous_hash = read_runner_hash(&state.data_dir, &feature.id);
+    let mut seed_profiles = worktree_profile_ids(&state, &feature, None)?;
+    if let Some(id) = &chosen
+        && !seed_profiles.contains(id)
+    {
+        seed_profiles.push(id.clone());
+    }
     let info = start_runner(
-        &state, &feature, workspace, &directory, &directory, &state_dir, chosen,
+        &state,
+        &feature,
+        workspace,
+        &directory,
+        &directory,
+        &state_dir,
+        chosen,
+        previous_hash.as_deref(),
+        &seed_profiles,
     )
     .await?;
     write_runner_hash(&state.data_dir, &feature.id, &info.context_hash)?;
     Ok(info)
 }
 
-/// Arranca el runner de un paso concreto. Puede compartir servidor con el
-/// coordinador si el perfil produce la misma huella; si no, añade otro servidor
-/// al mismo dueño. El lock del paso nunca pisa el del coordinador.
+/// Arranca el runner de un paso concreto en el worktree que le toca. Todos los
+/// pasos del mismo target comparten base y servidor; un target nuevo abre uno
+/// por worktree, nunca uno por rol.
 #[tauri::command]
 pub async fn start_feature_step_runner(
     state: State<'_, AppState>,
@@ -352,7 +411,7 @@ pub async fn start_feature_step_runner(
             directory.display()
         ));
     }
-    let state_dir = step_state_dir(&state.data_dir, &feature.id, &step.id);
+    let state_dir = target_state_dir(&state.data_dir, &feature.id, step.target_id.as_deref());
     fs::create_dir_all(&state_dir)
         .map_err(|e| format!("No se pudo crear {}: {e}", state_dir.display()))?;
 
@@ -368,34 +427,30 @@ pub async fn start_feature_step_runner(
         })
         .map(|target| target.branch.clone())
         .or_else(|| feature.root.as_ref().map(|root| root.branch.clone()));
-    // Con raíz, el contexto se comparte con el coordinador aunque la sesión viva
-    // en el worktree del target; sin raíz, cada repo tiene su propio servidor.
-    let workspace_dir = if feature.root.is_some() {
-        coordinator_directory(&feature)
-    } else {
-        directory.clone()
-    };
-    if !workspace_dir.is_dir() {
-        return Err(format!(
-            "Prepara el worktree de la raíz antes de lanzar el paso ({}).",
-            workspace_dir.display()
-        ));
-    }
     let workspace = feature_workspace(
         &feature,
-        &workspace_dir,
+        &directory,
         chosen.as_deref(),
         format!("{} · {}", feature.name, step.step_type),
         branch,
     );
+    let target_id = step.target_id.as_deref();
+    let mut seed_profiles = worktree_profile_ids(&state, &feature, target_id)?;
+    if let Some(id) = &chosen
+        && !seed_profiles.contains(id)
+    {
+        seed_profiles.push(id.clone());
+    }
     start_runner(
         &state,
         &feature,
         workspace,
-        &workspace_dir,
+        &directory,
         &directory,
         &state_dir,
         chosen,
+        step.context_hash.as_deref(),
+        &seed_profiles,
     )
     .await
 }
@@ -446,6 +501,50 @@ pub async fn stop_feature_runner(
     runner::stop_owner(state, Owner::Feature(feature_id)).await
 }
 
+/// Instrucciones comunes de la feature: se pintan en el AGENTS.md de todos sus
+/// worktrees.
+#[tauri::command]
+pub fn feature_instructions(
+    state: State<'_, AppState>,
+    feature_id: String,
+) -> Result<String, String> {
+    Ok(feature_of(&state, &feature_id)?.instructions)
+}
+
+#[tauri::command]
+pub fn save_feature_instructions(
+    state: State<'_, AppState>,
+    feature_id: String,
+    content: String,
+) -> Result<Feature, String> {
+    let mut feature = feature_of(&state, &feature_id)?;
+    feature.instructions = content.trim().to_string();
+    feature.updated_at = now_ms();
+    let instructions =
+        (!feature.instructions.trim().is_empty()).then(|| feature.instructions.clone());
+
+    // Las bases ya creadas recogen la capa nueva; el próximo arranque recalcula
+    // la huella y migra la DB.
+    let mut worktrees: Vec<Option<String>> = vec![None];
+    worktrees.extend(feature.targets.iter().map(|target| Some(target.id.clone())));
+    for target_id in worktrees {
+        let dir = target_state_dir(&state.data_dir, &feature.id, target_id.as_deref());
+        if let Some(mut lock) = profiles::read_lock(&dir) {
+            lock.agents_md = instructions.clone();
+            profiles::write_lock(&dir, &lock)?;
+        }
+    }
+
+    {
+        let mut features = state.features.lock().map_err(|_| "estado bloqueado")?;
+        if let Some(existing) = features.iter_mut().find(|item| item.id == feature.id) {
+            *existing = feature.clone();
+        }
+    }
+    state.save()?;
+    Ok(feature)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -459,6 +558,7 @@ mod tests {
             flow: "standard".into(),
             status: "running".into(),
             brief: "demo".into(),
+            instructions: String::new(),
             issue: None,
             directory: "/data/features/feat-1".into(),
             root: Some(FeatureRoot {
@@ -529,13 +629,17 @@ mod tests {
     }
 
     #[test]
-    fn el_lock_de_un_paso_no_es_el_del_coordinador() {
+    fn el_lock_de_un_target_no_es_el_del_coordinador() {
         let data = Path::new("/data");
         let coordinator = runner_state_dir(data, "feat-1").join("profile.lock.json");
-        let step = step_state_dir(data, "feat-1", "feat-1:implement:web:scope-front")
+        let target = target_state_dir(data, "feat-1", Some("feat-1:implement:web:scope-front"))
             .join("profile.lock.json");
-        assert_ne!(step, coordinator);
-        assert!(step.starts_with("/data/features/feat-1/.runner/steps"));
+        assert_ne!(target, coordinator);
+        assert!(target.starts_with("/data/features/feat-1/.runner/targets"));
+        assert_eq!(
+            target_state_dir(data, "feat-1", None),
+            runner_state_dir(data, "feat-1")
+        );
     }
 
     #[test]

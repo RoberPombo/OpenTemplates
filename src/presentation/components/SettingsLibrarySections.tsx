@@ -43,9 +43,44 @@ function emptyProfile(): ProfileManifest {
     models: [],
     model: null,
     permissions: [],
+    agentFilters: {},
     createdAt: now,
     updatedAt: now,
   };
+}
+
+/** Recorte de una lista (skills o MCPs) para un agente; `undefined` = toda. */
+function AgentFilterList({
+  label,
+  base,
+  selected,
+  onChange,
+}: {
+  label: string;
+  base: string[];
+  selected: string[] | null | undefined;
+  onChange: (next: string[] | undefined) => void;
+}) {
+  const allowed = selected ?? base;
+  const toggle = (id: string) => {
+    const next = allowed.includes(id) ? allowed.filter((item) => item !== id) : [...allowed, id];
+    onChange(next.length === base.length ? undefined : next);
+  };
+  return (
+    <div className="check-list compact">
+      {base.map((id) => (
+        <label key={id} className={`check ${allowed.includes(id) ? "on" : ""}`}>
+          <input
+            type="checkbox"
+            checked={allowed.includes(id)}
+            aria-label={`${label} ${id}`}
+            onChange={() => toggle(id)}
+          />
+          <span className="check-title">{id}</span>
+        </label>
+      ))}
+    </div>
+  );
 }
 
 function mcpSummary(config: Record<string, unknown>) {
@@ -377,6 +412,28 @@ export function ProfilesSection({
     setProfileSaved(false);
   }
 
+  function setAgentFilter(agent: string, field: "skills" | "mcps", next: string[] | undefined) {
+    setDraft((prev) => {
+      const filters = { ...(prev.agentFilters ?? {}) };
+      const current = { ...(filters[agent] ?? {}) };
+      if (next === undefined) delete current[field];
+      else current[field] = next;
+      if (current.skills === undefined && current.mcps === undefined) delete filters[agent];
+      else filters[agent] = current;
+      return { ...prev, agentFilters: filters };
+    });
+    setProfileSaved(false);
+  }
+
+  function resetAgentFilter(agent: string) {
+    setDraft((prev) => {
+      const filters = { ...(prev.agentFilters ?? {}) };
+      delete filters[agent];
+      return { ...prev, agentFilters: filters };
+    });
+    setProfileSaved(false);
+  }
+
   function removeModel(model: string) {
     setDraft((prev) => ({
       ...prev,
@@ -402,7 +459,21 @@ export function ProfilesSection({
       setError(null);
       const models = [...new Set(draft.models.map((model) => model.trim()))].filter(Boolean);
       const model = draft.model && models.includes(draft.model) ? draft.model : null;
-      const saved = await composition.profiles.save({ ...draft, id, name, models, model });
+      const agentFilters = Object.fromEntries(
+        Object.entries(draft.agentFilters ?? {}).filter(
+          ([agent, filter]) =>
+            draft.agents.includes(agent) &&
+            (filter.skills !== undefined || filter.mcps !== undefined),
+        ),
+      );
+      const saved = await composition.profiles.save({
+        ...draft,
+        id,
+        name,
+        models,
+        model,
+        agentFilters,
+      });
       await composition.profiles.saveAgentsMd(saved.id, agentsMd);
       onProfilesChanged(await composition.profiles.list());
       setSelectedProfileId(saved.id);
@@ -710,20 +781,76 @@ export function ProfilesSection({
           </section>
         </div>
 
+        <section className="profile-agent-filters">
+          <div className="section-head">
+            <h3>Qué ve cada agente</h3>
+            <span className="muted">sin tocar = toda la base</span>
+          </div>
+          {draft.agents.length === 0 ? (
+            <p className="muted small-text">Elige agentes para recortar sus skills o MCPs.</p>
+          ) : (
+            draft.agents.map((agent) => {
+              const filter = draft.agentFilters?.[agent];
+              return (
+                <div key={agent} className="profile-agent-filter">
+                  <div className="section-head">
+                    <h4>{agent}</h4>
+                    <button
+                      type="button"
+                      className="ghost small"
+                      onClick={() => resetAgentFilter(agent)}
+                    >
+                      Toda la base
+                    </button>
+                  </div>
+                  <div className="profile-agent-lists">
+                    <div>
+                      <span className="muted small-text">Skills</span>
+                      <AgentFilterList
+                        label="skills"
+                        base={draft.skills}
+                        selected={filter?.skills}
+                        onChange={(next) => setAgentFilter(agent, "skills", next)}
+                      />
+                    </div>
+                    <div>
+                      <span className="muted small-text">MCPs</span>
+                      <AgentFilterList
+                        label="mcps"
+                        base={draft.mcps}
+                        selected={filter?.mcps}
+                        onChange={(next) => setAgentFilter(agent, "mcps", next)}
+                      />
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+          <p className="muted small-text">
+            Solo cambia lo que ve el modelo. La base del worktree sigue cargando todas las skills y
+            MCPs en el mismo servidor.
+          </p>
+        </section>
+
         <label className="field" htmlFor="profile-agents-md">
-          <span>AGENTS.md del perfil</span>
+          <span>AGENTS.md base del perfil</span>
           <textarea
             id="profile-agents-md"
             className="text-area"
             rows={6}
             value={agentsMd}
-            placeholder="Instrucciones propias del perfil…"
+            placeholder="Instrucciones que siembran la base del worktree…"
             onChange={(event) => {
               setAgentsMd(event.target.value);
               setProfileSaved(false);
             }}
           />
         </label>
+        <p className="muted small-text">
+          Se copia a la base al crear un worktree. En uno existente, edita sus «Instrucciones del
+          worktree» en Ajustes → Perfil, o reaplica si todavía no tiene.
+        </p>
         {profileSaved && (
           <div className="ok-box">
             Profile guardado. Reaplícalo en los workspaces que quieras actualizar.

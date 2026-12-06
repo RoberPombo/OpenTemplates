@@ -17,8 +17,8 @@ use crate::model::{
     CreateWorkspaceInput, Feature, FeatureArtifact, FeatureDeleteOutcome, FeatureDeletePreview,
     FeatureProvisionOutcome, GhStatus, GitCommitResult, GitCommitSummary, GitHubIssue,
     GitMergeResult, GitPushResult, GitStatusOutput, Library, McpInfo, ModelCost, ModelDetail,
-    ModelLimit, ProfileManifest, PullRequestCheck, PullRequestInfo, Repo, ServerInfo, SkillInfo,
-    SkillRef, Workspace, WorkspaceMode, WorktreeStatus,
+    ModelLimit, ProfileManifest, PullRequestCheck, PullRequestInfo, Repo, ServerInfo,
+    SkillInfo, SkillRef, Workspace, WorkspaceMode, WorktreeStatus,
 };
 use crate::preview::{self, PreviewProbe};
 use crate::preview_proxy::{self, PreviewProxySession};
@@ -80,45 +80,24 @@ fn materialize_workspace(
     workspace: &Workspace,
     workspace_dir: &Path,
 ) -> Result<(String, config::Materialized), String> {
-    let root = project_root(state, workspace);
+    let root = project_root(workspace);
     let context = runner::materialize(&state.data_dir, workspace, workspace_dir, &root)?;
     let mut materialized = context.materialized;
-    // Los workspaces anteriores guardaban su DB en workspaces/<id>. La primera
-    // vez que entran en un contexto se copia para no perder sus sesiones.
-    migrate_legacy_db(
-        state,
-        &workspace.id,
+    // Al pasar a un contexto por worktree cambia la huella; la DB del contexto
+    // anterior se copia para no perder las sesiones vivas.
+    context::migrate_db(
+        &state.data_dir,
+        workspace.context_hash.as_deref(),
+        &context.dir,
+        &mut materialized.warnings,
+    );
+    // Los workspaces anteriores guardaban su DB en workspaces/<id>.
+    context::migrate_legacy_db(
+        &state.data_dir.join("workspaces").join(&workspace.id),
         &context.dir,
         &mut materialized.warnings,
     );
     Ok((context.hash, materialized))
-}
-
-fn migrate_legacy_db(
-    state: &AppState,
-    workspace_id: &str,
-    context_dir: &Path,
-    warnings: &mut Vec<String>,
-) {
-    if context_dir.join("opencode.db").exists() {
-        return;
-    }
-    let legacy_dir = state.data_dir.join("workspaces").join(workspace_id);
-    let Ok(entries) = fs::read_dir(&legacy_dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().to_string();
-        if !name.starts_with("opencode.db") {
-            continue;
-        }
-        let target = context_dir.join(&name);
-        if let Err(error) = fs::copy(entry.path(), &target) {
-            warnings.push(format!(
-                "No se pudo migrar {name} al contexto compartido: {error}"
-            ));
-        }
-    }
 }
 
 fn materialize_and_remember(
@@ -131,17 +110,10 @@ fn materialize_and_remember(
     Ok((refreshed, materialized))
 }
 
-/// Raíz estable del proyecto: el checkout principal del repo, no el worktree.
-/// Así dos worktrees del mismo repo comparten contexto si su huella coincide.
-fn project_root(state: &AppState, workspace: &Workspace) -> String {
-    if let Some(repo_id) = workspace.repo_id.as_deref()
-        && let Ok(repos) = state.repos.lock()
-        && let Some(repo) = repos.iter().find(|repo| repo.id == repo_id)
-    {
-        return std::fs::canonicalize(&repo.path)
-            .map(|path| path.to_string_lossy().to_string())
-            .unwrap_or_else(|_| repo.path.clone());
-    }
+/// Raíz del contexto: la carpeta del worktree, no el checkout principal. Así
+/// cada worktree tiene su propio contexto y sus propias instrucciones, y varios
+/// roles dentro del mismo worktree comparten el servidor.
+fn project_root(workspace: &Workspace) -> String {
     std::fs::canonicalize(&workspace.project_path)
         .map(|path| path.to_string_lossy().to_string())
         .unwrap_or_else(|_| workspace.project_path.clone())
@@ -1101,12 +1073,25 @@ pub fn update_workspace(
     // El lock congela la definición de los MCPs y la selección de skills.
     if let Some(mut lock) = profiles::read_lock(&workspace_dir) {
         let global = config::list_mcps();
-        let (mcps, mcp_warnings) = profiles::resolve_mcps(
+        let (mut mcps, mcp_warnings) = profiles::resolve_mcps(
             &workspace.mcp_names,
             workspace.profile_id.as_deref(),
             &state.profiles_root(),
             &global,
         );
+        // La base puede tener MCPs propios de otro perfil; si siguen
+        // seleccionados, se conserva su configuración congelada.
+        let mut missing = Vec::new();
+        for name in &workspace.mcp_names {
+            if !mcps.contains_key(name)
+                && let Some(config) = lock.mcps.get(name)
+            {
+                missing.push((name.clone(), config.clone()));
+            }
+        }
+        for (name, config) in missing {
+            mcps.insert(name, config);
+        }
         lock.mcps = mcps;
         lock.skills = workspace.skills.clone();
         lock.model = workspace.model.clone();
@@ -1178,7 +1163,28 @@ pub fn reapply_profile(state: State<'_, AppState>, id: String) -> Result<ConfigO
         .ok_or_else(|| format!("El perfil '{profile_id}' ya no existe"))?;
 
     let workspace_dir = ensure_workspace_dir(&state.data_dir, &id);
-    let (lock, mut warnings) = profiles::freeze(&manifest, &state.profiles_root())?;
+    let (mut lock, mut warnings) = profiles::freeze(&manifest, &state.profiles_root())?;
+    // Reaplicar actualiza MCPs y skills, pero conserva las instrucciones del
+    // worktree y los agentes que hayan sumado otros roles. Si el worktree no
+    // tiene instrucciones propias, adopta las del perfil.
+    if let Some(previous) = profiles::read_lock(&workspace_dir) {
+        if let Some(instructions) = previous.agents_md.filter(|text| !text.trim().is_empty()) {
+            lock.agents_md = Some(instructions);
+        }
+        for agent in previous.agents {
+            if !lock.agents.iter().any(|item| item.id == agent.id) {
+                lock.agents.push(agent);
+            }
+        }
+        for command in previous.commands {
+            if !lock.commands.iter().any(|item| item.id == command.id) {
+                lock.commands.push(command);
+            }
+        }
+        for (id, filter) in previous.agent_filters {
+            lock.agent_filters.entry(id).or_insert(filter);
+        }
+    }
     profiles::write_lock(&workspace_dir, &lock)?;
 
     let refreshed = {
@@ -1187,7 +1193,7 @@ pub fn reapply_profile(state: State<'_, AppState>, id: String) -> Result<ConfigO
             .iter_mut()
             .find(|workspace| workspace.id == id)
             .ok_or_else(|| format!("Workspace '{id}' no existe"))?;
-        workspace.mcp_names = manifest.mcps.clone();
+        workspace.mcp_names = lock.mcps.keys().cloned().collect();
         workspace.skills = lock.skills.clone();
         workspace.agents = lock.agents.clone();
         workspace.commands = lock.commands.clone();
@@ -1203,6 +1209,47 @@ pub fn reapply_profile(state: State<'_, AppState>, id: String) -> Result<ConfigO
     let mut outcome = outcome(refreshed, materialized);
     warnings.append(&mut outcome.warnings);
     outcome.warnings = warnings;
+    state.save()?;
+    Ok(outcome)
+}
+
+/// Capa de instrucciones del worktree: se escribe tal cual en el AGENTS.md
+/// combinado de su contexto y entra en la huella.
+#[tauri::command]
+pub fn worktree_md(state: State<'_, AppState>, id: String) -> Result<String, String> {
+    let workspace_dir = ensure_workspace_dir(&state.data_dir, &id);
+    Ok(profiles::read_lock(&workspace_dir)
+        .and_then(|lock| lock.agents_md)
+        .unwrap_or_default())
+}
+
+#[tauri::command]
+pub fn save_worktree_md(
+    state: State<'_, AppState>,
+    id: String,
+    content: String,
+) -> Result<ConfigOutcome, String> {
+    let workspace = {
+        let workspaces = state.workspaces.lock().map_err(|_| "estado bloqueado")?;
+        workspaces
+            .iter()
+            .find(|workspace| workspace.id == id)
+            .cloned()
+            .ok_or_else(|| format!("Workspace '{id}' no existe"))?
+    };
+    let workspace_dir = ensure_workspace_dir(&state.data_dir, &id);
+    let mut lock = profiles::read_lock(&workspace_dir).ok_or(
+        "Este workspace todavía no tiene base de worktree; arranca o reaplica el perfil primero.",
+    )?;
+    lock.agents_md = Some(content).filter(|text| !text.trim().is_empty());
+    profiles::write_lock(&workspace_dir, &lock)?;
+
+    let (workspace, materialized) = materialize_and_remember(&state, &workspace, &workspace_dir)?;
+    let mut outcome = outcome(workspace, materialized);
+    outcome.warnings.push(
+        "Las instrucciones del worktree cambian su contexto; reinicia el workspace para aplicarlas."
+            .into(),
+    );
     state.save()?;
     Ok(outcome)
 }
@@ -1344,8 +1391,8 @@ pub async fn delete_workspace(
 }
 
 /// Materializa y arranca un perfil distinto del perfil por defecto del
-/// workspace, sin cambiar la selección congelada de este. La sesión que se cree
-/// contra el servidor devuelto llevará ese perfil (contexto).
+/// workspace. El perfil es un rol: aporta agentes, modelo y filtros, pero la
+/// base del worktree se conserva y no se levanta otro servidor.
 #[tauri::command]
 pub async fn start_profile(
     state: State<'_, AppState>,
@@ -1373,26 +1420,50 @@ pub async fn start_profile(
         .find(|profile| profile.id == profile_id)
         .cloned()
         .ok_or_else(|| format!("El perfil '{profile_id}' no existe"))?;
-    let (lock, mut warnings) = profiles::freeze(&manifest, &state.profiles_root())?;
+    let (role_lock, mut warnings) = profiles::freeze(&manifest, &state.profiles_root())?;
+    let workspace_dir = ensure_workspace_dir(&state.data_dir, &workspace_id);
+
+    // La base vive en profile.lock.json del workspace. El primer arranque la
+    // siembra con el perfil; a partir de ahí los roles solo se suman.
+    let mut base = profiles::read_lock(&workspace_dir).unwrap_or_else(|| role_lock.clone());
+    profiles::merge_role_into_base(&mut base, &role_lock);
+    profiles::write_lock(&workspace_dir, &base)?;
 
     let mut applied = workspace.clone();
-    applied.mcp_names = manifest.mcps.clone();
-    applied.skills = lock.skills.clone();
-    applied.agents = lock.agents.clone();
-    applied.commands = lock.commands.clone();
-    applied.plugins = lock.plugins.clone();
-    applied.model = lock.model.clone();
-    applied.models = lock.models.clone();
+    applied.mcp_names = base.mcps.keys().cloned().collect();
+    applied.skills = base.skills.clone();
+    applied.agents = base.agents.clone();
+    applied.commands = base.commands.clone();
+    applied.plugins = base.plugins.clone();
+    applied.model = role_lock.model.clone();
+    applied.models = role_lock.models.clone();
+    {
+        let mut workspaces = state.workspaces.lock().map_err(|_| "estado bloqueado")?;
+        if let Some(stored) = workspaces.iter_mut().find(|item| item.id == workspace_id) {
+            stored.mcp_names = applied.mcp_names.clone();
+            stored.skills = applied.skills.clone();
+            stored.agents = applied.agents.clone();
+            stored.commands = applied.commands.clone();
+            stored.plugins = applied.plugins.clone();
+            stored.model = applied.model.clone();
+            stored.models = applied.models.clone();
+            stored.updated_at = now_ms();
+        }
+    }
 
     let (global, global_error) = config::read_global_config();
     let global_dir = config::global_config_dir();
-    let plan = config::plan_with_lock(&applied, Some(lock.clone()), &global_dir, &global);
-    let root = project_root(&state, &applied);
+    let plan = config::plan_with_lock(&applied, Some(base.clone()), &global_dir, &global);
+    let root = project_root(&applied);
     let hash = context::fingerprint_without_model(&root, &plan.config, &plan.agents_md);
     let context_dir = context::ensure(&state.data_dir, &hash, &root)?;
-    let workspace_dir = ensure_workspace_dir(&state.data_dir, &workspace_id);
+    context::migrate_db(
+        &state.data_dir,
+        workspace.context_hash.as_deref(),
+        &context_dir,
+        &mut warnings,
+    );
     let materialized = config::write_plan(&applied, &workspace_dir, &context_dir, &plan)?;
-    profiles::write_lock(&context_dir, &lock)?;
     warnings.extend(materialized.warnings);
     if let Some(error) = global_error {
         warnings.push(error);
@@ -1400,6 +1471,8 @@ pub async fn start_profile(
     for warning in &warnings {
         eprintln!("[opentemplates] {}", warning);
     }
+    remember_context(&state, &workspace_id, &hash)?;
+    state.save()?;
     context::attach(&state.data_dir, &hash, &root, &workspace_id)?;
     let mut info = runner::ensure_server(
         &state,
@@ -1409,10 +1482,55 @@ pub async fn start_profile(
         Owner::Workspace(workspace_id.clone()),
     )
     .await?;
-    // Dos perfiles pueden compartir huella y diferir solo en el modelo.
+    // El modelo es por sesión; el servidor es el del worktree.
     info.model = applied.model.clone();
     info.models = applied.models.clone();
     Ok(info)
+}
+
+/// Suma el rol por defecto a la base en cada arranque. Solo toca lo que es del
+/// rol (agentes, comandos y recorte por agente); MCPs, skills, plugins e
+/// instrucciones siguen congelados en la base del worktree. Así editar el perfil
+/// y reiniciar basta para aplicar los filtros, sin reaplicar la base entera.
+fn merge_default_role(
+    state: &AppState,
+    workspace: &Workspace,
+    workspace_dir: &Path,
+) -> Result<Vec<String>, String> {
+    let Some(profile_id) = workspace.profile_id.as_deref() else {
+        return Ok(Vec::new());
+    };
+    let manifest = state
+        .profiles
+        .lock()
+        .map_err(|_| "estado bloqueado")?
+        .iter()
+        .find(|profile| profile.id == profile_id)
+        .cloned();
+    let Some(manifest) = manifest else {
+        return Ok(vec![format!(
+            "El perfil '{profile_id}' ya no existe; se conserva la base del worktree."
+        )]);
+    };
+    let (role, warnings) = profiles::freeze(&manifest, &state.profiles_root())?;
+    if let Some(mut base) = profiles::read_lock(workspace_dir) {
+        profiles::merge_role_into_base(&mut base, &role);
+        // Un worktree sin instrucciones propias adopta las del perfil; en cuanto
+        // tenga las suyas, mandan ellas.
+        if base
+            .agents_md
+            .as_deref()
+            .is_none_or(|text| text.trim().is_empty())
+            && let Some(instructions) = role
+                .agents_md
+                .clone()
+                .filter(|text| !text.trim().is_empty())
+        {
+            base.agents_md = Some(instructions);
+        }
+        profiles::write_lock(workspace_dir, &base)?;
+    }
+    Ok(warnings)
 }
 
 #[tauri::command]
@@ -1427,12 +1545,16 @@ pub async fn start_workspace(state: State<'_, AppState>, id: String) -> Result<S
         .ok_or_else(|| format!("Workspace '{id}' no existe"))?;
 
     let workspace_dir = ensure_workspace_dir(&state.data_dir, &id);
-    let (hash, materialized) = materialize_workspace(&state, &workspace, &workspace_dir)?;
+    let mut warnings = merge_default_role(&state, &workspace, &workspace_dir)?;
+    let (hash, mut materialized) =
+        materialize_workspace(&state, &workspace, &workspace_dir)?;
+    warnings.append(&mut materialized.warnings);
+    materialized.warnings = warnings;
     for warning in &materialized.warnings {
         eprintln!("[opentemplates] {}", warning);
     }
     let workspace = remember_context(&state, &id, &hash)?;
-    let root = project_root(&state, &workspace);
+    let root = project_root(&workspace);
     context::attach(&state.data_dir, &hash, &root, &id)?;
 
     // Si el workspace cambió de huella (reaplicar, cambiar selección), se
@@ -2380,6 +2502,63 @@ mod tests {
         AppState::load(temp_dir(label))
     }
 
+    #[test]
+    fn merge_role_keeps_the_worktree_base_and_adds_agents() {
+        use crate::model::{AgentFilter, AssetRef, ProfileLock, SkillRef};
+        use std::collections::BTreeMap;
+
+        let mut base = ProfileLock {
+            skills: vec![SkillRef {
+                id: "testing".into(),
+                path: "/base/skills/testing".into(),
+            }],
+            mcps: BTreeMap::from([(
+                "postgres".to_string(),
+                serde_json::json!({ "type": "remote", "url": "https://base" }),
+            )]),
+            agents: vec![AssetRef {
+                id: "planner".into(),
+                path: "/base/agents/planner.md".into(),
+                source: "global".into(),
+            }],
+            agents_md: Some("base del worktree".into()),
+            ..ProfileLock::default()
+        };
+        let role = ProfileLock {
+            skills: vec![SkillRef {
+                id: "otra".into(),
+                path: "/rol/skills/otra".into(),
+            }],
+            mcps: BTreeMap::from([("redis".to_string(), serde_json::json!({}))]),
+            agents: vec![AssetRef {
+                id: "backend".into(),
+                path: "/rol/agents/backend.md".into(),
+                source: "profile".into(),
+            }],
+            agent_filters: BTreeMap::from([(
+                "backend".to_string(),
+                AgentFilter {
+                    skills: Some(vec!["testing".into()]),
+                    mcps: Some(vec!["postgres".into()]),
+                },
+            )]),
+            ..ProfileLock::default()
+        };
+
+        profiles::merge_role_into_base(&mut base, &role);
+
+        assert_eq!(base.skills.len(), 1, "la base no cambia");
+        assert_eq!(base.skills[0].id, "testing");
+        assert_eq!(
+            base.mcps.keys().cloned().collect::<Vec<_>>(),
+            vec!["postgres"]
+        );
+        assert_eq!(base.agents.len(), 2, "los agentes del rol se suman");
+        assert!(base.agents.iter().any(|agent| agent.id == "backend"));
+        assert!(base.agent_filters.contains_key("backend"));
+        assert_eq!(base.agents_md.as_deref(), Some("base del worktree"));
+    }
+
     /// Emite un ticket igual que lo haría el diálogo nativo, pero sin abrirlo.
     fn issue(state: &AppState, mode: SessionFileMode, raw: &str) -> (String, String) {
         let canonical = resolve_session_file(raw, mode).unwrap();
@@ -2568,6 +2747,7 @@ mod tests {
             flow: "standard".into(),
             status: "confirmed".into(),
             brief: "demo".into(),
+            instructions: String::new(),
             issue: None,
             directory: data_dir
                 .join("features/feat-borrar")

@@ -26,6 +26,8 @@ describe("FeatureView", () => {
         error={null}
         onProvision={() => {}}
         onSaveArtifact={async () => undefined}
+        onLoadInstructions={async () => ""}
+        onSaveInstructions={async () => undefined}
         onReloadArtifacts={async () => undefined}
         onLaunchCoordinator={async () => undefined}
         onStopCoordinator={async () => undefined}
@@ -45,6 +47,7 @@ describe("FeatureView", () => {
     expect(screen.getByText("/data/features/feat-1/web")).toBeInTheDocument();
     expect(screen.getByText("Coordinación")).toBeInTheDocument();
     expect(screen.getByText("Plan · Web")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Instrucciones del worktree" })).toBeInTheDocument();
     expect(screen.getAllByText("siguiente")).toHaveLength(1);
   });
 
@@ -67,6 +70,8 @@ describe("FeatureView", () => {
         error={null}
         onProvision={onProvision}
         onSaveArtifact={async () => undefined}
+        onLoadInstructions={async () => ""}
+        onSaveInstructions={async () => undefined}
         onReloadArtifacts={async () => undefined}
         onLaunchCoordinator={async () => undefined}
         onStopCoordinator={async () => undefined}
@@ -99,6 +104,8 @@ describe("FeatureView", () => {
         error={null}
         onProvision={onProvision}
         onSaveArtifact={async () => undefined}
+        onLoadInstructions={async () => ""}
+        onSaveInstructions={async () => undefined}
         onReloadArtifacts={async () => undefined}
         onLaunchCoordinator={async () => undefined}
         onStopCoordinator={async () => undefined}
@@ -147,6 +154,8 @@ describe("FeatureView", () => {
         error={null}
         onProvision={() => {}}
         onSaveArtifact={async () => undefined}
+        onLoadInstructions={async () => ""}
+        onSaveInstructions={async () => undefined}
         onReloadArtifacts={async () => undefined}
         onLaunchCoordinator={async () => undefined}
         onStopCoordinator={async () => undefined}
@@ -181,6 +190,8 @@ describe("FeatureView", () => {
         error="Bootstrap obligatorio «.env»: falta .env en el checkout principal."
         onProvision={() => {}}
         onSaveArtifact={async () => undefined}
+        onLoadInstructions={async () => ""}
+        onSaveInstructions={async () => undefined}
         onReloadArtifacts={async () => undefined}
         onLaunchCoordinator={async () => undefined}
         onStopCoordinator={async () => undefined}

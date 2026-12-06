@@ -113,6 +113,12 @@ export type BootstrapDetection = {
   truncated: boolean;
 };
 
+/** Recorte por agente de skills y MCPs; `null`/ausente hereda toda la base. */
+export type AgentFilter = {
+  skills?: string[] | null;
+  mcps?: string[] | null;
+};
+
 export type ProfileManifest = {
   id: string;
   name: string;
@@ -127,6 +133,7 @@ export type ProfileManifest = {
   model?: string | null;
   tools?: unknown;
   permissions: unknown[];
+  agentFilters?: Record<string, AgentFilter>;
   createdAt: number;
   updatedAt: number;
 };

@@ -47,6 +47,8 @@ export function createChatGateway(server: ServerInfo): ChatServer {
           tokens: { input: session.tokens?.input ?? 0, output: session.tokens?.output ?? 0 },
           outcome: session.outcome ?? null,
           idle: session.time?.idle !== undefined,
+          agent: session.agent ?? null,
+          metadata: session.metadata ?? null,
         };
       },
       diff: async (input) => ({

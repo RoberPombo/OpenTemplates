@@ -38,6 +38,8 @@ export function useWorkspaceSettingsForm({
   );
   const [model, setModel] = useState(workspace?.model ?? "");
   const [experimentalTodo, setExperimentalTodo] = useState(workspace?.experimentalTodo ?? false);
+  const [worktreeMd, setWorktreeMd] = useState("");
+  const [savingWorktree, setSavingWorktree] = useState(false);
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
@@ -71,6 +73,26 @@ export function useWorkspaceSettingsForm({
       alive = false;
     };
   }, [root, workspacePath]);
+
+  useEffect(() => {
+    let alive = true;
+    if (!workspaceId) {
+      // oxlint-disable-next-line react/set-state-in-effect -- limpieza al cerrar el workspace
+      setWorktreeMd("");
+      return;
+    }
+    void (async () => {
+      try {
+        const text = await root.workspaces.worktreeMd(workspaceId);
+        if (alive) setWorktreeMd(text);
+      } catch {
+        // Sin base materializada no hay instrucciones todavía.
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [root, workspaceId]);
 
   useEffect(() => {
     // El formulario es un borrador con cambios sin aplicar: al cambiar de
@@ -141,6 +163,28 @@ export function useWorkspaceSettingsForm({
   function changeExperimentalTodo(value: boolean) {
     setExperimentalTodo(value);
     setApplied(false);
+  }
+
+  function changeWorktreeMd(value: string) {
+    setWorktreeMd(value);
+    setApplied(false);
+  }
+
+  async function saveWorktreeMd() {
+    if (!workspace) return;
+    setSavingWorktree(true);
+    setError(null);
+    setWarnings([]);
+    try {
+      const outcome = await root.workspaces.saveWorktreeMd(workspace.id, worktreeMd);
+      setWarnings(outcome.warnings);
+      onWorkspaceUpdated?.(outcome.workspace, outcome.warnings);
+      setApplied(true);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setSavingWorktree(false);
+    }
   }
 
   function changeBudget(value: string) {
@@ -225,6 +269,8 @@ export function useWorkspaceSettingsForm({
     selectedSkills,
     model,
     experimentalTodo,
+    worktreeMd,
+    savingWorktree,
     budgetText,
     budgetError,
     applying,
@@ -234,6 +280,8 @@ export function useWorkspaceSettingsForm({
     applied,
     changeModel,
     changeExperimentalTodo,
+    changeWorktreeMd,
+    saveWorktreeMd,
     changeBudget,
     toggleMcp,
     toggleSkill,

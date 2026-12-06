@@ -280,6 +280,29 @@ describe("SettingsDialog — perfiles", () => {
     expect(screen.getByLabelText("Nombre")).toHaveValue("Plantilla");
   });
 
+  test("guardar guarda el recorte de skills por agente", async () => {
+    const user = userEvent.setup();
+    const conRoles: ProfileManifest = {
+      ...profile,
+      id: "roles",
+      name: "Roles",
+      agents: ["a1"],
+      skills: ["s1"],
+      mcps: ["mcp-a"],
+    };
+    const { save } = setup([conRoles], "profiles");
+
+    expect(await screen.findByText("Qué ve cada agente")).toBeInTheDocument();
+    await user.click(screen.getByLabelText("skills s1"));
+    await user.click(screen.getByRole("button", { name: "Guardar perfil" }));
+
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agentFilters: { a1: { skills: [] } },
+      }),
+    );
+  });
+
   test("los campos del editor de perfiles tienen nombre accesible", async () => {
     setup([profile], "profiles");
 
@@ -287,7 +310,7 @@ describe("SettingsDialog — perfiles", () => {
     expect(screen.getByLabelText("Id")).toHaveValue("plantilla");
     expect(screen.getByLabelText("Descripción")).toBeInTheDocument();
     expect(screen.getByLabelText("Versión")).toBeInTheDocument();
-    expect(screen.getByLabelText("AGENTS.md del perfil")).toBeInTheDocument();
+    expect(screen.getByLabelText("AGENTS.md base del perfil")).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Modelos del perfil" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Modelo por defecto" })).toBeInTheDocument();
   });

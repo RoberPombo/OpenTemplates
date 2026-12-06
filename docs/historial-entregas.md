@@ -1229,3 +1229,31 @@ Rama `feature/ui-modales-arena` desde `origin/develop` `fc72475`. PR
 Gate: `pnpm check` 945 tests; `pnpm build` OK; `pnpm check:bundle` 397.56 kB / 515 kB; `cargo test
 --locked` 147 pasan + 3 ignorados. Verificación visual del modal, del riel y de los controles de tipografía
 con Chrome (escala 115 % y chat 125 %).
+
+## Contexto por worktree y roles con recorte por agente (2026-12-06)
+
+Rama `feature/contexto-por-worktree` desde `origin/develop` `efa2149`. PR
+[#135](https://github.com/RoberPombo/OpenTemplates/pull/135). Sin release.
+
+- **Un contexto y un servidor por worktree**, también en features: la raíz y cada
+  target tienen su base; los pasos del mismo target comparten contexto, lock y
+  servidor. Cambiar de rol ya no abre otro servidor.
+- La **base del worktree** (MCPs, skills, plugins e instrucciones) se congela en
+  `profile.lock.json`; `start_profile` solo suma agentes, comandos y filtros del
+  rol. Reaplicar actualiza la base y conserva instrucciones y roles.
+- **Recorte por agente** (`agentFilters`): reglas `deny` de skill y `<server>_*`
+  en la config del contexto. El MCP sigue conectado, pero el modelo del rol no ve
+  sus tools. El panel derecho muestra lo que ve el agente y permite activarlo u
+  ocultarlo; la UI de recorte vive en Perfiles → «Qué ve cada agente».
+- **Instrucciones del worktree** en Ajustes → Perfil y **capa común de la
+  feature** en su vista, aplicada a todos sus targets; se pintan en el AGENTS.md
+  combinado. Un worktree sin capa propia adopta la del perfil al arrancar.
+- La **huella usa la carpeta del worktree**; al cambiar se copia la DB del
+  contexto anterior, así que las sesiones no se pierden. Las bases por paso pasan
+  a bases por target.
+- `@opencode/client` sube a **2.4.5**.
+
+Gate: `pnpm check` 946 tests, `pnpm build`, `cargo test` 152 pasan + 3 ignorados y
+`clippy` limpio. Verificados en la app el recorte por agente y la migración de la
+DB; la capa de instrucciones y la feature de prueba quedan para la comprobación
+manual.

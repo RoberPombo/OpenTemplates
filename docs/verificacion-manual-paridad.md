@@ -762,9 +762,10 @@ implement* → verify* → integrate. `fast` (`hotfix`/`chore`): change* → ver
     `coordinatorProfileId` reusa resolutor. `start_feature_step_runner(featureId,
     stepId, profileId)`; `fast` admite (no coordinador); **worktree correcto**:
     coordinate/integrate raíz; recon/plan/implement/verify worktree de target;
-    scope no cambia `cwd`. Lock por paso `.runner/steps/<id-saneado>/
-    profile.lock.json`; coordinador `.runner/profile.lock.json`. Reutiliza
-    servidor si misma huella; contexto por paso.
+    scope no cambia `cwd`. Base por worktree: raíz
+    `.runner/profile.lock.json`, target `.runner/targets/<id-saneado>/
+    profile.lock.json` (actualizado 2026-12-06). Todos los pasos del mismo target
+    comparten contexto y servidor; cada worktree tiene el suyo.
 20. **Grafo y gates**: solo se lanza paso **pendiente** con dependencias `done`.
     Estados. **`Terminar paso`** → `awaiting-review`. **`Aprobar y continuar`**
     → `done` + libera dependientes. `plan`/`verify` bloquean hasta aprobar.
