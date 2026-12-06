@@ -149,7 +149,8 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
   apaga; el chat ya pinta la fila con código, llamadas anidadas y resultado, y
   el perfil permite apagarlo o listar las tools de un MCP directamente
   (`directMcps`). Las tools de fichero y shell siguen siendo directas por
-  defecto: solo entran en `execute` con `experimental.full_codemode`. Falta
+  defecto; Ajustes → Experimental → «Code Mode completo» activa
+  `experimental.full_codemode` por workspace para meterlas en `execute`. Falta
   verificarlo en una sesión real con una part `execute`; plan y evidencia en
   [`analisis-code-mode-2026-12-06.md`](analisis-code-mode-2026-12-06.md).
 

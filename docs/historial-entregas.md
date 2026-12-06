@@ -1299,3 +1299,21 @@ Gate: `pnpm check` 945 tests, `pnpm build` 403.46 kB / 515 kB, `cargo test
 
 Gate: `pnpm check` 953 tests, `pnpm build`, `cargo test` 156 pasan + 3 ignorados
 y `clippy` limpio. Pendiente: verificación real de una part `execute` en la app.
+
+## Code Mode completo por workspace (2026-12-06)
+
+`develop` sobre `e4f1aa6`. Sin release.
+
+- **Ajustes → Experimental → Code Mode completo**: escribe
+  `experimental.full_codemode` en la config del workspace, como el flag de
+  todos. Mete `read`, `edit`, `write`, `patch`, `shell`, `webfetch` y
+  `websearch` en el catálogo de `execute`; `glob`, `grep`, `question`, `skill`
+  y `subagent` siguen directas.
+- El flag entra en la huella del contexto, así que activarlo estrena contexto
+  (misma advertencia que `experimental.todo`).
+- `experimentalTodo` y `experimentalFullCodemode` comparten el bloque
+  `experimental` de la config generada.
+
+Gate: `pnpm check` 955 tests, `pnpm build`, `cargo test` 157 pasan + 3 ignorados
+y `clippy` limpio. Pendiente: verificar en una sesión real que las tools de
+fichero aparecen dentro de `execute`.

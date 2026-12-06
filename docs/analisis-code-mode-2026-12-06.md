@@ -255,4 +255,6 @@ las tools. Cada definición decide con `options.codemode`:
 Consecuencia: hoy Code Mode sirve sobre todo para orquestar MCPs, plugins y
 namespaces. Investigar y editar sigue siendo trabajo de tools directas. Para que
 un script encadene `read` + `grep` + `edit` hace falta `full_codemode`, que
-opencode marca como work in progress.
+opencode marca como work in progress. La app ya lo expone por workspace en
+Ajustes → Experimental → «Code Mode completo»; al cambiar el flag se estrena
+contexto, igual que con `experimental.todo`.
