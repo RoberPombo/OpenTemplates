@@ -154,6 +154,31 @@ pub fn read_lock(workspace_dir: &Path) -> Option<ProfileLock> {
     serde_json::from_str(&raw).ok()
 }
 
+fn upsert_asset(items: &mut Vec<AssetRef>, asset: &AssetRef) {
+    match items.iter_mut().find(|item| item.id == asset.id) {
+        Some(existing) => *existing = asset.clone(),
+        None => items.push(asset.clone()),
+    }
+}
+
+/// Suma un rol a la base del worktree: añade agentes, comandos y plugins, y
+/// actualiza sus filtros. No toca MCPs, skills, permisos ni instrucciones: esa
+/// base es del worktree y no debe cambiar al cambiar de rol.
+pub fn merge_role_into_base(base: &mut ProfileLock, role: &ProfileLock) {
+    for agent in &role.agents {
+        upsert_asset(&mut base.agents, agent);
+    }
+    for command in &role.commands {
+        upsert_asset(&mut base.commands, command);
+    }
+    for plugin in &role.plugins {
+        upsert_asset(&mut base.plugins, plugin);
+    }
+    for (id, filter) in &role.agent_filters {
+        base.agent_filters.insert(id.clone(), filter.clone());
+    }
+}
+
 pub fn write_lock(workspace_dir: &Path, lock: &ProfileLock) -> Result<(), String> {
     fs::create_dir_all(workspace_dir)
         .map_err(|e| format!("No se pudo crear {}: {e}", workspace_dir.display()))?;

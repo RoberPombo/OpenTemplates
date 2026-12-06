@@ -17,7 +17,7 @@ use crate::model::{
     CreateWorkspaceInput, Feature, FeatureArtifact, FeatureDeleteOutcome, FeatureDeletePreview,
     FeatureProvisionOutcome, GhStatus, GitCommitResult, GitCommitSummary, GitHubIssue,
     GitMergeResult, GitPushResult, GitStatusOutput, Library, McpInfo, ModelCost, ModelDetail,
-    ModelLimit, ProfileLock, ProfileManifest, PullRequestCheck, PullRequestInfo, Repo, ServerInfo,
+    ModelLimit, ProfileManifest, PullRequestCheck, PullRequestInfo, Repo, ServerInfo,
     SkillInfo, SkillRef, Workspace, WorkspaceMode, WorktreeStatus,
 };
 use crate::preview::{self, PreviewProbe};
@@ -85,71 +85,19 @@ fn materialize_workspace(
     let mut materialized = context.materialized;
     // Al pasar a un contexto por worktree cambia la huella; la DB del contexto
     // anterior se copia para no perder las sesiones vivas.
-    migrate_context_db(
-        state,
+    context::migrate_db(
+        &state.data_dir,
         workspace.context_hash.as_deref(),
         &context.dir,
         &mut materialized.warnings,
     );
-    // Los workspaces anteriores guardaban su DB en workspaces/<id>. La primera
-    // vez que entran en un contexto se copia para no perder sus sesiones.
-    migrate_legacy_db(
-        state,
-        &workspace.id,
+    // Los workspaces anteriores guardaban su DB en workspaces/<id>.
+    context::migrate_legacy_db(
+        &state.data_dir.join("workspaces").join(&workspace.id),
         &context.dir,
         &mut materialized.warnings,
     );
     Ok((context.hash, materialized))
-}
-
-fn copy_db_files(from: &Path, to: &Path, warnings: &mut Vec<String>) {
-    let Ok(entries) = fs::read_dir(from) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().to_string();
-        if !name.starts_with("opencode.db") {
-            continue;
-        }
-        let target = to.join(&name);
-        if let Err(error) = fs::copy(entry.path(), &target) {
-            warnings.push(format!(
-                "No se pudo migrar {name} al contexto del worktree: {error}"
-            ));
-        }
-    }
-}
-
-fn migrate_context_db(
-    state: &AppState,
-    previous_hash: Option<&str>,
-    context_dir: &Path,
-    warnings: &mut Vec<String>,
-) {
-    let Some(previous_hash) = previous_hash else {
-        return;
-    };
-    let previous = context::context_dir(&state.data_dir, previous_hash);
-    if previous == context_dir || !previous.is_dir() || context_dir.join("opencode.db").exists()
-    {
-        return;
-    }
-    copy_db_files(&previous, context_dir, warnings);
-}
-
-fn migrate_legacy_db(
-    state: &AppState,
-    workspace_id: &str,
-    context_dir: &Path,
-    warnings: &mut Vec<String>,
-) {
-    if context_dir.join("opencode.db").exists() {
-        return;
-    }
-    let legacy_dir = state.data_dir.join("workspaces").join(workspace_id);
-    if legacy_dir.is_dir() {
-        copy_db_files(&legacy_dir, context_dir, warnings);
-    }
 }
 
 fn materialize_and_remember(
@@ -1367,31 +1315,6 @@ pub async fn delete_workspace(
     state.save()
 }
 
-fn upsert_asset(items: &mut Vec<crate::model::AssetRef>, asset: &crate::model::AssetRef) {
-    match items.iter_mut().find(|item| item.id == asset.id) {
-        Some(existing) => *existing = asset.clone(),
-        None => items.push(asset.clone()),
-    }
-}
-
-/// La base del worktree (MCPs, skills, plugins e instrucciones) no cambia al
-/// cambiar de rol. Solo se añaden los agentes, comandos, plugins y filtros del
-/// perfil elegido. Así todos los roles del worktree comparten un servidor.
-fn merge_role_into_base(base: &mut ProfileLock, role: &ProfileLock) {
-    for agent in &role.agents {
-        upsert_asset(&mut base.agents, agent);
-    }
-    for command in &role.commands {
-        upsert_asset(&mut base.commands, command);
-    }
-    for plugin in &role.plugins {
-        upsert_asset(&mut base.plugins, plugin);
-    }
-    for (id, filter) in &role.agent_filters {
-        base.agent_filters.insert(id.clone(), filter.clone());
-    }
-}
-
 /// Materializa y arranca un perfil distinto del perfil por defecto del
 /// workspace. El perfil es un rol: aporta agentes, modelo y filtros, pero la
 /// base del worktree se conserva y no se levanta otro servidor.
@@ -1428,7 +1351,7 @@ pub async fn start_profile(
     // La base vive en profile.lock.json del workspace. El primer arranque la
     // siembra con el perfil; a partir de ahí los roles solo se suman.
     let mut base = profiles::read_lock(&workspace_dir).unwrap_or_else(|| role_lock.clone());
-    merge_role_into_base(&mut base, &role_lock);
+    profiles::merge_role_into_base(&mut base, &role_lock);
     profiles::write_lock(&workspace_dir, &base)?;
 
     let mut applied = workspace.clone();
@@ -1446,8 +1369,8 @@ pub async fn start_profile(
     let root = project_root(&applied);
     let hash = context::fingerprint_without_model(&root, &plan.config, &plan.agents_md);
     let context_dir = context::ensure(&state.data_dir, &hash, &root)?;
-    migrate_context_db(
-        &state,
+    context::migrate_db(
+        &state.data_dir,
         workspace.context_hash.as_deref(),
         &context_dir,
         &mut warnings,
@@ -2444,7 +2367,7 @@ mod tests {
 
     #[test]
     fn merge_role_keeps_the_worktree_base_and_adds_agents() {
-        use crate::model::{AgentFilter, AssetRef, SkillRef};
+        use crate::model::{AgentFilter, AssetRef, ProfileLock, SkillRef};
         use std::collections::BTreeMap;
 
         let mut base = ProfileLock {
@@ -2485,7 +2408,7 @@ mod tests {
             ..ProfileLock::default()
         };
 
-        merge_role_into_base(&mut base, &role);
+        profiles::merge_role_into_base(&mut base, &role);
 
         assert_eq!(base.skills.len(), 1, "la base no cambia");
         assert_eq!(base.skills[0].id, "testing");

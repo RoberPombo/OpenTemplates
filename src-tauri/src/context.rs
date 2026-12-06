@@ -79,6 +79,51 @@ pub fn fingerprint_without_model(root: &str, config: &Value, agents_md: &str) ->
     fingerprint(root, &config, agents_md)
 }
 
+fn copy_db_files(from: &Path, to: &Path, warnings: &mut Vec<String>) {
+    let Ok(entries) = fs::read_dir(from) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !name.starts_with("opencode.db") {
+            continue;
+        }
+        let target = to.join(&name);
+        if let Err(error) = fs::copy(entry.path(), &target) {
+            warnings.push(format!(
+                "No se pudo migrar {name} al contexto del worktree: {error}"
+            ));
+        }
+    }
+}
+
+/// Copia la DB del contexto anterior al nuevo. Al pasar a un contexto por
+/// worktree la huella cambia; sin esto se perderían las sesiones vivas.
+pub fn migrate_db(
+    data_dir: &Path,
+    previous_hash: Option<&str>,
+    target_dir: &Path,
+    warnings: &mut Vec<String>,
+) {
+    let Some(previous_hash) = previous_hash else {
+        return;
+    };
+    let previous = context_dir(data_dir, previous_hash);
+    if previous == target_dir || !previous.is_dir() || target_dir.join("opencode.db").exists() {
+        return;
+    }
+    copy_db_files(&previous, target_dir, warnings);
+}
+
+/// Migración desde el modelo anterior, que guardaba la DB en
+/// `workspaces/<id>/opencode.db`.
+pub fn migrate_legacy_db(legacy_dir: &Path, context_dir: &Path, warnings: &mut Vec<String>) {
+    if context_dir.join("opencode.db").exists() || !legacy_dir.is_dir() {
+        return;
+    }
+    copy_db_files(legacy_dir, context_dir, warnings);
+}
+
 /// Crea (si hace falta) la carpeta del contexto y deja constancia de la raíz.
 pub fn ensure(data_dir: &Path, hash: &str, root: &str) -> Result<PathBuf, String> {
     let dir = context_dir(data_dir, hash);
