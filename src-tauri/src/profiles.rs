@@ -161,9 +161,39 @@ fn upsert_asset(items: &mut Vec<AssetRef>, asset: &AssetRef) {
     }
 }
 
-/// Suma un rol a la base del worktree: añade agentes, comandos y plugins, y
-/// actualiza sus filtros. No toca MCPs, skills, permisos ni instrucciones: esa
-/// base es del worktree y no debe cambiar al cambiar de rol.
+/// Suma a la base los assets de otro perfil. Se usa al sembrar el worktree para
+/// que la base tenga la unión de MCPs, skills y plugins de todos los roles que
+/// vivirán en él; el primero que define algo manda.
+pub fn merge_base_into(base: &mut ProfileLock, source: &ProfileLock) {
+    for (name, config) in &source.mcps {
+        base.mcps
+            .entry(name.clone())
+            .or_insert_with(|| config.clone());
+    }
+    for skill in &source.skills {
+        if !base.skills.iter().any(|item| item.id == skill.id) {
+            base.skills.push(skill.clone());
+        }
+    }
+    for plugin in &source.plugins {
+        if !base.plugins.iter().any(|item| item.id == plugin.id) {
+            base.plugins.push(plugin.clone());
+        }
+    }
+    for agent in &source.agents {
+        upsert_asset(&mut base.agents, agent);
+    }
+    for command in &source.commands {
+        upsert_asset(&mut base.commands, command);
+    }
+    for (id, filter) in &source.agent_filters {
+        base.agent_filters.entry(id.clone()).or_insert_with(|| filter.clone());
+    }
+}
+
+/// Suma un rol a la base del worktree: añade agentes y comandos, y actualiza sus
+/// filtros. No toca MCPs, skills, plugins, permisos ni instrucciones: esa base es
+/// del worktree y no debe cambiar al cambiar de rol.
 pub fn merge_role_into_base(base: &mut ProfileLock, role: &ProfileLock) {
     for agent in &role.agents {
         upsert_asset(&mut base.agents, agent);
@@ -171,9 +201,7 @@ pub fn merge_role_into_base(base: &mut ProfileLock, role: &ProfileLock) {
     for command in &role.commands {
         upsert_asset(&mut base.commands, command);
     }
-    for plugin in &role.plugins {
-        upsert_asset(&mut base.plugins, plugin);
-    }
+    // Los plugins son de la base del worktree: un rol no los cambia.
     for (id, filter) in &role.agent_filters {
         base.agent_filters.insert(id.clone(), filter.clone());
     }
@@ -586,6 +614,54 @@ mod tests {
 
         assert!(error.contains("Ya existe"), "{error}");
         fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn merge_base_sums_mcps_skills_and_plugins() {
+        let mut base = ProfileLock {
+            skills: vec![SkillRef {
+                id: "testing".into(),
+                path: "/a/testing".into(),
+            }],
+            mcps: BTreeMap::from([("postgres".to_string(), serde_json::json!({ "url": "a" }))]),
+            plugins: vec![AssetRef {
+                id: "guard".into(),
+                path: "/a/guard.ts".into(),
+                source: "profile".into(),
+            }],
+            ..ProfileLock::default()
+        };
+        let other = ProfileLock {
+            skills: vec![
+                SkillRef {
+                    id: "testing".into(),
+                    path: "/b/testing".into(),
+                },
+                SkillRef {
+                    id: "front".into(),
+                    path: "/b/front".into(),
+                },
+            ],
+            mcps: BTreeMap::from([
+                ("postgres".to_string(), serde_json::json!({ "url": "b" })),
+                ("redis".to_string(), serde_json::json!({ "url": "b" })),
+            ]),
+            plugins: vec![AssetRef {
+                id: "docs".into(),
+                path: "/b/docs.ts".into(),
+                source: "profile".into(),
+            }],
+            ..ProfileLock::default()
+        };
+
+        merge_base_into(&mut base, &other);
+
+        assert_eq!(base.skills.len(), 2);
+        assert!(base.skills.iter().any(|skill| skill.id == "front"));
+        assert_eq!(base.mcps.len(), 2);
+        assert_eq!(base.mcps["postgres"], serde_json::json!({ "url": "a" }));
+        assert!(base.mcps.contains_key("redis"));
+        assert_eq!(base.plugins.len(), 2);
     }
 
     #[test]

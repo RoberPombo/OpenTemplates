@@ -1167,11 +1167,6 @@ pub fn reapply_profile(state: State<'_, AppState>, id: String) -> Result<ConfigO
                 lock.commands.push(command);
             }
         }
-        for plugin in previous.plugins {
-            if !lock.plugins.iter().any(|item| item.id == plugin.id) {
-                lock.plugins.push(plugin);
-            }
-        }
         for (id, filter) in previous.agent_filters {
             lock.agent_filters.entry(id).or_insert(filter);
         }

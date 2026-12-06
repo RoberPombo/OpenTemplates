@@ -66,10 +66,10 @@ pub fn fingerprint(root: &str, config: &Value, agents_md: &str) -> String {
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// Huella del contexto tal como se comparte entre perfiles: ni el modelo ni el
-/// recorte por agente entran, porque se eligen por sesión y no cambian lo que
-/// opencode carga al arrancar. Cambiar un rol recarga la config en caliente y no
-/// levanta otro servidor.
+/// Huella del contexto tal como se comparte entre roles: ni el modelo ni el
+/// recorte por agente entran. Se eligen por sesión y se recargan en caliente, así
+/// que cambiar de rol no levanta otro servidor. Los plugins son parte de la base
+/// del worktree y sí cambian la huella.
 pub fn fingerprint_without_model(root: &str, config: &Value, agents_md: &str) -> String {
     let mut config = config.clone();
     if let Some(object) = config.as_object_mut() {

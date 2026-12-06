@@ -190,6 +190,27 @@ fn step_profile_id(
     coordinator_id(state, feature, None)
 }
 
+/// Perfiles de los pasos que comparten un worktree. La base se siembra con la
+/// unión de sus MCPs, skills y plugins.
+fn worktree_profile_ids(
+    state: &AppState,
+    feature: &Feature,
+    target_id: Option<&str>,
+) -> Result<Vec<String>, String> {
+    let mut ids = Vec::new();
+    for step in &feature.steps {
+        if step.target_id.as_deref() != target_id {
+            continue;
+        }
+        if let Some(id) = step_profile_id(state, feature, step, None)?
+            && !ids.contains(&id)
+        {
+            ids.push(id);
+        }
+    }
+    Ok(ids)
+}
+
 fn manifest_of(state: &AppState, id: &str) -> Result<Option<ProfileManifest>, String> {
     Ok(state
         .profiles
@@ -233,6 +254,7 @@ async fn start_runner(
     state_dir: &Path,
     chosen: Option<String>,
     previous_hash: Option<&str>,
+    seed_profiles: &[String],
 ) -> Result<FeatureRunnerInfo, String> {
     let profile_id =
         chosen.ok_or_else(|| "Crea un perfil antes de lanzar la sesión.".to_string())?;
@@ -243,9 +265,27 @@ async fn start_runner(
         role_lock.agents_md = Some(feature.instructions.clone());
     }
 
-    // La base es del worktree. El primer rol la siembra; los demás solo suman
-    // agentes, comandos, plugins y filtros sin tocar MCPs, skills ni instrucciones.
-    let mut base: ProfileLock = profiles::read_lock(state_dir).unwrap_or_else(|| role_lock.clone());
+    // La base es del worktree. Al crearla se siembra con la unión de los perfiles
+    // que viven en él; después, los roles solo suman agentes, comandos y filtros.
+    let mut base: ProfileLock = match profiles::read_lock(state_dir) {
+        Some(base) => base,
+        None => {
+            let mut base = role_lock.clone();
+            for id in seed_profiles {
+                if id == &profile_id {
+                    continue;
+                }
+                let Some(seed_manifest) = manifest_of(state, id)? else {
+                    continue;
+                };
+                let (seed_lock, mut seed_warnings) =
+                    profiles::freeze(&seed_manifest, &state.profiles_root())?;
+                warnings.append(&mut seed_warnings);
+                profiles::merge_base_into(&mut base, &seed_lock);
+            }
+            base
+        }
+    };
     profiles::merge_role_into_base(&mut base, &role_lock);
     profiles::write_lock(state_dir, &base)?;
 
@@ -325,6 +365,12 @@ pub async fn start_feature_runner(
         feature.root.as_ref().map(|root| root.branch.clone()),
     );
     let previous_hash = read_runner_hash(&state.data_dir, &feature.id);
+    let mut seed_profiles = worktree_profile_ids(&state, &feature, None)?;
+    if let Some(id) = &chosen
+        && !seed_profiles.contains(id)
+    {
+        seed_profiles.push(id.clone());
+    }
     let info = start_runner(
         &state,
         &feature,
@@ -334,6 +380,7 @@ pub async fn start_feature_runner(
         &state_dir,
         chosen,
         previous_hash.as_deref(),
+        &seed_profiles,
     )
     .await?;
     write_runner_hash(&state.data_dir, &feature.id, &info.context_hash)?;
@@ -387,6 +434,13 @@ pub async fn start_feature_step_runner(
         format!("{} · {}", feature.name, step.step_type),
         branch,
     );
+    let target_id = step.target_id.as_deref();
+    let mut seed_profiles = worktree_profile_ids(&state, &feature, target_id)?;
+    if let Some(id) = &chosen
+        && !seed_profiles.contains(id)
+    {
+        seed_profiles.push(id.clone());
+    }
     start_runner(
         &state,
         &feature,
@@ -396,6 +450,7 @@ pub async fn start_feature_step_runner(
         &state_dir,
         chosen,
         step.context_hash.as_deref(),
+        &seed_profiles,
     )
     .await
 }
