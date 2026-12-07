@@ -7,8 +7,9 @@ Revisión aplicada sobre el repo de OpenTemplates. Lo que depende de una persona
 
 | Medida | Dónde |
 | --- | --- |
-| `main` solo por PR, sin force-push ni borrado | ruleset `main solo por PR` |
+| `main` y `develop` solo por PR, sin force-push ni borrado, tampoco para admins | rulesets `PR obligatoria en main y develop` y `No borrar main ni develop` |
 | `develop` como rama por defecto | settings del repo |
+| Auto-borrado de ramas head desactivado | settings del repo (`delete_branch_on_merge=false`) |
 | Secret scanning + push protection | settings del repo |
 | Dependabot alerts y security updates | settings del repo |
 | Dependabot semanal (npm, cargo, actions) con cooldown de 7 días | `.github/dependabot.yml` |
@@ -148,6 +149,10 @@ escrituras que pasan por el comando.
 
 ## Depende de una persona
 
+- No reactivar el auto-borrado de ramas head mientras `sync-develop.yml` abra
+  el PR de sync con `main` como head: el 2026-11-24 GitHub borró `main` al
+  mergear el PR #59 (main → develop). Se restauró en `8525d6c` (release 0.2.2).
+  Los rulesets de `main` y `develop` ya no tienen bypass y bloquean el borrado.
 - Rotar `RELEASE_PLEASE_TOKEN` cuando caduque y mantener sus permisos en
   `Contents`, `Pull requests` y `Workflows` (escritura).
 - Guardar copia de `~/.config/opentemplates/updater.key` y su contraseña (la
