@@ -30,6 +30,7 @@ PR y su fecha; no se reescribe el pasado salvo que una afirmación sea falsa.
 | #126 | Pill de todos del agente | [Pill de todos](#estado-tras-pill-de-todos-del-agente) |
 | #127 | Verificación manual de paridad | [Verificación de paridad](#estado-tras-verificación-de-paridad) |
 | #128 | Auditoría de seguridad y dependencias (2026-11-29) | [Auditoría de seguridad](#estado-tras-auditoría-de-seguridad-y-dependencias-2026-11-29) |
+| #138 | Mantenimiento de dependencias (2026-12-07) | [Mantenimiento](#mantenimiento-de-dependencias-2026-12-07) |
 
 ## Plan original (histórico)
 
@@ -1317,3 +1318,33 @@ y `clippy` limpio. Pendiente: verificación real de una part `execute` en la app
 Gate: `pnpm check` 955 tests, `pnpm build`, `cargo test` 157 pasan + 3 ignorados
 y `clippy` limpio. Pendiente: verificar en una sesión real que las tools de
 fichero aparecen dentro de `execute`.
+
+## Mantenimiento de dependencias (2026-12-07)
+
+Rama `chore/mantenimiento-dependencias-2026-12-07` desde `origin/develop`
+`b0073e2`. [PR
+#138](https://github.com/RoberPombo/OpenTemplates/pull/138). Criterio: solo versiones publicadas
+hace **más de 3 días**; Dependabot mantiene su cooldown de 7.
+
+- **pnpm 10.24.0 → 12.26.0**: `packageManager` y el `version` de
+  `pnpm/action-setup` en los tres workflows. Lockfile regenerado con el
+  documento de entorno de pnpm 12 (dos documentos YAML); Dependabot ya lo parsea
+  desde el 2026-11-03 (`seguridad.md` §«pnpm 12 y el grafo de dependencias»).
+  12.26.0 es la última estable (`latest`), publicada el 2026-12-02.
+- **npm**: `@tauri-apps/plugin-dialog` 2.9.0, `@testing-library/user-event`
+  14.6.14, `@vitejs/plugin-react` 6.3.1, `vite` 8.4.1, `oxlint` 1.96.0 y
+  `oxfmt` 0.81.0. `@opencode/client` 2.4.5 ya venía de #135. Cero majors.
+- **Cargo (23 de 36 actualizaciones)**: `tauri-plugin-dialog` 2.9.0,
+  `tauri-plugin-fs` 2.8.0, `zbus` 6.6, `jiff` 1.1, `rustls` 0.23.48, `sha2`
+  0.11.3 y parches menores. Retenidos 13 por tener menos de 3 días:
+  `async-process`, `async-signal`, `brotli`, `brotli-decompressor`, `cc`,
+  `find-msvc-tools`, `memchr`, `muda`, `rustc-hash`, `serde_json`,
+  `signal-hook-registry`, `sync_wrapper` y `which`.
+- **GitHub Actions**: `actions/setup-node` v7.2.0 y `github/codeql-action`
+  v4.39.4 → v4.39.5 (`init` y `analyze` con el mismo SHA); el resto ya estaba en
+  su última release con el cooldown cumplido.
+- **Gate**: `pnpm install --frozen-lockfile` OK; `pnpm check` 955 tests en 103
+  ficheros; `pnpm build` con chunk inicial **403,52 kB (118,29 kB gzip) / 515**;
+  `cargo test --locked` 157 pasan + 3 ignorados; `clippy -D warnings` limpio;
+  `pnpm audit` y `cargo audit` sin vulnerabilidades (4 crates *unmaintained* sin
+  fix).

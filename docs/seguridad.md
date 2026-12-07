@@ -32,6 +32,18 @@ Revisión aplicada sobre el repo de OpenTemplates. Lo que depende de una persona
 | Tauri 2.13.0 con gtk-rs 0.19/`glib 0.22.11` (cierra RUSTSEC-2024-0429 / GHSA-wrw7-89jp-8q8g) | `src-tauri/Cargo.lock`, `Cargo.toml` |
 | Diálogos nativos Linux por `xdg-desktop-portal` (sin enlazar GTK3 extra) | `tauri-plugin-dialog` (`xdg-portal`) |
 
+### pnpm 12 y el grafo de dependencias
+
+`packageManager: pnpm@12.26.0` hace que `pnpm-lock.yaml` empiece por un documento
+de entorno (`packageManagerDependencies` y los binarios `@pnpm/exe.*`). Hasta el
+2026-11-03 Dependabot y el grafo de GitHub solo leían el primer documento y
+reportaban cero dependencias; el fallo está corregido y verificado con lockfiles
+de dos documentos. Tras subir de pnpm conviene lanzar **Security → Dependabot
+alerts → Refresh** una vez para reconstruir el grafo. `pnpm install
+--frozen-lockfile` falla si el pin de `packageManager` y el documento del
+lockfile no coinciden, así que subir de versión exige regenerar el lockfile y
+commitearlo.
+
 ## CSP del preview
 
 Decisión (#81): el iframe de la vista previa solo puede cargar servidores locales.

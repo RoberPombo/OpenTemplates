@@ -204,8 +204,9 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
 ### Plataforma, release y seguridad
 
 - Tauri 2.13.0, Rust estable (1.100.1 en la auditoría), opencode v2 (probado
-  con v2.4.2), Node.js 20+ y pnpm 10+. En Linux hacen falta `webkit2gtk-4.1` y, para los
-  diálogos, `xdg-desktop-portal` con un backend GNOME/KDE.
+  con v2.4.5), Node.js 20+ y pnpm 12.26.0 (`packageManager`). En Linux hacen falta
+  `webkit2gtk-4.1` y, para los diálogos, `xdg-desktop-portal` con un backend
+  GNOME/KDE.
 - Release con `release-please` + `tauri-action` y updater al arrancar; seguimos en
   `0.x` a propósito. Detalles, secretos y cómo probar una release en
   [`releases.md`](releases.md).
@@ -277,12 +278,13 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
    (`releases.md`). La versión actual es `0.2.2`.
 2. **Mantenimiento de dependencias**: repetir `cargo audit`/`pnpm audit` y revisar
    los 4 crates *unmaintained*. Los majors ya están cerrados: `@opencode/client`
-   2.4.2 (2026-11-29, +2.76 kB absorbidos con `WorkspaceView` en `lazy()`, bundle
-   inicial 409,53 kB / 515) y `sha2` 0.11.2 + `rollup-plugin-visualizer` 7.3.0
-   (2026-11-30, con aprobación; npm queda 100% exact-pinned). Dependabot/GHAS y
-   los tokens dependen de una persona (`seguridad.md` §«Depende de una persona»);
-   `github/codeql-action` v4.39.5 espera al cooldown de 7 días (2026-12-01) o al
-   PR del bot.
+   2.4.5, `sha2` 0.11.2 + `rollup-plugin-visualizer` 7.3.0 y npm 100%
+   exact-pinned. Mantenimiento del 2026-12-07: pnpm 12.26.0 (lockfile con
+   documento de entorno), `@tauri-apps/plugin-dialog` 2.9.0, parches de
+   Vite/oxlint/oxfmt y `actions/setup-node` v7.2.0; `github/codeql-action`
+   v4.39.5 ya entra (cooldown vencido). Se retienen 13 crates de Cargo con
+   menos de 3 días. Dependabot/GHAS y los tokens dependen de una persona
+   (`seguridad.md` §«Depende de una persona»).
 3. **Verificación manual de la suspensión** (V-SUSP-01) y, si se pide, GC
    automático. La suspensión está entregada; el GC sigue siendo manual.
 4. **Huecos de producto conscientes**: OAuth de MCPs remotos desde la UI,
@@ -302,15 +304,15 @@ cargo test --locked
 cargo clippy --all-targets --locked -- -D warnings
 ```
 
-Última puerta registrada (2026-12-02, `feature/suspension-contextos`):
-`pnpm check` 927 tests en 97 ficheros, `pnpm build` correcto con chunk inicial
-**410,90 kB / 515 kB**, `cargo test --locked` 147 pasan y 3 ignorados y
-`cargo clippy --all-targets --locked -- -D warnings` limpio. La auditoría de
-dependencias más reciente sigue siendo la de 2026-11-29 (`cargo audit`/`pnpm
-audit` sin vulnerabilidades) y `pnpm analyze` se comprobó en el mantenimiento del
-2026-11-30 con `rollup-plugin-visualizer` 7.3.0. Los escenarios que necesitan GUI
-y servicios reales no están cubiertos por esa puerta: van al checklist manual,
-incluido V-SUSP-01.
+Última puerta registrada (2026-12-07, `chore/mantenimiento-dependencias-2026-12-07`):
+`pnpm check` 955 tests en 103 ficheros, `pnpm build` correcto con chunk inicial
+**403,52 kB / 515 kB**, `cargo test --locked` 157 pasan y 3 ignorados y
+`cargo clippy --all-targets --locked -- -D warnings` limpio. `pnpm audit` y
+`cargo audit` sin vulnerabilidades (4 crates *unmaintained* sin fix); `pnpm
+analyze` se comprobó en el mantenimiento del 2026-11-30 con
+`rollup-plugin-visualizer` 7.3.0. Los escenarios que necesitan GUI y servicios
+reales no están cubiertos por esa puerta: van al checklist manual, incluido
+V-SUSP-01.
 
 ### Verificación manual cerrada (2026-12-02)
 
