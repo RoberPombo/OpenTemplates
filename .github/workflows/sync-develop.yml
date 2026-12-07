@@ -34,8 +34,11 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
         run: |
           set -euo pipefail
-          if git diff --quiet origin/main origin/develop; then
-            echo "main and develop are already in sync; skipping."
+          # Basta con que develop ya contenga main. Comparar solo los árboles
+          # daba un falso negativo cuando main iba por detrás con los mismos
+          # cambios y `gh pr create` fallaba con "No commits between".
+          if git merge-base --is-ancestor origin/main origin/develop; then
+            echo "develop already contains main; skipping."
             exit 0
           fi
           BODY='Automated PR opened by the release workflow after a push to `main` (typically a new release published by release-please).
@@ -48,6 +51,8 @@ jobs:
           **Merge with a regular merge commit (do not squash).** Squashing would discard `main` release history and make the next sync conflict again.
 
           If this PR shows conflicts (typically the first sync), resolve them keeping `develop` content for app and CI files, and `main` content for the version files listed above.'
+          # El head es `main`: si se reactiva el auto-borrado de ramas head en
+          # los ajustes del repo, GitHub borrará `main` al mergear este PR.
           if gh pr list --base develop --head main --state open --json number --jq 'length' | grep -q '^0$'; then
             gh pr create \
               --base develop \
