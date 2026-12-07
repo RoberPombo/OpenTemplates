@@ -30,7 +30,7 @@ PR y su fecha; no se reescribe el pasado salvo que una afirmación sea falsa.
 | #126 | Pill de todos del agente | [Pill de todos](#estado-tras-pill-de-todos-del-agente) |
 | #127 | Verificación manual de paridad | [Verificación de paridad](#estado-tras-verificación-de-paridad) |
 | #128 | Auditoría de seguridad y dependencias (2026-11-29) | [Auditoría de seguridad](#estado-tras-auditoría-de-seguridad-y-dependencias-2026-11-29) |
-| — | Mantenimiento de dependencias (2026-12-07) | [Mantenimiento](#mantenimiento-de-dependencias-2026-12-07) |
+| #138 | Mantenimiento de dependencias (2026-12-07) | [Mantenimiento](#mantenimiento-de-dependencias-2026-12-07) |
 
 ## Plan original (histórico)
 
@@ -1322,7 +1322,8 @@ fichero aparecen dentro de `execute`.
 ## Mantenimiento de dependencias (2026-12-07)
 
 Rama `chore/mantenimiento-dependencias-2026-12-07` desde `origin/develop`
-`b0073e2`. Criterio: solo versiones publicadas
+`b0073e2`. [PR
+#138](https://github.com/RoberPombo/OpenTemplates/pull/138). Criterio: solo versiones publicadas
 hace **más de 3 días**; Dependabot mantiene su cooldown de 7.
 
 - **pnpm 10.24.0 → 12.26.0**: `packageManager` y el `version` de
