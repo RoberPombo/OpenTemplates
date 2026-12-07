@@ -8,7 +8,7 @@ trabajadores con el mismo contexto comparten proceso, config y base de datos.
 ## Requisitos
 
 - opencode v2 en `PATH`, en `~/.opencode/bin` o con `OPENCODE_BIN=/ruta/al/binario`.
-- Node.js 20+, pnpm 10+ y Rust estable.
+- Node.js 20+, pnpm 12+ y Rust estable (`packageManager` fija `pnpm@12.26.0`).
 - Linux: `webkit2gtk-4.1` (Tauri v2).
 
 ## Arrancar
