@@ -27,6 +27,12 @@ import type {
   SkillCatalogSource,
 } from "../domain/catalog/skillCatalog";
 import type {
+  McpCatalogEntry,
+  McpCatalogInstallOutcome,
+  McpCatalogSource,
+  McpInstallPolicy,
+} from "../domain/catalog/mcpCatalog";
+import type {
   AppSettings,
   Bootstrap,
   BootstrapDetection,
@@ -65,6 +71,18 @@ export const api = {
     subpaths: string[],
     policy: CatalogInstallPolicy,
   ) => invoke<CatalogInstallResult[]>("skill_catalog_install", { source, subpaths, policy }),
+
+  mcpCatalogSources: () => invoke<McpCatalogSource[]>("mcp_catalog_sources"),
+  saveMcpCatalogSources: (sources: McpCatalogSource[]) =>
+    invoke<McpCatalogSource[]>("save_mcp_catalog_sources", { sources }),
+  restoreMcpCatalogSources: () => invoke<McpCatalogSource[]>("restore_mcp_catalog_sources"),
+  mcpCatalogScan: (source: McpCatalogSource) =>
+    invoke<McpCatalogEntry[]>("mcp_catalog_scan", { source }),
+  mcpCatalogInstall: (
+    entries: McpCatalogEntry[],
+    policy: McpInstallPolicy,
+    tokens: Record<string, string>,
+  ) => invoke<McpCatalogInstallOutcome>("mcp_catalog_install", { entries, policy, tokens }),
 
   listRepos: () => invoke<Repo[]>("list_repos"),
   addRepo: (path: string) => invoke<Repo>("add_repo", { path }),

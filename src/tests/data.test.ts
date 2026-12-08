@@ -12,11 +12,13 @@ import {
   TauriSettingsGateway,
   TauriProfileGateway,
   TauriSkillCatalogGateway,
+  TauriMcpCatalogGateway,
   TauriWorkspaceGateway,
 } from "../data/TauriGateways";
 import { LocalStoragePreferences } from "../data/LocalStoragePreferences";
 import { CompositionRoot } from "../CompositionRoot";
 import type { ProfileManifest } from "../types";
+import type { McpCatalogEntry } from "../domain/catalog/mcpCatalog";
 import { makeWorkspace } from "../tests/fakes";
 
 beforeEach(() => {
@@ -84,6 +86,31 @@ describe("TauriGateways — mapeo de comandos y argumentos", () => {
     });
     await catalog.restoreDefaults();
     expect(invoke).toHaveBeenCalledWith("restore_skill_catalog_sources");
+    const mcpCatalog = new TauriMcpCatalogGateway();
+    const mcpSource = { id: "default", name: "Catálogo integrado", url: null, addedAt: 1 };
+    const mcpEntry = {
+      id: "deepwiki",
+      name: "DeepWiki",
+      description: "",
+      homepage: null,
+      categories: [],
+      auth: { type: "none" },
+      config: { type: "remote", url: "https://mcp.deepwiki.com/mcp" },
+      sourceId: "default",
+      installed: false,
+    } satisfies McpCatalogEntry;
+    await mcpCatalog.save([mcpSource]);
+    expect(invoke).toHaveBeenCalledWith("save_mcp_catalog_sources", { sources: [mcpSource] });
+    await mcpCatalog.scan(mcpSource);
+    expect(invoke).toHaveBeenCalledWith("mcp_catalog_scan", { source: mcpSource });
+    await mcpCatalog.install([mcpEntry], "overwrite", { deepwiki: "abc" });
+    expect(invoke).toHaveBeenCalledWith("mcp_catalog_install", {
+      entries: [mcpEntry],
+      policy: "overwrite",
+      tokens: { deepwiki: "abc" },
+    });
+    await mcpCatalog.restoreDefaults();
+    expect(invoke).toHaveBeenCalledWith("restore_mcp_catalog_sources");
     await new TauriResourcesGateway().usage(42);
     expect(invoke).toHaveBeenCalledWith("resources", { pid: 42 });
     await new TauriBootstrapGateway().bootstrap();

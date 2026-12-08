@@ -331,7 +331,7 @@ function App() {
         "Hay una arena en curso. Si paras el workspace, sus corridas se interrumpirán y quedarán como fallidas. ¿Parar igualmente?",
         { title: "Parar workspace", confirmLabel: "Parar", tone: "danger" },
       );
-      if (!accepted) return;
+      if (!accepted) return false;
     }
     const server = serverFor(workspace.id);
     if (server) {
@@ -348,6 +348,13 @@ function App() {
       }
     }
     await stop(workspace.id);
+    return true;
+  }
+
+  /** Para y arranca el workspace para que cargue la config global actualizada. */
+  async function restartWorkspaceFromMenu(workspace: Workspace) {
+    if (!(await stopWorkspaceFromMenu(workspace))) return;
+    await start(workspace.id);
   }
 
   function repairWorkspaceFromMenu(workspace: Workspace) {
@@ -825,6 +832,11 @@ function App() {
             worktreesRoot={worktreesRoot}
             defaultProfileId={boot.settings.defaultProfileId}
             onLibraryChanged={refreshLibrary}
+            onRestartWorkspace={
+              selected && running[selected.id]
+                ? () => restartWorkspaceFromMenu(selected)
+                : undefined
+            }
             onReposChanged={setRepos}
             onProfilesChanged={setProfiles}
             onSubprofilesChanged={setSubprofiles}
