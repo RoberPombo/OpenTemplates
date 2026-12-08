@@ -15,6 +15,7 @@ export type SettingsSectionId =
   | "repos"
   | "profiles"
   | "catalog"
+  | "mcp-catalog"
   | "contexts"
   | "system";
 
@@ -148,6 +149,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { id: "repos", label: "Repositorios", icon: "repos" },
       { id: "profiles", label: "Perfiles", icon: "profiles" },
       { id: "catalog", label: "Catálogo de skills", icon: "skills" },
+      { id: "mcp-catalog", label: "Catálogo de MCPs", icon: "mcps" },
     ],
   },
   {

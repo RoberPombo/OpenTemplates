@@ -8,6 +8,7 @@ import { ContextsSection } from "./settings/ContextsSection";
 import { McpsSection } from "./settings/McpsSection";
 import { SkillsSection } from "./settings/SkillsSection";
 import { SkillCatalogSection } from "./settings/SkillCatalogSection";
+import { McpCatalogSection } from "./settings/McpCatalogSection";
 import {
   APPLY_SECTIONS,
   NAV_GROUPS,
@@ -42,6 +43,8 @@ type Props = {
   onSubprofilesChanged?: (subprofiles: Subprofile[]) => void;
   /** Recarga la biblioteca global, p. ej. tras instalar una skill del catálogo. */
   onLibraryChanged?: () => void | Promise<void>;
+  /** Reinicia el workspace activo tras instalar MCPs; si falta, no hay reinicio. */
+  onRestartWorkspace?: () => Promise<void> | void;
   onUpdateWorkspaceProfile?: (id: string) => Promise<unknown>;
   onWorktreesRootChanged: (root: string) => void;
   shortcutOverrides?: ShortcutOverrides;
@@ -90,6 +93,7 @@ export function SettingsDialog({
   onProfilesChanged,
   onSubprofilesChanged = NOOP,
   onLibraryChanged,
+  onRestartWorkspace,
   onUpdateWorkspaceProfile,
   onWorktreesRootChanged,
   shortcutOverrides = {},
@@ -440,6 +444,11 @@ export function SettingsDialog({
             />
           ) : activeSection === "catalog" ? (
             <SkillCatalogSection onLibraryChanged={libraryChanged} />
+          ) : activeSection === "mcp-catalog" ? (
+            <McpCatalogSection
+              onLibraryChanged={libraryChanged}
+              onRestartWorkspace={onRestartWorkspace}
+            />
           ) : (
             <SystemSection
               worktreesRoot={worktreesRoot}

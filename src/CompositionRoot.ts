@@ -18,6 +18,7 @@ import {
   TauriSettingsGateway,
   TauriProfileGateway,
   TauriSkillCatalogGateway,
+  TauriMcpCatalogGateway,
   TauriWorkspaceGateway,
 } from "./data/TauriGateways";
 import { LocalStoragePreferences } from "./data/LocalStoragePreferences";
@@ -44,11 +45,17 @@ import { RemoveSkillCatalogSource } from "./domain/usecases/RemoveSkillCatalogSo
 import { RestoreDefaultSkillCatalogSources } from "./domain/usecases/RestoreDefaultSkillCatalogSources";
 import { ScanSkillCatalogSource } from "./domain/usecases/ScanSkillCatalogSource";
 import { InstallCatalogSkills } from "./domain/usecases/InstallCatalogSkills";
+import { AddMcpCatalogSource } from "./domain/usecases/AddMcpCatalogSource";
+import { RemoveMcpCatalogSource } from "./domain/usecases/RemoveMcpCatalogSource";
+import { RestoreDefaultMcpCatalogSources } from "./domain/usecases/RestoreDefaultMcpCatalogSources";
+import { ScanMcpCatalogSource } from "./domain/usecases/ScanMcpCatalogSource";
+import { InstallCatalogMcps } from "./domain/usecases/InstallCatalogMcps";
 import type { BootstrapGateway, SettingsGateway } from "./domain/repositories/SettingsGateway";
 import type { ChatGateway, ChatServer } from "./domain/repositories/ChatGateway";
 import type { ConfirmDialog, FolderPicker } from "./domain/repositories/Dialogs";
 import type { LibraryGateway } from "./domain/repositories/LibraryGateway";
 import type { SkillCatalogGateway } from "./domain/repositories/SkillCatalogGateway";
+import type { McpCatalogGateway } from "./domain/repositories/McpCatalogGateway";
 import type { ModelCatalogGateway } from "./domain/repositories/ModelCatalogGateway";
 import type { NotificationGateway } from "./domain/repositories/NotificationGateway";
 import type { Preferences } from "./domain/repositories/Preferences";
@@ -81,6 +88,7 @@ export type Ports = {
   settings: SettingsGateway;
   library: LibraryGateway;
   skillCatalog: SkillCatalogGateway;
+  mcpCatalog: McpCatalogGateway;
   modelCatalog: ModelCatalogGateway;
   resources: ResourcesGateway;
   preferences: Preferences;
@@ -109,6 +117,7 @@ export class CompositionRoot {
   readonly settings: SettingsGateway;
   readonly library: LibraryGateway;
   readonly skillCatalog: SkillCatalogGateway;
+  readonly mcpCatalog: McpCatalogGateway;
   readonly modelCatalog: ModelCatalogGateway;
   readonly resources: ResourcesGateway;
   readonly preferences: Preferences;
@@ -133,6 +142,7 @@ export class CompositionRoot {
     this.settings = overrides.settings ?? new TauriSettingsGateway();
     this.library = overrides.library ?? new TauriLibraryGateway();
     this.skillCatalog = overrides.skillCatalog ?? new TauriSkillCatalogGateway();
+    this.mcpCatalog = overrides.mcpCatalog ?? new TauriMcpCatalogGateway();
     this.modelCatalog = overrides.modelCatalog ?? new TauriModelCatalogGateway();
     this.resources = overrides.resources ?? new TauriResourcesGateway();
     this.preferences = overrides.preferences ?? new LocalStoragePreferences();
@@ -215,6 +225,26 @@ export class CompositionRoot {
 
   provideInstallCatalogSkills(): InstallCatalogSkills {
     return new InstallCatalogSkills(this.skillCatalog);
+  }
+
+  provideAddMcpCatalogSource(): AddMcpCatalogSource {
+    return new AddMcpCatalogSource(this.mcpCatalog);
+  }
+
+  provideRemoveMcpCatalogSource(): RemoveMcpCatalogSource {
+    return new RemoveMcpCatalogSource(this.mcpCatalog);
+  }
+
+  provideRestoreDefaultMcpCatalogSources(): RestoreDefaultMcpCatalogSources {
+    return new RestoreDefaultMcpCatalogSources(this.mcpCatalog);
+  }
+
+  provideScanMcpCatalogSource(): ScanMcpCatalogSource {
+    return new ScanMcpCatalogSource(this.mcpCatalog);
+  }
+
+  provideInstallCatalogMcps(): InstallCatalogMcps {
+    return new InstallCatalogMcps(this.mcpCatalog);
   }
 
   provideChatGateway(server: ServerInfo): ChatServer {

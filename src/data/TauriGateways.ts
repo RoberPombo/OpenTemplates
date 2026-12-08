@@ -8,12 +8,19 @@ import type { ModelDetails } from "../domain/models/details";
 import type { BootstrapGateway, SettingsGateway } from "../domain/repositories/SettingsGateway";
 import type { LibraryGateway } from "../domain/repositories/LibraryGateway";
 import type { SkillCatalogGateway } from "../domain/repositories/SkillCatalogGateway";
+import type { McpCatalogGateway } from "../domain/repositories/McpCatalogGateway";
 import type {
   CatalogInstallPolicy,
   CatalogInstallResult,
   CatalogSkill,
   SkillCatalogSource,
 } from "../domain/catalog/skillCatalog";
+import type {
+  McpCatalogEntry,
+  McpCatalogInstallOutcome,
+  McpCatalogSource,
+  McpInstallPolicy,
+} from "../domain/catalog/mcpCatalog";
 import type { ModelCatalogGateway } from "../domain/repositories/ModelCatalogGateway";
 import type { RepoGateway } from "../domain/repositories/RepoGateway";
 import type { GitGateway } from "../domain/repositories/GitGateway";
@@ -364,6 +371,32 @@ export class TauriSkillCatalogGateway implements SkillCatalogGateway {
     policy: CatalogInstallPolicy,
   ): Promise<CatalogInstallResult[]> {
     return call(api.skillCatalogInstall(source, subpaths, policy));
+  }
+}
+
+export class TauriMcpCatalogGateway implements McpCatalogGateway {
+  sources(): Promise<McpCatalogSource[]> {
+    return call(api.mcpCatalogSources());
+  }
+
+  save(sources: McpCatalogSource[]): Promise<McpCatalogSource[]> {
+    return call(api.saveMcpCatalogSources(sources));
+  }
+
+  restoreDefaults(): Promise<McpCatalogSource[]> {
+    return call(api.restoreMcpCatalogSources());
+  }
+
+  scan(source: McpCatalogSource): Promise<McpCatalogEntry[]> {
+    return call(api.mcpCatalogScan(source));
+  }
+
+  install(
+    entries: McpCatalogEntry[],
+    policy: McpInstallPolicy,
+    tokens: Record<string, string>,
+  ): Promise<McpCatalogInstallOutcome> {
+    return call(api.mcpCatalogInstall(entries, policy, tokens));
   }
 }
 

@@ -13,6 +13,7 @@ mod gh;
 mod git;
 mod issue;
 mod library;
+mod mcp_catalog;
 mod model;
 mod preview;
 mod preview_proxy;
@@ -106,6 +107,11 @@ pub fn run() {
             skill_catalog::restore_skill_catalog_sources,
             skill_catalog::skill_catalog_scan,
             skill_catalog::skill_catalog_install,
+            mcp_catalog::mcp_catalog_sources,
+            mcp_catalog::save_mcp_catalog_sources,
+            mcp_catalog::restore_mcp_catalog_sources,
+            mcp_catalog::mcp_catalog_scan,
+            mcp_catalog::mcp_catalog_install,
             commands::list_profiles,
             commands::save_profile,
             commands::duplicate_profile,
