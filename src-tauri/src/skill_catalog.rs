@@ -696,6 +696,41 @@ mod tests {
         root
     }
 
+    fn run_git(dir: &Path, args: &[&str]) {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(["-c", "user.name=test", "-c", "user.email=test@example.com"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    #[test]
+    fn clona_un_repo_git_local_y_borra_el_temporal() {
+        let repo = fixture_repo();
+        run_git(&repo, &["init", "-q"]);
+        run_git(&repo, &["add", "."]);
+        run_git(&repo, &["commit", "-q", "-m", "fixture"]);
+
+        let checkout = TempCheckout::new();
+        let checkout_path = checkout.0.clone();
+        clone_repo(repo.to_str().unwrap(), &checkout.0).unwrap();
+        let skills_root = temp_root("skills-clon");
+        let found = scan_checkout(&checkout.0, &source(None), &skills_root).unwrap();
+        assert!(found.iter().any(|skill| skill.id == "alpha"));
+        drop(checkout);
+        assert!(!checkout_path.exists(), "el temporal debe borrarse");
+
+        fs::remove_dir_all(&repo).ok();
+        fs::remove_dir_all(&skills_root).ok();
+    }
+
     #[test]
     fn las_fuentes_por_defecto_se_siembran_en_la_primera_lectura() {
         let dir = temp_root("fuentes");
