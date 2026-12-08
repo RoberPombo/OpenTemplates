@@ -14,6 +14,7 @@ export type SettingsSectionId =
   | "workspace-profile"
   | "repos"
   | "profiles"
+  | "catalog"
   | "contexts"
   | "system";
 
@@ -146,6 +147,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { id: "repos", label: "Repositorios", icon: "repos" },
       { id: "profiles", label: "Perfiles", icon: "profiles" },
+      { id: "catalog", label: "Catálogo de skills", icon: "skills" },
     ],
   },
   {

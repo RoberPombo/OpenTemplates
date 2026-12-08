@@ -11,6 +11,7 @@ import {
   TauriResourcesGateway,
   TauriSettingsGateway,
   TauriProfileGateway,
+  TauriSkillCatalogGateway,
   TauriWorkspaceGateway,
 } from "../data/TauriGateways";
 import { LocalStoragePreferences } from "../data/LocalStoragePreferences";
@@ -63,6 +64,26 @@ describe("TauriGateways — mapeo de comandos y argumentos", () => {
     expect(invoke).toHaveBeenCalledWith("get_settings");
     await new TauriLibraryGateway().skills("/p");
     expect(invoke).toHaveBeenCalledWith("list_skills", { projectPath: "/p" });
+    const catalog = new TauriSkillCatalogGateway();
+    const source = {
+      id: "openai",
+      name: "OpenAI Skills",
+      repo: "openai/skills",
+      subpath: null,
+      addedAt: 1,
+    };
+    await catalog.save([source]);
+    expect(invoke).toHaveBeenCalledWith("save_skill_catalog_sources", { sources: [source] });
+    await catalog.scan(source);
+    expect(invoke).toHaveBeenCalledWith("skill_catalog_scan", { source });
+    await catalog.install(source, ["skills/a"], "skip");
+    expect(invoke).toHaveBeenCalledWith("skill_catalog_install", {
+      source,
+      subpaths: ["skills/a"],
+      policy: "skip",
+    });
+    await catalog.restoreDefaults();
+    expect(invoke).toHaveBeenCalledWith("restore_skill_catalog_sources");
     await new TauriResourcesGateway().usage(42);
     expect(invoke).toHaveBeenCalledWith("resources", { pid: 42 });
     await new TauriBootstrapGateway().bootstrap();

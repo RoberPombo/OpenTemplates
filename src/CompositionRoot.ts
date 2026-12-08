@@ -17,6 +17,7 @@ import {
   TauriResourcesGateway,
   TauriSettingsGateway,
   TauriProfileGateway,
+  TauriSkillCatalogGateway,
   TauriWorkspaceGateway,
 } from "./data/TauriGateways";
 import { LocalStoragePreferences } from "./data/LocalStoragePreferences";
@@ -38,10 +39,16 @@ import { LaunchCoordinator } from "./domain/usecases/LaunchCoordinator";
 import { LaunchStep } from "./domain/usecases/LaunchStep";
 import { AdvanceStep } from "./domain/usecases/AdvanceStep";
 import { CleanupContexts } from "./domain/usecases/CleanupContexts";
+import { AddSkillCatalogSource } from "./domain/usecases/AddSkillCatalogSource";
+import { RemoveSkillCatalogSource } from "./domain/usecases/RemoveSkillCatalogSource";
+import { RestoreDefaultSkillCatalogSources } from "./domain/usecases/RestoreDefaultSkillCatalogSources";
+import { ScanSkillCatalogSource } from "./domain/usecases/ScanSkillCatalogSource";
+import { InstallCatalogSkills } from "./domain/usecases/InstallCatalogSkills";
 import type { BootstrapGateway, SettingsGateway } from "./domain/repositories/SettingsGateway";
 import type { ChatGateway, ChatServer } from "./domain/repositories/ChatGateway";
 import type { ConfirmDialog, FolderPicker } from "./domain/repositories/Dialogs";
 import type { LibraryGateway } from "./domain/repositories/LibraryGateway";
+import type { SkillCatalogGateway } from "./domain/repositories/SkillCatalogGateway";
 import type { ModelCatalogGateway } from "./domain/repositories/ModelCatalogGateway";
 import type { NotificationGateway } from "./domain/repositories/NotificationGateway";
 import type { Preferences } from "./domain/repositories/Preferences";
@@ -73,6 +80,7 @@ export type Ports = {
   profiles: ProfileGateway;
   settings: SettingsGateway;
   library: LibraryGateway;
+  skillCatalog: SkillCatalogGateway;
   modelCatalog: ModelCatalogGateway;
   resources: ResourcesGateway;
   preferences: Preferences;
@@ -100,6 +108,7 @@ export class CompositionRoot {
   readonly profiles: ProfileGateway;
   readonly settings: SettingsGateway;
   readonly library: LibraryGateway;
+  readonly skillCatalog: SkillCatalogGateway;
   readonly modelCatalog: ModelCatalogGateway;
   readonly resources: ResourcesGateway;
   readonly preferences: Preferences;
@@ -123,6 +132,7 @@ export class CompositionRoot {
     this.profiles = overrides.profiles ?? new TauriProfileGateway();
     this.settings = overrides.settings ?? new TauriSettingsGateway();
     this.library = overrides.library ?? new TauriLibraryGateway();
+    this.skillCatalog = overrides.skillCatalog ?? new TauriSkillCatalogGateway();
     this.modelCatalog = overrides.modelCatalog ?? new TauriModelCatalogGateway();
     this.resources = overrides.resources ?? new TauriResourcesGateway();
     this.preferences = overrides.preferences ?? new LocalStoragePreferences();
@@ -185,6 +195,26 @@ export class CompositionRoot {
 
   provideApplyWorkspaceSettings(server: ChatGateway | null): ApplyWorkspaceSettings {
     return new ApplyWorkspaceSettings(this.workspaces, server);
+  }
+
+  provideAddSkillCatalogSource(): AddSkillCatalogSource {
+    return new AddSkillCatalogSource(this.skillCatalog);
+  }
+
+  provideRemoveSkillCatalogSource(): RemoveSkillCatalogSource {
+    return new RemoveSkillCatalogSource(this.skillCatalog);
+  }
+
+  provideRestoreDefaultSkillCatalogSources(): RestoreDefaultSkillCatalogSources {
+    return new RestoreDefaultSkillCatalogSources(this.skillCatalog);
+  }
+
+  provideScanSkillCatalogSource(): ScanSkillCatalogSource {
+    return new ScanSkillCatalogSource(this.skillCatalog);
+  }
+
+  provideInstallCatalogSkills(): InstallCatalogSkills {
+    return new InstallCatalogSkills(this.skillCatalog);
   }
 
   provideChatGateway(server: ServerInfo): ChatServer {

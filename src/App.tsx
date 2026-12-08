@@ -112,6 +112,7 @@ function App() {
     updateProfile,
     profileCreated,
     created,
+    refreshLibrary,
     markUnseen,
     setNotice,
     setRepos,
@@ -823,6 +824,7 @@ function App() {
             workspaces={workspaces}
             worktreesRoot={worktreesRoot}
             defaultProfileId={boot.settings.defaultProfileId}
+            onLibraryChanged={refreshLibrary}
             onReposChanged={setRepos}
             onProfilesChanged={setProfiles}
             onSubprofilesChanged={setSubprofiles}

@@ -7,6 +7,13 @@ import { errorText } from "../domain/shared/errors";
 import type { ModelDetails } from "../domain/models/details";
 import type { BootstrapGateway, SettingsGateway } from "../domain/repositories/SettingsGateway";
 import type { LibraryGateway } from "../domain/repositories/LibraryGateway";
+import type { SkillCatalogGateway } from "../domain/repositories/SkillCatalogGateway";
+import type {
+  CatalogInstallPolicy,
+  CatalogInstallResult,
+  CatalogSkill,
+  SkillCatalogSource,
+} from "../domain/catalog/skillCatalog";
 import type { ModelCatalogGateway } from "../domain/repositories/ModelCatalogGateway";
 import type { RepoGateway } from "../domain/repositories/RepoGateway";
 import type { GitGateway } from "../domain/repositories/GitGateway";
@@ -331,6 +338,32 @@ export class TauriLibraryGateway implements LibraryGateway {
 
   skills(projectPath?: string | null): Promise<SkillInfo[]> {
     return call(api.listSkills(projectPath));
+  }
+}
+
+export class TauriSkillCatalogGateway implements SkillCatalogGateway {
+  sources(): Promise<SkillCatalogSource[]> {
+    return call(api.skillCatalogSources());
+  }
+
+  save(sources: SkillCatalogSource[]): Promise<SkillCatalogSource[]> {
+    return call(api.saveSkillCatalogSources(sources));
+  }
+
+  restoreDefaults(): Promise<SkillCatalogSource[]> {
+    return call(api.restoreSkillCatalogSources());
+  }
+
+  scan(source: SkillCatalogSource): Promise<CatalogSkill[]> {
+    return call(api.skillCatalogScan(source));
+  }
+
+  install(
+    source: SkillCatalogSource,
+    subpaths: string[],
+    policy: CatalogInstallPolicy,
+  ): Promise<CatalogInstallResult[]> {
+    return call(api.skillCatalogInstall(source, subpaths, policy));
   }
 }
 

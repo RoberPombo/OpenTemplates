@@ -6,11 +6,11 @@ agrupa la configuración que opencode carga al arrancar (MCPs, skills, plugins e
 instrucciones) y sirve a todos los workspaces que producen la misma huella; los
 perfiles definen esa configuración por sesión.
 
-Última actualización: 2026-12-06, rama `feature/perfiles-repo` desde `develop`
-en `defcf4b` (PR #135 mergeado): perfiles por repo, subperfiles por target y
-actualización por revisión. La verificación manual anterior está en **PASS** (V-WAY, V-SEL, V-ARCH, V-PROF, V-KEY, V-TODO,
-V-GH-01, V-FEAT-01, V-GH-02, V-GC-01 y V-RACE-01); V-SUSP-01 queda como escenario
-manual nuevo. Versión `0.2.2`.
+Última actualización: 2026-12-08, rama `feature/catalogo-skills` desde `develop`
+en `7eced82` (PR #139): catálogo de skills con fuentes Git. La verificación manual
+anterior está en **PASS** (V-WAY, V-SEL, V-ARCH, V-PROF, V-KEY, V-TODO,
+V-GH-01, V-FEAT-01, V-GH-02, V-GC-01 y V-RACE-01); V-SUSP-01 queda como
+escenario manual nuevo. Versión `0.2.2`.
 
 Este documento contiene **solo lo vigente**. La cronología de entregas está en
 [`historial-entregas.md`](historial-entregas.md); el cierre del plan de paridad y
@@ -201,6 +201,28 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
   de Ajustes; el menú contextual del workspace agrupa las acciones de ciclo de
   vida.
 
+### Catálogo de skills
+
+- Ajustes → Biblioteca → «Catálogo de skills». Lista las fuentes Git de por
+  defecto (`openai/skills`, `anthropics/skills`, `cloudflare/skills`) y las que
+  añade el usuario con nombre, repo y subcarpeta opcional. «Restaurar» vuelve a
+  las de por defecto y «Quitar» elimina una fuente sin tocar las skills ya
+  instaladas.
+- El escaneo se pide explícitamente y clona en superficial
+  (`--depth 1 --single-branch --no-tags --recurse-submodules=no`, timeout 120 s)
+  a un temporal; busca `SKILL.md` hasta 4 niveles y lee `name`/`description` del
+  frontmatter. Sin frontmatter usa el nombre de la carpeta. No hay caché: cada
+  escaneo o instalación vuelve a clonar.
+- La instalación copia la carpeta a `~/.config/opencode/skills/<id>` con política
+  `skip`/`overwrite`; si ya existe se pregunta antes de sobrescribir. Rechaza
+  rutas absolutas, `..`, enlaces simbólicos y ficheros fuera de la skill; limita
+  a 8 MB y 500 ficheros. Nunca ejecuta contenido del repo. Al terminar se
+  recarga la biblioteca para que la skill aparezca sin reiniciar.
+- Las fuentes persisten en `<appdata>/skill-catalogs.json`; la primera lectura
+  siembra las de por defecto. El listado por defecto vive solo en Rust para no
+  duplicar la fuente de verdad. MCPs, plugins y extensiones quedan fuera de este
+  catálogo.
+
 ### Plataforma, release y seguridad
 
 - Tauri 2.13.0, Rust estable (1.100.1 en la auditoría), opencode v2 (probado
@@ -236,7 +258,9 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
 - **Skills**: el descubrimiento NO respeta `XDG_CONFIG_HOME`; se descubren las de
   `~/.config/opencode/skills`, `~/.claude/skills`, `~/.agents/skills` y las del
   proyecto. El aislamiento real es la allowlist de `permissions`: `deny *` +
-  `allow` por ID + `deny` explícito de las no seleccionadas.
+  `allow` por ID + `deny` explícito de las no seleccionadas. El catálogo instala
+  en `~/.config/opencode/skills/<id>` para que el refuerzo aparezca en la
+  biblioteca global.
 - **AGENTS.md**: `OPENCODE_DISABLE_PROJECT_CONFIG=1` también desactiva los
   `AGENTS.md` del proyecto. Hay que generar un `AGENTS.md` combinado (global +
   perfil + repo + issue) en el `xdg/opencode/` del contexto. Cuidado: ese path
@@ -287,10 +311,11 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
    (`seguridad.md` §«Depende de una persona»).
 3. **Verificación manual de la suspensión** (V-SUSP-01) y, si se pide, GC
    automático. La suspensión está entregada; el GC sigue siendo manual.
-4. **Huecos de producto conscientes**: OAuth de MCPs remotos desde la UI,
-   catálogos HTTP de skills, logs en la UI y empaquetar opencode como sidecar.
-   Fuera de alcance: tareas programadas (#16), acceso remoto y móvil, voz,
-   walkthrough del diff y marketplace de templates.
+4. **Huecos de producto conscientes**: OAuth de MCPs remotos desde la UI, logs
+   en la UI y empaquetar opencode como sidecar. El catálogo de skills queda
+   entregado con fuentes Git; no se añade un catálogo por API HTTP. Fuera de
+   alcance: tareas programadas (#16), acceso remoto y móvil, voz, walkthrough
+   del diff y marketplace de templates.
 
 ## Verificación
 
@@ -304,9 +329,9 @@ cargo test --locked
 cargo clippy --all-targets --locked -- -D warnings
 ```
 
-Última puerta registrada (2026-12-07, `chore/mantenimiento-dependencias-2026-12-07`):
-`pnpm check` 955 tests en 103 ficheros, `pnpm build` correcto con chunk inicial
-**403,52 kB / 515 kB**, `cargo test --locked` 157 pasan y 3 ignorados y
+Última puerta registrada (2026-12-08, `feature/catalogo-skills`):
+`pnpm check` 976 tests en 106 ficheros, `pnpm build` correcto con chunk inicial
+**407,67 kB / 515 kB**, `cargo test --locked` 163 pasan y 3 ignorados y
 `cargo clippy --all-targets --locked -- -D warnings` limpio. `pnpm audit` y
 `cargo audit` sin vulnerabilidades (4 crates *unmaintained* sin fix); `pnpm
 analyze` se comprobó en el mantenimiento del 2026-11-30 con
