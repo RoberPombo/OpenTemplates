@@ -1,9 +1,9 @@
 # Estado del plan de paridad con OpenChamber / OpenCode Desktop
 
 Instantánea para retomar el trabajo sin releer sesiones. Actualizada: 2026-12-08,
-sobre `develop` en `7eced82` (PR #139), más el catálogo de skills en
-`feature/catalogo-skills` ([PR
-#140](https://github.com/RoberPombo/OpenTemplates/pull/140)); versión `0.2.2`.
+sobre `develop` en `b060c43` (PR #140), más el catálogo de MCPs en
+`feature/catalogo-mcps` ([PR
+#141](https://github.com/RoberPombo/OpenTemplates/pull/141)); versión `0.2.2`.
 
 **Paridad funcional cerrada y verificación manual previa en PASS**: las 15
 features de las fases 1 y 2 están entregadas y mergeadas en `develop`, y el
@@ -40,8 +40,9 @@ ajustes unificados (#63), sesiones por step (#116), borrado de features (#117),
 candidatos de bootstrap (#118), issues de GitHub en el alta (#119), archivar
 sesiones (#121), reparar workspaces `missing` (#122), alta rápida de perfiles
 (#123), GC manual de contextos (#124), suspensión de contextos inactivos
-(`feature/suspension-contextos`) y catálogo de skills con fuentes Git
-(`feature/catalogo-skills`). El detalle de cada una está en el historial.
+(`feature/suspension-contextos`), catálogo de skills con fuentes Git
+(`feature/catalogo-skills`) y catálogo de MCPs con fuentes JSON
+(`feature/catalogo-mcps`). El detalle de cada una está en el historial.
 
 Decisiones que conviene no reabrir sin motivo:
 
@@ -78,8 +79,10 @@ Decisiones que conviene no reabrir sin motivo:
 4. **Huecos de producto conscientes**: OAuth de MCPs remotos desde la UI, logs
    en la UI y empaquetar opencode como sidecar. El catálogo de skills ya
    entrega el listado por defecto, fuentes Git añadibles e instalación en la
-   biblioteca global; no se añade catálogo por API HTTP. La fase 2 del preview
-   (screenshot, consola y HMR) no está autorizada.
+   biblioteca global; el catálogo de MCPs entrega el listado integrado, fuentes
+   JSON e instalación en la config global con auth `none`/`token`. No se añade
+   catálogo por API HTTP; OAuth sigue fuera. La fase 2 del preview (screenshot,
+   consola y HMR) no está autorizada.
 
 Fuera de alcance a propósito: tareas programadas (#16), acceso remoto y móvil,
 voz, walkthrough del diff y marketplace de templates
@@ -88,11 +91,11 @@ voz, walkthrough del diff y marketplace de templates
 
 ## Puerta y verificación
 
-Última puerta registrada (2026-12-08, `feature/catalogo-skills`):
+Última puerta registrada (2026-12-08, `feature/catalogo-mcps`):
 
-- `pnpm check`: typecheck, lint, formato y **976 tests** en 106 ficheros.
-- `pnpm build` correcto; chunk inicial **407,67 kB / 515 kB**.
-- `cargo test --locked`: **164 pasan, 3 ignorados**. El ignorado de suspensión
+- `pnpm check`: typecheck, lint, formato y **1001 tests** en 109 ficheros.
+- `pnpm build` correcto; chunk inicial **411,12 kB / 515 kB**.
+- `cargo test --locked`: **174 pasan, 3 ignorados**. El ignorado de suspensión
   real (`suspende_y_reanuda_con_opencode_real`) también pasó ejecutado a mano.
 - `cargo clippy --all-targets --locked -- -D warnings`: limpio.
 

@@ -31,6 +31,7 @@ PR y su fecha; no se reescribe el pasado salvo que una afirmación sea falsa.
 | #127 | Verificación manual de paridad | [Verificación de paridad](#estado-tras-verificación-de-paridad) |
 | #128 | Auditoría de seguridad y dependencias (2026-11-29) | [Auditoría de seguridad](#estado-tras-auditoría-de-seguridad-y-dependencias-2026-11-29) |
 | #138 | Mantenimiento de dependencias (2026-12-07) | [Mantenimiento](#mantenimiento-de-dependencias-2026-12-07) |
+| #141 | Catálogo de MCPs con fuentes JSON | [Catálogo de MCPs](#catálogo-de-mcps-2026-12-08) |
 
 ## Plan original (histórico)
 
@@ -1375,4 +1376,36 @@ Rama `feature/catalogo-skills` desde `develop` `7eced82` (PR #139). [PR
 
 Gate: `pnpm check` 976 tests en 106 ficheros; `pnpm build` con chunk inicial
 **407,67 kB (119,53 kB gzip) / 515**; `cargo test --locked` 164 pasan + 3
+ignorados; `clippy -D warnings` limpio.
+
+## Catálogo de MCPs (2026-12-08)
+
+Rama `feature/catalogo-mcps` desde `develop` `b060c43` (PR #140). [PR
+#141](https://github.com/RoberPombo/OpenTemplates/pull/141). Sin release.
+
+- **Ajustes → Biblioteca → Catálogo de MCPs**: fuente integrada empaquetada
+  (`context7`, `deepwiki`, `playwright`) y fuentes añadidas por URL a un JSON
+  `{ version: 1, mcps: [...] }`. Se pueden quitar y restaurar la integrada.
+- **Escaneo explícito**: la fuente integrada no hace red; una URL se descarga
+  con timeout de 15 s y límite de 1 MB. Se validan nombre de servidor, config
+  remota (`url` http(s)) o local (`command` no vacío), auth, categorías y
+  duplicados. Sin caché en este corte.
+- **Instalación** en `mcp` de la config global de opencode, respetando
+  `mcp.servers`, un `mcp` como mapa directo o creando `{ "servers": {} }`.
+  Auth `none`/`token` por header; OAuth queda fuera. Política `skip`/`overwrite`
+  con confirmación y resultado por entrada.
+- **JSONC con red de seguridad**: copia `<ruta>.bak` antes de reescribir, aviso
+  visible de que se pierden comentarios y formato, y un JSON inválido nunca se
+  pisa.
+- **Persistencia** en `<appdata>/mcp-catalog-sources.json`; la primera lectura
+  siembra la fuente integrada. Tras instalar se recarga la biblioteca y se
+  ofrece reiniciar el workspace activo (stop + start) porque la huella incluye
+  los MCPs.
+- **Fuera de este corte**: OAuth, plugins, extensiones y catálogo por API HTTP.
+- Tests de dominio, casos de uso, bridge Tauri, UI y Rust: parseo de fixtures,
+  fusión con `mcp` directo y `mcp.servers`, colisión, token, copia del JSONC y
+  restauración de fuentes.
+
+Gate: `pnpm check` 1001 tests en 109 ficheros; `pnpm build` con chunk inicial
+**411,12 kB (121,46 kB gzip) / 515**; `cargo test --locked` 174 pasan + 3
 ignorados; `clippy -D warnings` limpio.

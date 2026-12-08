@@ -6,9 +6,9 @@ agrupa la configuración que opencode carga al arrancar (MCPs, skills, plugins e
 instrucciones) y sirve a todos los workspaces que producen la misma huella; los
 perfiles definen esa configuración por sesión.
 
-Última actualización: 2026-12-08, rama `feature/catalogo-skills` desde `develop`
-en `7eced82` (PR #139): catálogo de skills con fuentes Git ([PR
-#140](https://github.com/RoberPombo/OpenTemplates/pull/140)). La verificación manual
+Última actualización: 2026-12-08, rama `feature/catalogo-mcps` desde `develop`
+en `b060c43` (PR #140): catálogo de MCPs con fuentes JSON ([PR
+#141](https://github.com/RoberPombo/OpenTemplates/pull/141)). La verificación manual
 anterior está en **PASS** (V-WAY, V-SEL, V-ARCH, V-PROF, V-KEY, V-TODO,
 V-GH-01, V-FEAT-01, V-GH-02, V-GC-01 y V-RACE-01); V-SUSP-01 queda como
 escenario manual nuevo. Versión `0.2.2`.
@@ -224,6 +224,33 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
   duplicar la fuente de verdad. MCPs, plugins y extensiones quedan fuera de este
   catálogo.
 
+### Catálogo de MCPs
+
+- Ajustes → Biblioteca → «Catálogo de MCPs». La fuente integrada viene
+  empaquetada en Rust (`context7`, `deepwiki`, `playwright`); las fuentes
+  añadidas son URLs a un JSON `{ version: 1, mcps: [...] }` con nombre opcional.
+  «Restaurar» vuelve a la fuente integrada y «Quitar» elimina una fuente sin
+  tocar los MCPs ya instalados.
+- El escaneo se pide explícitamente. La fuente integrada no toca la red; una URL
+  se descarga con timeout de 15 s y límite de 1 MB, y el JSON se valida sin
+  duplicados. Cada entrada declara `id` de servidor, nombre, descripción,
+  homepage, categorías, auth y la config final (`type: "remote"` con `url` o
+  `type: "local"` con `command`).
+- Instalar fusiona el servidor en `mcp` de la config global de opencode: respeta
+  `mcp.servers`, un `mcp` que ya sea mapa directo, o crea `{ "servers": {} }` si
+  no existe. Auth soportada: `none` y `token` por header (`headers[header] =
+  prefix + token`); OAuth queda fuera de este corte. La política
+  `skip`/`overwrite` pregunta antes de pisar un servidor existente y devuelve el
+  resultado por entrada.
+- Si la config global es `opencode.jsonc`, antes de reescribirla se guarda
+  `<ruta>.bak` y se avisa de que se pierden comentarios y formato. Un JSON
+  inválido no se pisa: el comando devuelve error y deja el fichero intacto.
+- Las fuentes persisten en `<appdata>/mcp-catalog-sources.json`; la primera
+  lectura siembra la integrada. Tras instalar se recarga la biblioteca. El
+  contexto del workspace incluye los MCPs en su huella, así que la UI ofrece
+  «Reiniciar workspace» (stop + start) cuando hay uno activo; si no lo hay, solo
+  avisa de que se cargarán al arrancar el siguiente.
+
 ### Plataforma, release y seguridad
 
 - Tauri 2.13.0, Rust estable (1.100.1 en la auditoría), opencode v2 (probado
@@ -313,10 +340,11 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
 3. **Verificación manual de la suspensión** (V-SUSP-01) y, si se pide, GC
    automático. La suspensión está entregada; el GC sigue siendo manual.
 4. **Huecos de producto conscientes**: OAuth de MCPs remotos desde la UI, logs
-   en la UI y empaquetar opencode como sidecar. El catálogo de skills queda
-   entregado con fuentes Git; no se añade un catálogo por API HTTP. Fuera de
-   alcance: tareas programadas (#16), acceso remoto y móvil, voz, walkthrough
-   del diff y marketplace de templates.
+   en la UI y empaquetar opencode como sidecar. El catálogo de skills entrega el
+   listado por defecto y fuentes Git añadibles; el catálogo de MCPs entrega el
+   listado integrado, fuentes JSON e instalación con auth `none`/`token`. No se
+   añade un catálogo por API HTTP. Fuera de alcance: tareas programadas (#16),
+   acceso remoto y móvil, voz, walkthrough del diff y marketplace de templates.
 
 ## Verificación
 
@@ -330,9 +358,9 @@ cargo test --locked
 cargo clippy --all-targets --locked -- -D warnings
 ```
 
-Última puerta registrada (2026-12-08, `feature/catalogo-skills`):
-`pnpm check` 976 tests en 106 ficheros, `pnpm build` correcto con chunk inicial
-**407,67 kB / 515 kB**, `cargo test --locked` 164 pasan y 3 ignorados y
+Última puerta registrada (2026-12-08, `feature/catalogo-mcps`):
+`pnpm check` 1001 tests en 109 ficheros, `pnpm build` correcto con chunk inicial
+**411,12 kB / 515 kB**, `cargo test --locked` 174 pasan y 3 ignorados y
 `cargo clippy --all-targets --locked -- -D warnings` limpio. `pnpm audit` y
 `cargo audit` sin vulnerabilidades (4 crates *unmaintained* sin fix); `pnpm
 analyze` se comprobó en el mantenimiento del 2026-11-30 con
