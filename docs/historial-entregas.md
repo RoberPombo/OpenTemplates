@@ -1374,5 +1374,5 @@ Rama `feature/catalogo-skills` desde `develop` `7eced82` (PR #139). [PR
   y symlinks).
 
 Gate: `pnpm check` 976 tests en 106 ficheros; `pnpm build` con chunk inicial
-**407,67 kB (119,53 kB gzip) / 515**; `cargo test --locked` 163 pasan + 3
+**407,67 kB (119,53 kB gzip) / 515**; `cargo test --locked` 164 pasan + 3
 ignorados; `clippy -D warnings` limpio.

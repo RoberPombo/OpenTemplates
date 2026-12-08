@@ -332,7 +332,7 @@ cargo clippy --all-targets --locked -- -D warnings
 
 Última puerta registrada (2026-12-08, `feature/catalogo-skills`):
 `pnpm check` 976 tests en 106 ficheros, `pnpm build` correcto con chunk inicial
-**407,67 kB / 515 kB**, `cargo test --locked` 163 pasan y 3 ignorados y
+**407,67 kB / 515 kB**, `cargo test --locked` 164 pasan y 3 ignorados y
 `cargo clippy --all-targets --locked -- -D warnings` limpio. `pnpm audit` y
 `cargo audit` sin vulnerabilidades (4 crates *unmaintained* sin fix); `pnpm
 analyze` se comprobó en el mantenimiento del 2026-11-30 con

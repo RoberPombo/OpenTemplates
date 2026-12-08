@@ -92,7 +92,7 @@ voz, walkthrough del diff y marketplace de templates
 
 - `pnpm check`: typecheck, lint, formato y **976 tests** en 106 ficheros.
 - `pnpm build` correcto; chunk inicial **407,67 kB / 515 kB**.
-- `cargo test --locked`: **163 pasan, 3 ignorados**. El ignorado de suspensión
+- `cargo test --locked`: **164 pasan, 3 ignorados**. El ignorado de suspensión
   real (`suspende_y_reanuda_con_opencode_real`) también pasó ejecutado a mano.
 - `cargo clippy --all-targets --locked -- -D warnings`: limpio.
 
