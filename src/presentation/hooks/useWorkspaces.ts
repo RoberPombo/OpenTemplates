@@ -328,6 +328,11 @@ export function useWorkspaces() {
     if (warnings.length > 0) setNotice(warnings.join(" · "));
   }, []);
 
+  /** Recarga la biblioteca global sin rehacer bootstrap (p. ej. tras instalar una skill). */
+  const refreshLibrary = useCallback(async () => {
+    setLibrary(await root.library.library());
+  }, [root]);
+
   /** Actualiza un solo worktree a la revisión actual del perfil del repo. */
   const updateProfile = useCallback(
     async (id: string) => {
@@ -398,6 +403,7 @@ export function useWorkspaces() {
     updateProfile,
     profileCreated,
     created,
+    refreshLibrary,
     setNotice,
     setRepos,
     setProfiles,

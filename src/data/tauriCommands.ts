@@ -21,6 +21,12 @@ import type { GitHubIssue } from "../domain/features/issue";
 import type { PreviewProbe } from "../domain/preview/preview";
 import type { PreviewProxySession } from "../domain/preview/element";
 import type {
+  CatalogInstallPolicy,
+  CatalogInstallResult,
+  CatalogSkill,
+  SkillCatalogSource,
+} from "../domain/catalog/skillCatalog";
+import type {
   AppSettings,
   Bootstrap,
   BootstrapDetection,
@@ -47,6 +53,18 @@ export const api = {
   listMcps: () => invoke<McpInfo[]>("list_mcps"),
   listSkills: (projectPath?: string | null) =>
     invoke<SkillInfo[]>("list_skills", { projectPath: projectPath ?? null }),
+
+  skillCatalogSources: () => invoke<SkillCatalogSource[]>("skill_catalog_sources"),
+  saveSkillCatalogSources: (sources: SkillCatalogSource[]) =>
+    invoke<SkillCatalogSource[]>("save_skill_catalog_sources", { sources }),
+  restoreSkillCatalogSources: () => invoke<SkillCatalogSource[]>("restore_skill_catalog_sources"),
+  skillCatalogScan: (source: SkillCatalogSource) =>
+    invoke<CatalogSkill[]>("skill_catalog_scan", { source }),
+  skillCatalogInstall: (
+    source: SkillCatalogSource,
+    subpaths: string[],
+    policy: CatalogInstallPolicy,
+  ) => invoke<CatalogInstallResult[]>("skill_catalog_install", { source, subpaths, policy }),
 
   listRepos: () => invoke<Repo[]>("list_repos"),
   addRepo: (path: string) => invoke<Repo>("add_repo", { path }),

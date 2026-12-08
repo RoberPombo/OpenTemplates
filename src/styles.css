@@ -5134,6 +5134,10 @@ p {
   overflow-y: auto;
 }
 
+.catalog-result-line {
+  display: block;
+}
+
 .settings-detail-head {
   display: flex;
   align-items: flex-start;

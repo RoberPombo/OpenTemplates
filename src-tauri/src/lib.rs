@@ -21,6 +21,7 @@ mod profiles;
 mod resources;
 mod runner;
 mod server;
+mod skill_catalog;
 mod state;
 mod store;
 
@@ -100,6 +101,11 @@ pub fn run() {
             feature_runner::stop_feature_runner,
             feature_runner::feature_instructions,
             feature_runner::save_feature_instructions,
+            skill_catalog::skill_catalog_sources,
+            skill_catalog::save_skill_catalog_sources,
+            skill_catalog::restore_skill_catalog_sources,
+            skill_catalog::skill_catalog_scan,
+            skill_catalog::skill_catalog_install,
             commands::list_profiles,
             commands::save_profile,
             commands::duplicate_profile,

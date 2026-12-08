@@ -7,6 +7,7 @@ import { ProfilesSection, ReposSection, SystemSection } from "./SettingsLibraryS
 import { ContextsSection } from "./settings/ContextsSection";
 import { McpsSection } from "./settings/McpsSection";
 import { SkillsSection } from "./settings/SkillsSection";
+import { SkillCatalogSection } from "./settings/SkillCatalogSection";
 import {
   APPLY_SECTIONS,
   NAV_GROUPS,
@@ -39,6 +40,8 @@ type Props = {
   onReposChanged: (repos: Repo[]) => void;
   onProfilesChanged: (profiles: ProfileManifest[]) => void;
   onSubprofilesChanged?: (subprofiles: Subprofile[]) => void;
+  /** Recarga la biblioteca global, p. ej. tras instalar una skill del catálogo. */
+  onLibraryChanged?: () => void | Promise<void>;
   onUpdateWorkspaceProfile?: (id: string) => Promise<unknown>;
   onWorktreesRootChanged: (root: string) => void;
   shortcutOverrides?: ShortcutOverrides;
@@ -86,6 +89,7 @@ export function SettingsDialog({
   onReposChanged,
   onProfilesChanged,
   onSubprofilesChanged = NOOP,
+  onLibraryChanged,
   onUpdateWorkspaceProfile,
   onWorktreesRootChanged,
   shortcutOverrides = {},
@@ -103,6 +107,7 @@ export function SettingsDialog({
     notificationsEnabled(root.preferences.get(prefKeys.notifications)),
   );
   const [notificationError, setNotificationError] = useState<string | null>(null);
+  const [libraryRevision, setLibraryRevision] = useState(0);
 
   const {
     mcps,
@@ -133,11 +138,16 @@ export function SettingsDialog({
     clearFeedback,
     apply,
     reapply,
-  } = useWorkspaceSettingsForm({ workspace, client, onWorkspaceUpdated });
+  } = useWorkspaceSettingsForm({ workspace, client, onWorkspaceUpdated, libraryRevision });
 
   // Sin workspace no hay secciones que dependan de él: la sección efectiva es
   // apariencia aunque la seleccionada siga apuntando a una sección de workspace.
   const activeSection = !workspace && isWorkspaceSection(section) ? "appearance" : section;
+
+  async function libraryChanged() {
+    setLibraryRevision((prev) => prev + 1);
+    await onLibraryChanged?.();
+  }
 
   async function toggleNotifications() {
     setNotificationError(null);
@@ -428,6 +438,8 @@ export function SettingsDialog({
               onProfilesChanged={onProfilesChanged}
               onUpdateWorkspaceProfile={onUpdateWorkspaceProfile}
             />
+          ) : activeSection === "catalog" ? (
+            <SkillCatalogSection onLibraryChanged={libraryChanged} />
           ) : (
             <SystemSection
               worktreesRoot={worktreesRoot}

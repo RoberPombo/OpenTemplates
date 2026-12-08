@@ -1348,3 +1348,31 @@ hace **más de 3 días**; Dependabot mantiene su cooldown de 7.
   `cargo test --locked` 157 pasan + 3 ignorados; `clippy -D warnings` limpio;
   `pnpm audit` y `cargo audit` sin vulnerabilidades (4 crates *unmaintained* sin
   fix).
+
+## Catálogo de skills (2026-12-08)
+
+Rama `feature/catalogo-skills` desde `develop` `7eced82` (PR #139). [PR
+#140](https://github.com/RoberPombo/OpenTemplates/pull/140). Sin release.
+
+- **Ajustes → Biblioteca → Catálogo de skills**: fuentes Git por defecto
+  (`openai/skills`, `anthropics/skills`, `cloudflare/skills`) y fuentes propias
+  con nombre, repo y subcarpeta. Se pueden quitar y restaurar las de por defecto.
+- **Escaneo explícito**: clon superficial con timeout de 120 s, búsqueda de
+  `SKILL.md` hasta 4 niveles y lectura de `name`/`description` del frontmatter.
+  Sin frontmatter se usa el nombre de la carpeta. Sin caché en este corte.
+- **Instalación** en `~/.config/opencode/skills/<id>` con política
+  `skip`/`overwrite` y confirmación si la skill ya existe. Se rechazan rutas
+  absolutas, `..`, enlaces simbólicos y ficheros fuera de la skill; límites de
+  8 MB y 500 ficheros. El repo solo se lee: nunca se ejecuta su contenido.
+- **Persistencia** en `<appdata>/skill-catalogs.json`; la primera lectura siembra
+  las fuentes por defecto. Tras instalar se recarga la biblioteca, así que la
+  skill aparece sin reiniciar la app.
+- **Fuera de este corte**: MCPs, plugins, extensiones, catálogo por API HTTP y
+  caché de clones.
+- Tests de dominio, casos de uso, bridge Tauri, UI y Rust con un repo git local
+  de fixture (escaneo, frontmatter ausente, conflicto, sobrescritura, traversal
+  y symlinks).
+
+Gate: `pnpm check` 976 tests en 106 ficheros; `pnpm build` con chunk inicial
+**407,67 kB (119,53 kB gzip) / 515**; `cargo test --locked` 164 pasan + 3
+ignorados; `clippy -D warnings` limpio.

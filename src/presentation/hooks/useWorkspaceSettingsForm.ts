@@ -18,12 +18,15 @@ export type UseWorkspaceSettingsFormInput = {
   workspace?: Workspace | null;
   client?: ChatGateway | null;
   onWorkspaceUpdated?: (workspace: Workspace, warnings: string[]) => void;
+  /** Sube cuando se instala una skill del catálogo para recargar la lista. */
+  libraryRevision?: number;
 };
 
 export function useWorkspaceSettingsForm({
   workspace,
   client,
   onWorkspaceUpdated,
+  libraryRevision = 0,
 }: UseWorkspaceSettingsFormInput) {
   const root = useAppContext();
   const [mcps, setMcps] = useState<McpInfo[]>([]);
@@ -75,7 +78,8 @@ export function useWorkspaceSettingsForm({
     return () => {
       alive = false;
     };
-  }, [root, workspacePath]);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- recarga el catálogo al instalar una skill
+  }, [root, workspacePath, libraryRevision]);
 
   useEffect(() => {
     let alive = true;

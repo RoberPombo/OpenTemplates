@@ -1,8 +1,9 @@
 # Estado del plan de paridad con OpenChamber / OpenCode Desktop
 
-Instantánea para retomar el trabajo sin releer sesiones. Actualizada: 2026-12-02,
-sobre `develop` en `85c58b8` (PR #132 mergeado), más la suspensión de contextos
-inactivos en `feature/suspension-contextos`; versión `0.2.2`.
+Instantánea para retomar el trabajo sin releer sesiones. Actualizada: 2026-12-08,
+sobre `develop` en `7eced82` (PR #139), más el catálogo de skills en
+`feature/catalogo-skills` ([PR
+#140](https://github.com/RoberPombo/OpenTemplates/pull/140)); versión `0.2.2`.
 
 **Paridad funcional cerrada y verificación manual previa en PASS**: las 15
 features de las fases 1 y 2 están entregadas y mergeadas en `develop`, y el
@@ -38,8 +39,9 @@ paridad): contextos por huella y perfiles (#60), coordinador de features (#62),
 ajustes unificados (#63), sesiones por step (#116), borrado de features (#117),
 candidatos de bootstrap (#118), issues de GitHub en el alta (#119), archivar
 sesiones (#121), reparar workspaces `missing` (#122), alta rápida de perfiles
-(#123), GC manual de contextos (#124) y suspensión de contextos inactivos
-(`feature/suspension-contextos`). El detalle de cada una está en el historial.
+(#123), GC manual de contextos (#124), suspensión de contextos inactivos
+(`feature/suspension-contextos`) y catálogo de skills con fuentes Git
+(`feature/catalogo-skills`). El detalle de cada una está en el historial.
 
 Decisiones que conviene no reabrir sin motivo:
 
@@ -73,9 +75,11 @@ Decisiones que conviene no reabrir sin motivo:
    entregada y cubierta por tests; falta el escenario con app y `opencode` reales.
    El resto del checklist anterior ya está en PASS. El GC sigue siendo manual y
    no hay recolección automática.
-4. **Huecos de producto conscientes**: OAuth de MCPs remotos desde la UI,
-   catálogos HTTP de skills, logs en la UI y empaquetar opencode como sidecar.
-   La fase 2 del preview (screenshot, consola y HMR) no está autorizada.
+4. **Huecos de producto conscientes**: OAuth de MCPs remotos desde la UI, logs
+   en la UI y empaquetar opencode como sidecar. El catálogo de skills ya
+   entrega el listado por defecto, fuentes Git añadibles e instalación en la
+   biblioteca global; no se añade catálogo por API HTTP. La fase 2 del preview
+   (screenshot, consola y HMR) no está autorizada.
 
 Fuera de alcance a propósito: tareas programadas (#16), acceso remoto y móvil,
 voz, walkthrough del diff y marketplace de templates
@@ -84,11 +88,11 @@ voz, walkthrough del diff y marketplace de templates
 
 ## Puerta y verificación
 
-Última puerta registrada (2026-12-02, `feature/suspension-contextos`):
+Última puerta registrada (2026-12-08, `feature/catalogo-skills`):
 
-- `pnpm check`: typecheck, lint, formato y **927 tests** en 97 ficheros.
-- `pnpm build` correcto; chunk inicial **410,90 kB / 515 kB**.
-- `cargo test --locked`: **147 pasan, 3 ignorados**. El ignorado de suspensión
+- `pnpm check`: typecheck, lint, formato y **976 tests** en 106 ficheros.
+- `pnpm build` correcto; chunk inicial **407,67 kB / 515 kB**.
+- `cargo test --locked`: **164 pasan, 3 ignorados**. El ignorado de suspensión
   real (`suspende_y_reanuda_con_opencode_real`) también pasó ejecutado a mano.
 - `cargo clippy --all-targets --locked -- -D warnings`: limpio.
 
