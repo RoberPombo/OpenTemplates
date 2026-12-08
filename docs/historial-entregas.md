@@ -32,6 +32,7 @@ PR y su fecha; no se reescribe el pasado salvo que una afirmación sea falsa.
 | #128 | Auditoría de seguridad y dependencias (2026-11-29) | [Auditoría de seguridad](#estado-tras-auditoría-de-seguridad-y-dependencias-2026-11-29) |
 | #138 | Mantenimiento de dependencias (2026-12-07) | [Mantenimiento](#mantenimiento-de-dependencias-2026-12-07) |
 | #141 | Catálogo de MCPs con fuentes JSON | [Catálogo de MCPs](#catálogo-de-mcps-2026-12-08) |
+| #142 | Catálogo de plugins con fuentes JSON | [Catálogo de plugins](#catálogo-de-plugins-2026-12-08) |
 
 ## Plan original (histórico)
 
@@ -1408,4 +1409,38 @@ Rama `feature/catalogo-mcps` desde `develop` `b060c43` (PR #140). [PR
 
 Gate: `pnpm check` 1001 tests en 109 ficheros; `pnpm build` con chunk inicial
 **411,12 kB (121,46 kB gzip) / 515**; `cargo test --locked` 174 pasan + 3
+ignorados; `clippy -D warnings` limpio.
+
+## Catálogo de plugins (2026-12-08)
+
+Rama `feature/catalogo-plugins` desde `develop` `2cc28cf` (PR #141). [PR
+#142](https://github.com/RoberPombo/OpenTemplates/pull/142). Sin release.
+
+- **Ajustes → Biblioteca → Catálogo de plugins**: fuente integrada empaquetada
+  (`opencode-notify`, `opencode-wakatime`, `opencode-helicone-session`) y fuentes
+  añadidas por URL a un JSON `{ version: 1, plugins: [...] }`. Se pueden quitar y
+  restaurar la integrada.
+- **Escaneo explícito**: la fuente integrada no hace red; una URL se descarga
+  con timeout de 15 s y límite de 1 MB. Se validan id, package spec (npm,
+  scoped, versión o target git), homepage, categorías y duplicados.
+- **Instalación** de package specs en `plugins` de la config global de opencode.
+  La app no descarga ni ejecuta el código: opencode resuelve y cachea el paquete
+  al arrancar. Política `skip`/`overwrite`, con detección de strings y entradas
+  `{ "package": ... }` ya existentes.
+- **Clave de opencode v2**: la config materializada del workspace pasa a escribir
+  `plugins` (no la legada `plugin`) y limpia ambas claves de la config global.
+- **JSONC con red de seguridad**: copia `<ruta>.bak` antes de reescribir, aviso
+  visible de que se pierden comentarios y formato, y un JSON inválido nunca se
+  pisa.
+- **Persistencia** en `<appdata>/plugin-catalog-sources.json`; la primera lectura
+  siembra la fuente integrada. Tras instalar se recarga la biblioteca y se ofrece
+  reiniciar el workspace activo (stop + start).
+- **Fuera de este corte**: extensiones, OAuth, marketplace y auditoría del
+  código de los plugins; la UI avisa de que ejecutan código de terceros.
+- Tests de dominio, casos de uso, bridge Tauri, UI y Rust: parseo de fixtures,
+  fusión en `plugins`, colisión con string/objeto, copia del JSONC y
+  restauración de fuentes.
+
+Gate: `pnpm check` 1021 tests en 112 ficheros; `pnpm build` con chunk inicial
+**414,13 kB (121,77 kB gzip) / 515**; `cargo test --locked` 182 pasan + 3
 ignorados; `clippy -D warnings` limpio.

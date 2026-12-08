@@ -33,6 +33,12 @@ import type {
   McpInstallPolicy,
 } from "../domain/catalog/mcpCatalog";
 import type {
+  PluginCatalogEntry,
+  PluginCatalogInstallOutcome,
+  PluginCatalogSource,
+  PluginInstallPolicy,
+} from "../domain/catalog/pluginCatalog";
+import type {
   AppSettings,
   Bootstrap,
   BootstrapDetection,
@@ -83,6 +89,16 @@ export const api = {
     policy: McpInstallPolicy,
     tokens: Record<string, string>,
   ) => invoke<McpCatalogInstallOutcome>("mcp_catalog_install", { entries, policy, tokens }),
+
+  pluginCatalogSources: () => invoke<PluginCatalogSource[]>("plugin_catalog_sources"),
+  savePluginCatalogSources: (sources: PluginCatalogSource[]) =>
+    invoke<PluginCatalogSource[]>("save_plugin_catalog_sources", { sources }),
+  restorePluginCatalogSources: () =>
+    invoke<PluginCatalogSource[]>("restore_plugin_catalog_sources"),
+  pluginCatalogScan: (source: PluginCatalogSource) =>
+    invoke<PluginCatalogEntry[]>("plugin_catalog_scan", { source }),
+  pluginCatalogInstall: (entries: PluginCatalogEntry[], policy: PluginInstallPolicy) =>
+    invoke<PluginCatalogInstallOutcome>("plugin_catalog_install", { entries, policy }),
 
   listRepos: () => invoke<Repo[]>("list_repos"),
   addRepo: (path: string) => invoke<Repo>("add_repo", { path }),

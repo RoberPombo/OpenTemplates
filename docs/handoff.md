@@ -6,9 +6,9 @@ agrupa la configuración que opencode carga al arrancar (MCPs, skills, plugins e
 instrucciones) y sirve a todos los workspaces que producen la misma huella; los
 perfiles definen esa configuración por sesión.
 
-Última actualización: 2026-12-08, rama `feature/catalogo-mcps` desde `develop`
-en `b060c43` (PR #140): catálogo de MCPs con fuentes JSON ([PR
-#141](https://github.com/RoberPombo/OpenTemplates/pull/141)). La verificación manual
+Última actualización: 2026-12-08, rama `feature/catalogo-plugins` desde
+`develop` en `2cc28cf` (PR #141): catálogo de plugins con fuentes JSON ([PR
+#142](https://github.com/RoberPombo/OpenTemplates/pull/142)). La verificación manual
 anterior está en **PASS** (V-WAY, V-SEL, V-ARCH, V-PROF, V-KEY, V-TODO,
 V-GH-01, V-FEAT-01, V-GH-02, V-GC-01 y V-RACE-01); V-SUSP-01 queda como
 escenario manual nuevo. Versión `0.2.2`.
@@ -251,6 +251,34 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
   «Reiniciar workspace» (stop + start) cuando hay uno activo; si no lo hay, solo
   avisa de que se cargarán al arrancar el siguiente.
 
+### Catálogo de plugins
+
+- Ajustes → Biblioteca → «Catálogo de plugins». La fuente integrada viene
+  empaquetada en Rust (`opencode-notify`, `opencode-wakatime`,
+  `opencode-helicone-session`); las fuentes añadidas son URLs a un JSON
+  `{ version: 1, plugins: [...] }` con nombre opcional. «Restaurar» vuelve a la
+  integrada y «Quitar» elimina una fuente sin tocar los plugins instalados.
+- El escaneo se pide explícitamente. La fuente integrada no toca la red; una URL
+  se descarga con timeout de 15 s y límite de 1 MB. Cada entrada declara `id`,
+  nombre, descripción, `package` (npm, scoped, con versión o target git),
+  homepage y categorías. Se validan ids y package specs, y se rechazan
+  duplicados.
+- Instalar añade el package spec a `plugins` de la config global de opencode; la
+  app no descarga ni ejecuta el código, opencode resuelve y cachea el paquete al
+  arrancar. La UI avisa de que los plugins ejecutan código de terceros. La
+  política `skip`/`overwrite` distingue strings y entradas `{ "package": ... }`
+  ya existentes, y devuelve el resultado por entrada.
+- La config materializada del workspace usa la clave `plugins` de opencode v2
+  (no la legada `plugin`), tanto para los plugins del perfil como para los
+  instalados globalmente.
+- Si la config global es `opencode.jsonc`, antes de reescribirla se guarda
+  `<ruta>.bak` y se avisa de que se pierden comentarios y formato. Un JSON
+  inválido no se pisa: el comando devuelve error y deja el fichero intacto.
+- Las fuentes persisten en `<appdata>/plugin-catalog-sources.json`; la primera
+  lectura siembra la integrada. Tras instalar se recarga la biblioteca y se
+  ofrece reiniciar el workspace activo (stop + start) porque los plugins forman
+  parte de la base del contexto; si no hay workspace activo, solo avisa.
+
 ### Plataforma, release y seguridad
 
 - Tauri 2.13.0, Rust estable (1.100.1 en la auditoría), opencode v2 (probado
@@ -340,11 +368,11 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
 3. **Verificación manual de la suspensión** (V-SUSP-01) y, si se pide, GC
    automático. La suspensión está entregada; el GC sigue siendo manual.
 4. **Huecos de producto conscientes**: OAuth de MCPs remotos desde la UI, logs
-   en la UI y empaquetar opencode como sidecar. El catálogo de skills entrega el
-   listado por defecto y fuentes Git añadibles; el catálogo de MCPs entrega el
-   listado integrado, fuentes JSON e instalación con auth `none`/`token`. No se
-   añade un catálogo por API HTTP. Fuera de alcance: tareas programadas (#16),
-   acceso remoto y móvil, voz, walkthrough del diff y marketplace de templates.
+   en la UI y empaquetar opencode como sidecar. Los catálogos entregan skills con
+   fuentes Git, MCPs con fuentes JSON e instalación `none`/`token`, y plugins con
+   fuentes JSON e instalación de package specs. No se añade catálogo por API HTTP.
+   Fuera de alcance: tareas programadas (#16), acceso remoto y móvil, voz,
+   walkthrough del diff y marketplace de templates.
 
 ## Verificación
 
@@ -358,9 +386,9 @@ cargo test --locked
 cargo clippy --all-targets --locked -- -D warnings
 ```
 
-Última puerta registrada (2026-12-08, `feature/catalogo-mcps`):
-`pnpm check` 1001 tests en 109 ficheros, `pnpm build` correcto con chunk inicial
-**411,12 kB / 515 kB**, `cargo test --locked` 174 pasan y 3 ignorados y
+Última puerta registrada (2026-12-08, `feature/catalogo-plugins`):
+`pnpm check` 1021 tests en 112 ficheros, `pnpm build` correcto con chunk inicial
+**414,13 kB / 515 kB**, `cargo test --locked` 182 pasan y 3 ignorados y
 `cargo clippy --all-targets --locked -- -D warnings` limpio. `pnpm audit` y
 `cargo audit` sin vulnerabilidades (4 crates *unmaintained* sin fix); `pnpm
 analyze` se comprobó en el mantenimiento del 2026-11-30 con

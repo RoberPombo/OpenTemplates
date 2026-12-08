@@ -16,6 +16,7 @@ export type SettingsSectionId =
   | "profiles"
   | "catalog"
   | "mcp-catalog"
+  | "plugin-catalog"
   | "contexts"
   | "system";
 
@@ -32,6 +33,7 @@ type IconName =
   | "repos"
   | "profiles"
   | "contexts"
+  | "plugins"
   | "system";
 
 const ICONS: Record<IconName, ReactNode> = {
@@ -101,6 +103,12 @@ const ICONS: Record<IconName, ReactNode> = {
       <path d="m3 12 9 5 9-5M3 17l9 5 9-5" />
     </>
   ),
+  plugins: (
+    <>
+      <path d="M8 3h8v4a2 2 0 0 0 4 0V3h1v8h-4a2 2 0 0 1 0-4h4" />
+      <path d="M8 3v4a2 2 0 0 1-4 0V3H3v8h4a2 2 0 0 0 0 4H3v6h8v-4a2 2 0 0 1 4 0v4h6v-6h-4a2 2 0 0 0 0-4h4V3" />
+    </>
+  ),
   contexts: (
     <>
       <rect x="3" y="4" width="18" height="6" rx="1.5" />
@@ -150,6 +158,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { id: "profiles", label: "Perfiles", icon: "profiles" },
       { id: "catalog", label: "Catálogo de skills", icon: "skills" },
       { id: "mcp-catalog", label: "Catálogo de MCPs", icon: "mcps" },
+      { id: "plugin-catalog", label: "Catálogo de plugins", icon: "plugins" },
     ],
   },
   {

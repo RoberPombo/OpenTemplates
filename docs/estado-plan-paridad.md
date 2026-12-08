@@ -1,9 +1,9 @@
 # Estado del plan de paridad con OpenChamber / OpenCode Desktop
 
 Instantánea para retomar el trabajo sin releer sesiones. Actualizada: 2026-12-08,
-sobre `develop` en `b060c43` (PR #140), más el catálogo de MCPs en
-`feature/catalogo-mcps` ([PR
-#141](https://github.com/RoberPombo/OpenTemplates/pull/141)); versión `0.2.2`.
+sobre `develop` en `2cc28cf` (PR #141), más el catálogo de plugins en
+`feature/catalogo-plugins` ([PR
+#142](https://github.com/RoberPombo/OpenTemplates/pull/142)); versión `0.2.2`.
 
 **Paridad funcional cerrada y verificación manual previa en PASS**: las 15
 features de las fases 1 y 2 están entregadas y mergeadas en `develop`, y el
@@ -41,8 +41,9 @@ candidatos de bootstrap (#118), issues de GitHub en el alta (#119), archivar
 sesiones (#121), reparar workspaces `missing` (#122), alta rápida de perfiles
 (#123), GC manual de contextos (#124), suspensión de contextos inactivos
 (`feature/suspension-contextos`), catálogo de skills con fuentes Git
-(`feature/catalogo-skills`) y catálogo de MCPs con fuentes JSON
-(`feature/catalogo-mcps`). El detalle de cada una está en el historial.
+(`feature/catalogo-skills`), catálogo de MCPs con fuentes JSON
+(`feature/catalogo-mcps`) y catálogo de plugins con fuentes JSON
+(`feature/catalogo-plugins`). El detalle de cada una está en el historial.
 
 Decisiones que conviene no reabrir sin motivo:
 
@@ -77,12 +78,11 @@ Decisiones que conviene no reabrir sin motivo:
    El resto del checklist anterior ya está en PASS. El GC sigue siendo manual y
    no hay recolección automática.
 4. **Huecos de producto conscientes**: OAuth de MCPs remotos desde la UI, logs
-   en la UI y empaquetar opencode como sidecar. El catálogo de skills ya
-   entrega el listado por defecto, fuentes Git añadibles e instalación en la
-   biblioteca global; el catálogo de MCPs entrega el listado integrado, fuentes
-   JSON e instalación en la config global con auth `none`/`token`. No se añade
-   catálogo por API HTTP; OAuth sigue fuera. La fase 2 del preview (screenshot,
-   consola y HMR) no está autorizada.
+   en la UI y empaquetar opencode como sidecar. Los catálogos entregan skills con
+   fuentes Git, MCPs con fuentes JSON e instalación `none`/`token`, y plugins con
+   fuentes JSON e instalación de package specs. No se añade catálogo por API
+   HTTP; OAuth sigue fuera. La fase 2 del preview (screenshot, consola y HMR) no
+   está autorizada.
 
 Fuera de alcance a propósito: tareas programadas (#16), acceso remoto y móvil,
 voz, walkthrough del diff y marketplace de templates
@@ -91,11 +91,11 @@ voz, walkthrough del diff y marketplace de templates
 
 ## Puerta y verificación
 
-Última puerta registrada (2026-12-08, `feature/catalogo-mcps`):
+Última puerta registrada (2026-12-08, `feature/catalogo-plugins`):
 
-- `pnpm check`: typecheck, lint, formato y **1001 tests** en 109 ficheros.
-- `pnpm build` correcto; chunk inicial **411,12 kB / 515 kB**.
-- `cargo test --locked`: **174 pasan, 3 ignorados**. El ignorado de suspensión
+- `pnpm check`: typecheck, lint, formato y **1021 tests** en 112 ficheros.
+- `pnpm build` correcto; chunk inicial **414,13 kB / 515 kB**.
+- `cargo test --locked`: **182 pasan, 3 ignorados**. El ignorado de suspensión
   real (`suspende_y_reanuda_con_opencode_real`) también pasó ejecutado a mano.
 - `cargo clippy --all-targets --locked -- -D warnings`: limpio.
 

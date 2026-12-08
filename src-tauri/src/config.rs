@@ -123,11 +123,9 @@ pub fn render_config(
             "agent",
             "commands",
             "plugins",
+            "plugin",
         ] {
             obj.remove(key);
-        }
-        if lock.is_some() {
-            obj.remove("plugin");
         }
         obj.entry("$schema")
             .or_insert_with(|| json!("https://opencode.ai/config.json"));
@@ -292,7 +290,7 @@ pub fn render_config(
     if let Some(lock) = lock {
         let paths: Vec<String> = lock.plugins.iter().map(|p| p.path.clone()).collect();
         if !paths.is_empty() {
-            root["plugin"] = json!(paths);
+            root["plugins"] = json!(paths);
         }
     }
 
@@ -852,7 +850,7 @@ mod tests {
         assert_eq!(config["model"], "frozen/model");
         assert_eq!(config["tools"]["bash"], false);
         assert_eq!(config["skills"], json!(["/tpl/skills"]));
-        assert_eq!(config["plugin"], json!(["/tpl/plugins/guard.ts"]));
+        assert_eq!(config["plugins"], json!(["/tpl/plugins/guard.ts"]));
         let permissions = config["permissions"].as_array().unwrap();
         assert!(
             permissions

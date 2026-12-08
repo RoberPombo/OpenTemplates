@@ -13,12 +13,14 @@ import {
   TauriProfileGateway,
   TauriSkillCatalogGateway,
   TauriMcpCatalogGateway,
+  TauriPluginCatalogGateway,
   TauriWorkspaceGateway,
 } from "../data/TauriGateways";
 import { LocalStoragePreferences } from "../data/LocalStoragePreferences";
 import { CompositionRoot } from "../CompositionRoot";
 import type { ProfileManifest } from "../types";
 import type { McpCatalogEntry } from "../domain/catalog/mcpCatalog";
+import type { PluginCatalogEntry } from "../domain/catalog/pluginCatalog";
 import { makeWorkspace } from "../tests/fakes";
 
 beforeEach(() => {
@@ -111,6 +113,31 @@ describe("TauriGateways — mapeo de comandos y argumentos", () => {
     });
     await mcpCatalog.restoreDefaults();
     expect(invoke).toHaveBeenCalledWith("restore_mcp_catalog_sources");
+    const pluginCatalog = new TauriPluginCatalogGateway();
+    const pluginSource = { id: "default", name: "Catálogo integrado", url: null, addedAt: 1 };
+    const pluginEntry = {
+      id: "notify",
+      name: "Notify",
+      description: "",
+      packageSpec: "opencode-notify",
+      homepage: null,
+      categories: [],
+      sourceId: "default",
+      installed: false,
+    } satisfies PluginCatalogEntry;
+    await pluginCatalog.save([pluginSource]);
+    expect(invoke).toHaveBeenCalledWith("save_plugin_catalog_sources", {
+      sources: [pluginSource],
+    });
+    await pluginCatalog.scan(pluginSource);
+    expect(invoke).toHaveBeenCalledWith("plugin_catalog_scan", { source: pluginSource });
+    await pluginCatalog.install([pluginEntry], "overwrite");
+    expect(invoke).toHaveBeenCalledWith("plugin_catalog_install", {
+      entries: [pluginEntry],
+      policy: "overwrite",
+    });
+    await pluginCatalog.restoreDefaults();
+    expect(invoke).toHaveBeenCalledWith("restore_plugin_catalog_sources");
     await new TauriResourcesGateway().usage(42);
     expect(invoke).toHaveBeenCalledWith("resources", { pid: 42 });
     await new TauriBootstrapGateway().bootstrap();
