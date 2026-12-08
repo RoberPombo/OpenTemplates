@@ -15,6 +15,7 @@ mod issue;
 mod library;
 mod mcp_catalog;
 mod model;
+mod plugin_catalog;
 mod preview;
 mod preview_proxy;
 mod process;
@@ -112,6 +113,11 @@ pub fn run() {
             mcp_catalog::restore_mcp_catalog_sources,
             mcp_catalog::mcp_catalog_scan,
             mcp_catalog::mcp_catalog_install,
+            plugin_catalog::plugin_catalog_sources,
+            plugin_catalog::save_plugin_catalog_sources,
+            plugin_catalog::restore_plugin_catalog_sources,
+            plugin_catalog::plugin_catalog_scan,
+            plugin_catalog::plugin_catalog_install,
             commands::list_profiles,
             commands::save_profile,
             commands::duplicate_profile,

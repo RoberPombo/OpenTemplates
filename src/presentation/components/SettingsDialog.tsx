@@ -9,6 +9,7 @@ import { McpsSection } from "./settings/McpsSection";
 import { SkillsSection } from "./settings/SkillsSection";
 import { SkillCatalogSection } from "./settings/SkillCatalogSection";
 import { McpCatalogSection } from "./settings/McpCatalogSection";
+import { PluginCatalogSection } from "./settings/PluginCatalogSection";
 import {
   APPLY_SECTIONS,
   NAV_GROUPS,
@@ -446,6 +447,11 @@ export function SettingsDialog({
             <SkillCatalogSection onLibraryChanged={libraryChanged} />
           ) : activeSection === "mcp-catalog" ? (
             <McpCatalogSection
+              onLibraryChanged={libraryChanged}
+              onRestartWorkspace={onRestartWorkspace}
+            />
+          ) : activeSection === "plugin-catalog" ? (
+            <PluginCatalogSection
               onLibraryChanged={libraryChanged}
               onRestartWorkspace={onRestartWorkspace}
             />
