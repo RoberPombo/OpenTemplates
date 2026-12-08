@@ -7,7 +7,8 @@ instrucciones) y sirve a todos los workspaces que producen la misma huella; los
 perfiles definen esa configuración por sesión.
 
 Última actualización: 2026-12-08, rama `feature/catalogo-skills` desde `develop`
-en `7eced82` (PR #139): catálogo de skills con fuentes Git. La verificación manual
+en `7eced82` (PR #139): catálogo de skills con fuentes Git ([PR
+#140](https://github.com/RoberPombo/OpenTemplates/pull/140)). La verificación manual
 anterior está en **PASS** (V-WAY, V-SEL, V-ARCH, V-PROF, V-KEY, V-TODO,
 V-GH-01, V-FEAT-01, V-GH-02, V-GC-01 y V-RACE-01); V-SUSP-01 queda como
 escenario manual nuevo. Versión `0.2.2`.

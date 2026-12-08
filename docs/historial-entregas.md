@@ -1351,8 +1351,8 @@ hace **más de 3 días**; Dependabot mantiene su cooldown de 7.
 
 ## Catálogo de skills (2026-12-08)
 
-Rama `feature/catalogo-skills` desde `develop` `7eced82` (PR #139). PR de esta
-entrega pendiente de abrir. Sin release.
+Rama `feature/catalogo-skills` desde `develop` `7eced82` (PR #139). [PR
+#140](https://github.com/RoberPombo/OpenTemplates/pull/140). Sin release.
 
 - **Ajustes → Biblioteca → Catálogo de skills**: fuentes Git por defecto
   (`openai/skills`, `anthropics/skills`, `cloudflare/skills`) y fuentes propias

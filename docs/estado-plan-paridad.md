@@ -2,7 +2,8 @@
 
 Instantánea para retomar el trabajo sin releer sesiones. Actualizada: 2026-12-08,
 sobre `develop` en `7eced82` (PR #139), más el catálogo de skills en
-`feature/catalogo-skills`; versión `0.2.2`.
+`feature/catalogo-skills` ([PR
+#140](https://github.com/RoberPombo/OpenTemplates/pull/140)); versión `0.2.2`.
 
 **Paridad funcional cerrada y verificación manual previa en PASS**: las 15
 features de las fases 1 y 2 están entregadas y mergeadas en `develop`, y el
