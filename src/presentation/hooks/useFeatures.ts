@@ -196,6 +196,22 @@ export function useFeatures(defaultProfileId: string | null = null) {
     [root, upsert],
   );
 
+  const saveAgentsLayer = useCallback(
+    async (
+      id: string,
+      scope: "global" | "root" | "target",
+      targetId: string | null,
+      content: string,
+    ): Promise<Feature> => {
+      setError(null);
+      const feature = await root.features.saveAgentsLayer(id, scope, targetId, content);
+      upsert(feature);
+      setNotice("Capa AGENTS.md guardada; se aplica al reiniciar el worktree.");
+      return feature;
+    },
+    [root, upsert],
+  );
+
   const updateTargetProfile = useCallback(
     async (id: string, targetId: string | null) => {
       setError(null);
@@ -484,6 +500,7 @@ export function useFeatures(defaultProfileId: string | null = null) {
     start,
     readInstructions,
     saveInstructions,
+    saveAgentsLayer,
     updateTargetProfile,
     provision,
     launchCoordinator,

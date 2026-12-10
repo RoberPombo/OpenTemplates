@@ -9,6 +9,9 @@ import type { FeatureProvisionOutcome } from "../features/provision";
 import type { FeatureDeleteOutcome, FeatureDeletePreview } from "../features/deletion";
 import type { BootstrapDetection } from "../../types";
 
+/** Capa AGENTS.md propia de la feature. */
+export type FeatureAgentsScope = "global" | "root" | "target";
+
 export interface FeatureGateway {
   list(): Promise<Feature[]>;
   /** Ficheros ignorados que parecen configuración local; solo rutas y tipo. */
@@ -37,4 +40,11 @@ export interface FeatureGateway {
   /** Instrucciones comunes a todos los worktrees de la feature. */
   instructions(id: string): Promise<string>;
   saveInstructions(id: string, content: string): Promise<Feature>;
+  /** Capa AGENTS.md de la feature: global, repo principal o un target. */
+  saveAgentsLayer(
+    id: string,
+    scope: FeatureAgentsScope,
+    targetId: string | null,
+    content: string,
+  ): Promise<Feature>;
 }

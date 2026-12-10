@@ -189,6 +189,7 @@ function addTarget(feature: Feature, request: DecompositionTargetRequest): Featu
     relativePath: details,
     scopes: uniqueScopes(request.scopes),
     bootstrap: [],
+    instructions: "",
   };
 }
 

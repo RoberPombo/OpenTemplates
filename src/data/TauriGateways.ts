@@ -49,7 +49,7 @@ import type { ResourcesGateway } from "../domain/repositories/ResourcesGateway";
 import type { ProfileGateway } from "../domain/repositories/ProfileGateway";
 import type { WorkspaceGateway } from "../domain/repositories/WorkspaceGateway";
 import type { ContextsGateway } from "../domain/repositories/ContextsGateway";
-import type { FeatureGateway } from "../domain/repositories/FeatureGateway";
+import type { FeatureGateway, FeatureAgentsScope } from "../domain/repositories/FeatureGateway";
 import type { Feature } from "../domain/features/model";
 import type { GitHubIssue } from "../domain/features/issue";
 import type {
@@ -289,6 +289,14 @@ export class TauriProfileGateway implements ProfileGateway {
     return call(api.saveProfileAgentsMd(id, content));
   }
 
+  globalAgentsMd(id: string): Promise<string> {
+    return call(api.profileGlobalAgentsMd(id));
+  }
+
+  saveGlobalAgentsMd(id: string, content: string): Promise<string> {
+    return call(api.saveProfileGlobalAgentsMd(id, content));
+  }
+
   listSubprofiles(): Promise<Subprofile[]> {
     return call(api.listSubprofiles());
   }
@@ -524,5 +532,14 @@ export class TauriFeatureGateway implements FeatureGateway {
 
   saveInstructions(id: string, content: string): Promise<Feature> {
     return call(api.saveFeatureInstructions(id, content));
+  }
+
+  saveAgentsLayer(
+    id: string,
+    scope: FeatureAgentsScope,
+    targetId: string | null,
+    content: string,
+  ): Promise<Feature> {
+    return call(api.saveFeatureAgentsLayer(id, scope, targetId, content));
   }
 }

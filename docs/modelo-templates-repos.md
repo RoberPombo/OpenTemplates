@@ -62,7 +62,7 @@ multiplicar procesos.
 
 | Capa | Contenido | ¿En la huella? | Dónde vive |
 |---|---|---|---|
-| Base del worktree | MCPs, plugins, allowlist de skills, AGENTS.md combinado (global + worktree + repo + issue) | **Sí** | config dir del contexto |
+| Base del worktree | MCPs, plugins, allowlist de skills, AGENTS.md combinado (global real + capa global del perfil + worktree + checkout + repo + subperfil + issue) | **Sí** | config dir del contexto |
 | Rol | agentes (prompt, modelo, permisos propios) y recorte por agente (skills y MCPs que ve) | No | `agents/` y `agents` de la config |
 | Brief | Objetivo de la sesión, issue, notas | No | Sesión |
 
@@ -131,7 +131,7 @@ se elige por sesión.
 <appdata>/contexts/<huella>/
 ├── xdg/opencode/
 │   ├── opencode.json          # base del worktree + recorte por agente
-│   ├── AGENTS.md              # combinado: global + worktree + repo + issue
+│   ├── AGENTS.md              # combinado: global + capas del perfil/feature + repo + checkout + issue
 │   ├── agents/                # symlinks: unión de agentes de los roles usados
 │   ├── commands/              # symlinks: globales + perfiles
 │   └── plugins/               # symlinks de los plugins seleccionados
@@ -179,9 +179,19 @@ se elige por sesión.
 - **Instrucciones del worktree**: capa propia entre las globales y las del repo.
   Se editan en Ajustes → Perfil → «Instrucciones del worktree» y sirven para los
   hechos y reglas de ese worktree, no para un rol concreto.
+- **Capa global de la plantilla**: `profiles/<id>/GLOBAL.md` se pinta después del
+  `AGENTS.md` global real y solo en los worktrees que usan ese perfil. Se edita en
+  Biblioteca → Perfiles → «AGENTS.md global de la plantilla»; no modifica el
+  `AGENTS.md` global del usuario ni los del repo.
 - **Feature**: `feature.instructions` es la capa común que se escribe en la base de
-  todos sus worktrees (raíz y targets). Se edita en la vista de la feature y se
-  aplica al reiniciar el coordinador o el paso.
+  todos sus worktrees (raíz y targets). Además, `feature.globalInstructions`,
+  `feature.root.instructions` y la capa de cada target se suman después de la capa
+  del perfil o subperfil correspondiente. Se editan en la vista de la feature
+  («Reglas de la plantilla») y se aplican al reiniciar el coordinador o el paso.
+  No escriben ningún `AGENTS.md` del checkout: el resto del equipo no las ve.
+- **Precedencia**: las capas del perfil y de la feature se pintan después de los
+  `AGENTS.md` del checkout para que puedan ajustar sus reglas sin editar los
+  ficheros del repo; el contenido del repo sigue entrando en la huella.
 - **Multirepo**: si hay raíz común, un solo proyecto y un solo `cwd` por worktree;
   las sesiones seleccionan qué subcarpetas entran en su brief. Si no hay raíz
   común, un proyecto por repo y servidores separados.

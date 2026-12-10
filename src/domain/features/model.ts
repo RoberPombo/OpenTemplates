@@ -53,6 +53,8 @@ export type FeatureRoot = {
   relativePath: string;
   /** Ficheros/dirs a traer del checkout principal al worktree. */
   bootstrap: BootstrapEntry[];
+  /** Capa AGENTS.md de la feature para el repo principal; `""` hereda la base. */
+  instructions: string;
 };
 
 export type FeatureTarget = {
@@ -70,6 +72,8 @@ export type FeatureTarget = {
   scopes: Scope[];
   /** Ficheros/dirs a traer del checkout principal al worktree. */
   bootstrap: BootstrapEntry[];
+  /** Capa AGENTS.md de la feature para este repo/subrepo; `""` hereda la base. */
+  instructions: string;
 };
 
 export type FeatureStep = {
@@ -97,6 +101,8 @@ export type Feature = {
   brief: string;
   /** Capa común al AGENTS.md de todos los worktrees de la feature. */
   instructions?: string;
+  /** Capa AGENTS.md global propia de la feature. */
+  globalInstructions: string;
   issue: IssueRef | null;
   /** Carpeta de la feature; puede no existir en disco todavía. */
   directory: string;
@@ -118,6 +124,7 @@ export type FeatureTargetInput = {
   relativePath?: string;
   scopes?: string[];
   bootstrap?: BootstrapEntry[];
+  instructions?: string;
 };
 
 export type FeatureRootInput = {
@@ -128,6 +135,7 @@ export type FeatureRootInput = {
   branch?: string;
   relativePath?: string;
   bootstrap?: BootstrapEntry[];
+  instructions?: string;
 };
 
 export type CreateFeatureInput = {
@@ -136,6 +144,7 @@ export type CreateFeatureInput = {
   kind: FeatureKind;
   brief?: string;
   instructions?: string;
+  globalInstructions?: string;
   issue?: IssueRef | null;
   directory: string;
   root?: FeatureRootInput | null;
@@ -292,6 +301,7 @@ export function createFeatureDraft(input: CreateFeatureInput): Result<Feature> {
         branch: input.root.branch?.trim() || branchName(input.kind, name),
         relativePath: rootRelative,
         bootstrap: rootBootstrap,
+        instructions: input.root.instructions?.trim() ?? "",
       }
     : null;
   if (root && (!root.name || !root.repoPath)) {
@@ -328,6 +338,7 @@ export function createFeatureDraft(input: CreateFeatureInput): Result<Feature> {
       relativePath: targetRelativePath({ ...raw, name: targetName }, root),
       scopes: normalizeScopes(raw.scopes, scopeIds),
       bootstrap: normalizedBootstrap.entries,
+      instructions: raw.instructions?.trim() ?? "",
     });
     targetIds.push(targets[targets.length - 1].id);
   }
@@ -341,6 +352,7 @@ export function createFeatureDraft(input: CreateFeatureInput): Result<Feature> {
       status: "draft",
       brief: input.brief?.trim() ?? "",
       instructions: input.instructions?.trim() ?? "",
+      globalInstructions: input.globalInstructions?.trim() ?? "",
       issue: input.issue ?? null,
       directory: input.directory.trim(),
       root,

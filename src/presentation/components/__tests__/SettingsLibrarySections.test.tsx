@@ -65,6 +65,8 @@ function setup(
   const list = vi.fn(async () => stored);
   const deleteProfile = vi.fn(async () => undefined);
   const agentsMd = vi.fn(async () => "# AGENTS");
+  const globalAgentsMd = vi.fn(async () => "# GLOBAL");
+  const saveGlobalAgentsMd = vi.fn(async () => "");
   const getSettings = vi.fn(async () => ({
     version: 2,
     worktreesRoot: "/wt",
@@ -126,9 +128,11 @@ function setup(
     profiles: {
       save,
       saveAgentsMd,
+      saveGlobalAgentsMd,
       list,
       delete: deleteProfile,
       agentsMd,
+      globalAgentsMd,
     } as never,
     settings: { get: getSettings, save: saveSettings } as never,
     modelCatalog: { list: listModels } as never,
@@ -177,9 +181,11 @@ function setup(
     listRepos: reposList,
     save,
     saveAgentsMd,
+    saveGlobalAgentsMd,
     list,
     deleteProfile,
     agentsMd,
+    globalAgentsMd,
     getSettings,
     saveSettings,
     confirm,

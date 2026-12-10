@@ -28,6 +28,7 @@ describe("FeatureView", () => {
         onSaveArtifact={async () => undefined}
         onLoadInstructions={async () => ""}
         onSaveInstructions={async () => undefined}
+        onSaveAgentsLayer={async () => undefined}
         onReloadArtifacts={async () => undefined}
         onLaunchCoordinator={async () => undefined}
         onStopCoordinator={async () => undefined}
@@ -48,7 +49,50 @@ describe("FeatureView", () => {
     expect(screen.getByText("Coordinación")).toBeInTheDocument();
     expect(screen.getByText("Plan · Web")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Instrucciones del worktree" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Reglas de la plantilla" })).toBeInTheDocument();
     expect(screen.getAllByText("siguiente")).toHaveLength(1);
+  });
+
+  test("guarda las capas AGENTS.md de la feature sin tocar los AGENTS.md reales", async () => {
+    const user = userEvent.setup();
+    const onSaveAgentsLayer = vi.fn(async () => undefined);
+    render(
+      <FeatureView
+        feature={started()}
+        artifacts={[]}
+        profiles={[]}
+        defaultProfileId={null}
+        runner={null}
+        stepRunner={null}
+        openStepId={null}
+        stepBusyId={null}
+        coordinatorBusy={false}
+        busy={false}
+        notice={null}
+        error={null}
+        onProvision={() => {}}
+        onSaveArtifact={async () => undefined}
+        onLoadInstructions={async () => ""}
+        onSaveInstructions={async () => undefined}
+        onSaveAgentsLayer={onSaveAgentsLayer}
+        onReloadArtifacts={async () => undefined}
+        onLaunchCoordinator={async () => undefined}
+        onStopCoordinator={async () => undefined}
+        onApproveDecomposition={async () => undefined}
+        onLaunchStep={async () => undefined}
+        onFinishStep={async () => undefined}
+        onApproveStep={async () => undefined}
+        onCloseStepChat={() => {}}
+        onDelete={() => {}}
+        onBack={() => {}}
+      />,
+    );
+
+    await user.type(screen.getByLabelText("AGENTS.md global"), "regla global");
+    await user.click(screen.getByRole("button", { name: "Guardar reglas" }));
+
+    expect(onSaveAgentsLayer).toHaveBeenCalledWith("feat-1", "global", null, "regla global");
+    expect(onSaveAgentsLayer).toHaveBeenCalledWith("feat-1", "target", "target-web", "");
   });
 
   test("preparar worktrees avisa y deshabilita mientras trabaja", async () => {
@@ -72,6 +116,7 @@ describe("FeatureView", () => {
         onSaveArtifact={async () => undefined}
         onLoadInstructions={async () => ""}
         onSaveInstructions={async () => undefined}
+        onSaveAgentsLayer={async () => undefined}
         onReloadArtifacts={async () => undefined}
         onLaunchCoordinator={async () => undefined}
         onStopCoordinator={async () => undefined}
@@ -106,6 +151,7 @@ describe("FeatureView", () => {
         onSaveArtifact={async () => undefined}
         onLoadInstructions={async () => ""}
         onSaveInstructions={async () => undefined}
+        onSaveAgentsLayer={async () => undefined}
         onReloadArtifacts={async () => undefined}
         onLaunchCoordinator={async () => undefined}
         onStopCoordinator={async () => undefined}
@@ -156,6 +202,7 @@ describe("FeatureView", () => {
         onSaveArtifact={async () => undefined}
         onLoadInstructions={async () => ""}
         onSaveInstructions={async () => undefined}
+        onSaveAgentsLayer={async () => undefined}
         onReloadArtifacts={async () => undefined}
         onLaunchCoordinator={async () => undefined}
         onStopCoordinator={async () => undefined}
@@ -192,6 +239,7 @@ describe("FeatureView", () => {
         onSaveArtifact={async () => undefined}
         onLoadInstructions={async () => ""}
         onSaveInstructions={async () => undefined}
+        onSaveAgentsLayer={async () => undefined}
         onReloadArtifacts={async () => undefined}
         onLaunchCoordinator={async () => undefined}
         onStopCoordinator={async () => undefined}

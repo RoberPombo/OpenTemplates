@@ -1444,3 +1444,25 @@ Rama `feature/catalogo-plugins` desde `develop` `2cc28cf` (PR #141). [PR
 Gate: `pnpm check` 1021 tests en 112 ficheros; `pnpm build` con chunk inicial
 **414,13 kB (121,77 kB gzip) / 515**; `cargo test --locked` 182 pasan + 3
 ignorados; `clippy -D warnings` limpio.
+
+## Reglas AGENTS.md por capas (2026-12-10)
+
+- **Perfil**: nueva capa global en `profiles/<id>/GLOBAL.md`, leída al congelar y
+  pintada tras el AGENTS.md global real. Se edita en Biblioteca → Perfiles →
+  «AGENTS.md global de la plantilla».
+- **Feature**: capas propias para global (`globalInstructions`), repo principal
+  (`FeatureRoot.instructions`) y cada target (`FeatureTarget.instructions`). Se
+  guardan con `save_feature_agents_layer` y se editan en «Reglas de la plantilla».
+- **Orden del combinado**: global real → capa global del perfil → capa global de la
+  feature → worktree → AGENTS.md del checkout → repo del perfil → capa de la
+  feature en el repo → subperfil → capa de la feature en el subrepo → issue. Las
+  capas del perfil y de la feature van después del checkout para poder ajustar lo
+  que dice el repo sin editarlo.
+- **Sin tocar el equipo**: ninguna capa escribe el AGENTS.md global, el del repo ni
+  el del subrepo; todo vive en `profile.lock.json` y en el contexto del worktree.
+- Tests de Rust para el orden y la suma de capas, y de UI para guardar las reglas
+  por alcance.
+
+Gate: `pnpm check` 1022 tests en 112 ficheros; `pnpm build` con chunk inicial
+**414,96 kB (120,79 kB gzip) / 515**; `cargo test --locked` 183 pasan + 3
+ignorados; `clippy -D warnings` limpio.

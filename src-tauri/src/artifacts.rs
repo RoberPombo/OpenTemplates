@@ -132,6 +132,7 @@ mod tests {
             status: "confirmed".into(),
             brief: "Cobrar con Stripe".into(),
             instructions: String::new(),
+            global_instructions: String::new(),
             issue: Some(IssueRef {
                 number: 7,
                 title: "Cobro".into(),

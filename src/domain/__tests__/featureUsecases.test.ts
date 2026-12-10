@@ -24,6 +24,9 @@ function fakeGateway(overrides: Partial<FeatureGateway> = {}): FeatureGateway {
     saveInstructions: vi.fn(async (_id: string, content: string) =>
       makeFeature({ instructions: content }),
     ),
+    saveAgentsLayer: vi.fn(async (_id: string, _scope, _targetId, content: string) =>
+      makeFeature({ globalInstructions: content }),
+    ),
     deletePreview: vi.fn(async (id: string) => ({
       featureId: id,
       name: "Demo",
@@ -125,6 +128,8 @@ function fakeProfiles(profiles: ProfileManifest[] = [profile()]): ProfileGateway
     delete: vi.fn(async () => undefined),
     agentsMd: vi.fn(async () => ""),
     saveAgentsMd: vi.fn(async (_id: string, content: string) => content),
+    globalAgentsMd: vi.fn(async () => ""),
+    saveGlobalAgentsMd: vi.fn(async (_id: string, content: string) => content),
     listSubprofiles: vi.fn(async () => []),
     saveSubprofile: vi.fn(async (subprofile: any) => subprofile),
     deleteSubprofile: vi.fn(async () => undefined),
