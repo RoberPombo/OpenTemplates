@@ -404,6 +404,7 @@ pub async fn update_feature_target_profile(
     {
         lock.agents_md = Some(feature.instructions.clone());
     }
+    apply_feature_agents_layers(&mut lock, &feature, target_id.as_deref());
     profiles::write_lock(&state_dir, &lock)?;
     warnings.push("Base actualizada; el worktree usará el contexto nuevo al arrancar.".into());
 
@@ -497,6 +498,38 @@ fn feature_workspace(
     }
 }
 
+fn non_empty(text: &str) -> Option<String> {
+    Some(text.trim().to_string()).filter(|text| !text.is_empty())
+}
+
+/// Pinta en el lock las capas AGENTS.md propias de la feature. Cada capa se
+/// suma después de la del perfil o subperfil correspondiente; no toca el perfil
+/// ni los AGENTS.md reales del checkout, así que el resto del equipo no cambia.
+fn apply_feature_agents_layers(lock: &mut ProfileLock, feature: &Feature, target_id: Option<&str>) {
+    lock.feature_global_agents_md = non_empty(&feature.global_instructions);
+    match target_id {
+        None => {
+            lock.feature_repo_agents_md = feature
+                .root
+                .as_ref()
+                .and_then(|root| non_empty(&root.instructions));
+            lock.feature_subprofile_agents_md = None;
+        }
+        Some(id) => {
+            let target = feature.targets.iter().find(|target| target.id == id);
+            let instructions = target.and_then(|target| non_empty(&target.instructions));
+            let has_subprofile = target.is_some_and(|target| target.subprofile_id.is_some());
+            if has_subprofile {
+                lock.feature_repo_agents_md = None;
+                lock.feature_subprofile_agents_md = instructions;
+            } else {
+                lock.feature_repo_agents_md = instructions;
+                lock.feature_subprofile_agents_md = None;
+            }
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn start_runner(
     state: &AppState,
@@ -509,6 +542,7 @@ async fn start_runner(
     previous_hash: Option<&str>,
     seed_profiles: &[String],
     subprofile: Option<Subprofile>,
+    target_id: Option<&str>,
 ) -> Result<FeatureRunnerInfo, String> {
     let profile_id =
         chosen.ok_or_else(|| "Crea un perfil antes de lanzar la sesión.".to_string())?;
@@ -564,6 +598,7 @@ async fn start_runner(
         }
     };
     profiles::merge_role_into_base(&mut base, &role_lock);
+    apply_feature_agents_layers(&mut base, feature, target_id);
     profiles::write_lock(state_dir, &base)?;
 
     workspace.profile_id = base.profile_id.clone().or(Some(profile_id));
@@ -662,6 +697,7 @@ pub async fn start_feature_runner(
         previous_hash.as_deref(),
         &seed_profiles,
         None,
+        None,
     )
     .await?;
     write_runner_hash(&state.data_dir, &feature.id, &info.context_hash)?;
@@ -737,6 +773,7 @@ pub async fn start_feature_step_runner(
         step.context_hash.as_deref(),
         &seed_profiles,
         subprofile,
+        target_id,
     )
     .await
 }
@@ -831,6 +868,64 @@ pub fn save_feature_instructions(
     Ok(feature)
 }
 
+/// Guarda una capa AGENTS.md propia de la feature. `scope` es `global`, `root`
+/// (repo principal) o `target` (subrepo, con `target_id`). La capa se suma a la
+/// del perfil/subreperfil; no se escribe ningún AGENTS.md del checkout.
+#[tauri::command]
+pub fn save_feature_agents_layer(
+    state: State<'_, AppState>,
+    feature_id: String,
+    scope: String,
+    target_id: Option<String>,
+    content: String,
+) -> Result<Feature, String> {
+    let mut feature = feature_of(&state, &feature_id)?;
+    let text = content.trim().to_string();
+    match scope.as_str() {
+        "global" => feature.global_instructions = text,
+        "root" => {
+            let root = feature
+                .root
+                .as_mut()
+                .ok_or_else(|| "La feature no tiene repo principal.".to_string())?;
+            root.instructions = text;
+        }
+        "target" => {
+            let id =
+                target_id.ok_or_else(|| "Falta el target de la capa AGENTS.md.".to_string())?;
+            let target = feature
+                .targets
+                .iter_mut()
+                .find(|target| target.id == id)
+                .ok_or_else(|| format!("El target '{id}' no existe en la feature."))?;
+            target.instructions = text;
+        }
+        other => return Err(format!("Capa AGENTS.md desconocida: '{other}'.")),
+    }
+    feature.updated_at = now_ms();
+
+    // Las bases ya creadas recogen la capa nueva; el próximo arranque recalcula
+    // la huella y migra la DB.
+    let mut worktrees: Vec<Option<String>> = vec![None];
+    worktrees.extend(feature.targets.iter().map(|target| Some(target.id.clone())));
+    for key in worktrees {
+        let dir = target_state_dir(&state.data_dir, &feature.id, key.as_deref());
+        if let Some(mut lock) = profiles::read_lock(&dir) {
+            apply_feature_agents_layers(&mut lock, &feature, key.as_deref());
+            profiles::write_lock(&dir, &lock)?;
+        }
+    }
+
+    {
+        let mut features = state.features.lock().map_err(|_| "estado bloqueado")?;
+        if let Some(existing) = features.iter_mut().find(|item| item.id == feature.id) {
+            *existing = feature.clone();
+        }
+    }
+    state.save()?;
+    Ok(feature)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -845,6 +940,7 @@ mod tests {
             status: "running".into(),
             brief: "demo".into(),
             instructions: String::new(),
+            global_instructions: String::new(),
             issue: None,
             directory: "/data/features/feat-1".into(),
             root: Some(FeatureRoot {
@@ -855,6 +951,7 @@ mod tests {
                 branch: "feature/demo".into(),
                 relative_path: "meta".into(),
                 bootstrap: Vec::new(),
+                instructions: String::new(),
             }),
             targets: vec![FeatureTarget {
                 id: "target-web".into(),
@@ -870,6 +967,7 @@ mod tests {
                     path: "front".into(),
                 }],
                 bootstrap: Vec::new(),
+                instructions: String::new(),
             }],
             steps: Vec::new(),
             created_at: 1,
@@ -938,5 +1036,51 @@ mod tests {
         assert_eq!(sanitize_step_id("::::"), "step");
         assert!(!sanitize_step_id(&"x".repeat(200)).contains('/'));
         assert!(sanitize_step_id(&"x".repeat(200)).len() <= 96);
+    }
+
+    #[test]
+    fn las_capas_de_la_feature_se_suman_sin_pisar_las_del_perfil() {
+        let (mut feature, _, _) = feature_and_steps();
+        feature.global_instructions = "global feature".into();
+        if let Some(root) = feature.root.as_mut() {
+            root.instructions = "repo raíz".into();
+        }
+        feature.targets[0].instructions = "subrepo".into();
+
+        let mut root_lock = ProfileLock {
+            global_agents_md: Some("global perfil".into()),
+            repo_agents_md: Some("repo perfil".into()),
+            ..ProfileLock::default()
+        };
+        apply_feature_agents_layers(&mut root_lock, &feature, None);
+        assert_eq!(root_lock.global_agents_md.as_deref(), Some("global perfil"));
+        assert_eq!(
+            root_lock.feature_global_agents_md.as_deref(),
+            Some("global feature")
+        );
+        assert_eq!(
+            root_lock.feature_repo_agents_md.as_deref(),
+            Some("repo raíz")
+        );
+        assert_eq!(root_lock.feature_subprofile_agents_md, None);
+
+        let mut target_lock = ProfileLock {
+            subprofile_agents_md: Some("subperfil".into()),
+            ..ProfileLock::default()
+        };
+        apply_feature_agents_layers(&mut target_lock, &feature, Some(&feature.targets[0].id));
+        assert_eq!(
+            target_lock.feature_repo_agents_md.as_deref(),
+            Some("subrepo")
+        );
+
+        // Con subperfil, la capa de la feature va después de la del subperfil.
+        feature.targets[0].subprofile_id = Some("sub-1".into());
+        apply_feature_agents_layers(&mut target_lock, &feature, Some(&feature.targets[0].id));
+        assert_eq!(target_lock.feature_repo_agents_md, None);
+        assert_eq!(
+            target_lock.feature_subprofile_agents_md.as_deref(),
+            Some("subrepo")
+        );
     }
 }

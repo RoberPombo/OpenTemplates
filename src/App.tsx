@@ -696,6 +696,7 @@ function App() {
               onSaveArtifact={featuresState.saveArtifact}
               onLoadInstructions={featuresState.readInstructions}
               onSaveInstructions={featuresState.saveInstructions}
+              onSaveAgentsLayer={featuresState.saveAgentsLayer}
               onUpdateTargetProfile={featuresState.updateTargetProfile}
               onReloadArtifacts={featuresState.reloadArtifacts}
               onLaunchCoordinator={(profileId) =>

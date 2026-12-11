@@ -423,47 +423,98 @@ fn repo_agents_files(root: &Path) -> Vec<(String, String)> {
         .collect()
 }
 
-pub fn build_agents_md(
-    worktree_md: Option<&str>,
-    global_md: Option<&str>,
-    repo_md: Option<&str>,
-    subprofile_md: Option<&str>,
-    repo_files: &[(String, String)],
-    issue: Option<&crate::model::IssueRef>,
-) -> String {
+/// Capas del AGENTS.md combinado. Las capas `feature_*` se suman después de la
+/// capa del perfil correspondiente, para que una feature pueda ajustar reglas
+/// sin tocar el perfil ni los AGENTS.md reales del checkout.
+#[derive(Default)]
+pub struct AgentsLayers<'a> {
+    pub worktree_md: Option<&'a str>,
+    pub global_md: Option<&'a str>,
+    pub profile_global_md: Option<&'a str>,
+    pub feature_global_md: Option<&'a str>,
+    pub repo_md: Option<&'a str>,
+    pub feature_repo_md: Option<&'a str>,
+    pub subprofile_md: Option<&'a str>,
+    pub feature_subprofile_md: Option<&'a str>,
+    pub repo_files: &'a [(String, String)],
+    pub issue: Option<&'a crate::model::IssueRef>,
+}
+
+impl<'a> AgentsLayers<'a> {
+    pub fn from_lock(
+        lock: Option<&'a ProfileLock>,
+        global_md: Option<&'a str>,
+        repo_files: &'a [(String, String)],
+        issue: Option<&'a crate::model::IssueRef>,
+    ) -> Self {
+        Self {
+            worktree_md: lock.and_then(|lock| lock.agents_md.as_deref()),
+            global_md,
+            profile_global_md: lock.and_then(|lock| lock.global_agents_md.as_deref()),
+            feature_global_md: lock.and_then(|lock| lock.feature_global_agents_md.as_deref()),
+            repo_md: lock.and_then(|lock| lock.repo_agents_md.as_deref()),
+            feature_repo_md: lock.and_then(|lock| lock.feature_repo_agents_md.as_deref()),
+            subprofile_md: lock.and_then(|lock| lock.subprofile_agents_md.as_deref()),
+            feature_subprofile_md: lock
+                .and_then(|lock| lock.feature_subprofile_agents_md.as_deref()),
+            repo_files,
+            issue,
+        }
+    }
+}
+
+fn push_layer(sections: &mut Vec<String>, title: &str, parts: &[Option<&str>]) {
+    let text = parts
+        .iter()
+        .filter_map(|part| *part)
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    if !text.is_empty() {
+        sections.push(format!("## {title}\n\n{text}"));
+    }
+}
+
+pub fn build_agents_md(layers: AgentsLayers<'_>) -> String {
     let mut sections: Vec<String> = Vec::new();
     sections.push(
         "# AGENTS.md combinado\n\n<!-- Generado por OpenTemplates. No editar a mano: se regenera al arrancar o al reaplicar la base del worktree. -->".into(),
     );
-    if let Some(global) = global_md.filter(|text| !text.trim().is_empty()) {
-        sections.push(format!("## Instrucciones globales\n\n{}", global.trim()));
-    }
-    if let Some(worktree) = worktree_md.filter(|text| !text.trim().is_empty()) {
-        sections.push(format!(
-            "## Instrucciones del worktree\n\n{}",
-            worktree.trim()
-        ));
-    }
-    if let Some(repo) = repo_md.filter(|text| !text.trim().is_empty()) {
-        sections.push(format!(
-            "## Instrucciones del repositorio\n\n{}",
-            repo.trim()
-        ));
-    }
-    if let Some(subprofile) = subprofile_md.filter(|text| !text.trim().is_empty()) {
-        sections.push(format!(
-            "## Instrucciones del subperfil\n\n{}",
-            subprofile.trim()
-        ));
-    }
-    if !repo_files.is_empty() {
+    push_layer(
+        &mut sections,
+        "Instrucciones globales",
+        &[
+            layers.global_md,
+            layers.profile_global_md,
+            layers.feature_global_md,
+        ],
+    );
+    push_layer(
+        &mut sections,
+        "Instrucciones del worktree",
+        &[layers.worktree_md],
+    );
+    if !layers.repo_files.is_empty() {
         let mut part = String::from("## AGENTS.md del checkout\n");
-        for (path, content) in repo_files {
+        for (path, content) in layers.repo_files {
             part.push_str(&format!("\n### `{path}`\n\n{}\n", content.trim()));
         }
         sections.push(part.trim_end().to_string());
     }
-    if let Some(issue) = issue {
+    // Las capas del perfil y de la feature van después del checkout para que
+    // puedan ajustar las reglas del repo sin escribir sus AGENTS.md.
+    push_layer(
+        &mut sections,
+        "Instrucciones del repositorio",
+        &[layers.repo_md, layers.feature_repo_md],
+    );
+    push_layer(
+        &mut sections,
+        "Instrucciones del subperfil",
+        &[layers.subprofile_md, layers.feature_subprofile_md],
+    );
+    if let Some(issue) = layers.issue {
         let mut part = format!(
             "## Issue #{}{}\n\nLos detalles están en `ISSUE.md`, en la carpeta del workspace.",
             issue.number,
@@ -558,16 +609,12 @@ pub fn plan_with_lock(
 
     let global_md = fs::read_to_string(global_dir.join("AGENTS.md")).ok();
     let repo_files = repo_agents_files(Path::new(&workspace.project_path));
-    let agents_md = build_agents_md(
-        lock.as_ref().and_then(|lock| lock.agents_md.as_deref()),
+    let agents_md = build_agents_md(AgentsLayers::from_lock(
+        lock.as_ref(),
         global_md.as_deref(),
-        lock.as_ref()
-            .and_then(|lock| lock.repo_agents_md.as_deref()),
-        lock.as_ref()
-            .and_then(|lock| lock.subprofile_agents_md.as_deref()),
         &repo_files,
         workspace.issue.as_ref(),
-    );
+    ));
 
     Plan {
         config: root,
@@ -835,6 +882,7 @@ mod tests {
             ],
             agent_filters: BTreeMap::new(),
             agents_md: Some("template".into()),
+            ..ProfileLock::default()
         };
         let global = json!({
             "mcp": { "servers": { "unused": { "type": "local", "command": ["x"] } } },
@@ -972,24 +1020,34 @@ mod tests {
             url: Some("https://github.com/acme/app/issues/12".into()),
             body: None,
         };
-        let text = build_agents_md(
-            Some("TEMPLATE_MARK"),
-            Some("GLOBAL_MARK"),
-            Some("REPO_PROFILE_MARK"),
-            Some("SUBPROFILE_MARK"),
-            &[("AGENTS.md".into(), "REPO_MARK".into())],
-            Some(&issue),
-        );
+        let text = build_agents_md(AgentsLayers {
+            worktree_md: Some("TEMPLATE_MARK"),
+            global_md: Some("GLOBAL_MARK"),
+            profile_global_md: Some("PROFILE_GLOBAL_MARK"),
+            feature_global_md: Some("FEATURE_GLOBAL_MARK"),
+            repo_md: Some("REPO_PROFILE_MARK"),
+            feature_repo_md: Some("FEATURE_REPO_MARK"),
+            subprofile_md: Some("SUBPROFILE_MARK"),
+            feature_subprofile_md: Some("FEATURE_SUBPROFILE_MARK"),
+            repo_files: &[("AGENTS.md".into(), "CHECKOUT_MARK".into())],
+            issue: Some(&issue),
+        });
 
         let global_at = text.find("GLOBAL_MARK").unwrap();
+        let profile_global_at = text.find("PROFILE_GLOBAL_MARK").unwrap();
+        let feature_global_at = text.find("FEATURE_GLOBAL_MARK").unwrap();
         let template_at = text.find("TEMPLATE_MARK").unwrap();
         let repo_profile_at = text.find("REPO_PROFILE_MARK").unwrap();
+        let feature_repo_at = text.find("FEATURE_REPO_MARK").unwrap();
         let subprofile_at = text.find("SUBPROFILE_MARK").unwrap();
-        let repo_at = text.find("REPO_MARK").unwrap();
+        let feature_subprofile_at = text.find("FEATURE_SUBPROFILE_MARK").unwrap();
+        let repo_at = text.find("CHECKOUT_MARK").unwrap();
         let issue_at = text.find("Issue #12").unwrap();
-        assert!(global_at < template_at && template_at < repo_profile_at);
-        assert!(repo_profile_at < subprofile_at && subprofile_at < repo_at);
-        assert!(repo_at < issue_at);
+        assert!(global_at < profile_global_at && profile_global_at < feature_global_at);
+        assert!(feature_global_at < template_at && template_at < repo_at);
+        assert!(repo_at < repo_profile_at && repo_profile_at < feature_repo_at);
+        assert!(feature_repo_at < subprofile_at && subprofile_at < feature_subprofile_at);
+        assert!(feature_subprofile_at < issue_at);
     }
 
     #[test]
@@ -1045,6 +1103,7 @@ mod tests {
             permissions: vec![],
             agent_filters: BTreeMap::new(),
             agents_md: None,
+            ..ProfileLock::default()
         };
         profiles::write_lock(&workspace_dir, &lock).unwrap();
 

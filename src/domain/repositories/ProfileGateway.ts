@@ -9,6 +9,9 @@ export interface ProfileGateway {
   delete(id: string): Promise<void>;
   agentsMd(id: string): Promise<string>;
   saveAgentsMd(id: string, content: string): Promise<string>;
+  /** Capa global de la plantilla: se pinta tras el AGENTS.md global real. */
+  globalAgentsMd(id: string): Promise<string>;
+  saveGlobalAgentsMd(id: string, content: string): Promise<string>;
   /** Subperfiles de target: solo capa AGENTS.md. */
   listSubprofiles(): Promise<Subprofile[]>;
   saveSubprofile(subprofile: Subprofile): Promise<Subprofile>;

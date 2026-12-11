@@ -251,6 +251,9 @@ pub struct ProfileLock {
     /// se conserva por compatibilidad; el código nuevo usa esta.
     #[serde(default)]
     pub repo_profile_revision: Option<u32>,
+    /// Capa AGENTS.md global del perfil (después del AGENTS.md global real).
+    #[serde(default)]
+    pub global_agents_md: Option<String>,
     /// Capa AGENTS.md del perfil del repo (no la del worktree).
     #[serde(default)]
     pub repo_agents_md: Option<String>,
@@ -261,6 +264,14 @@ pub struct ProfileLock {
     pub subprofile_version: Option<u32>,
     #[serde(default)]
     pub subprofile_agents_md: Option<String>,
+    /// Overrides AGENTS.md de la feature: se aplican después de la capa
+    /// correspondiente del perfil, sin tocar el perfil ni los AGENTS.md reales.
+    #[serde(default)]
+    pub feature_global_agents_md: Option<String>,
+    #[serde(default)]
+    pub feature_repo_agents_md: Option<String>,
+    #[serde(default)]
+    pub feature_subprofile_agents_md: Option<String>,
     #[serde(default)]
     pub frozen_at: u64,
     #[serde(default)]
@@ -618,6 +629,10 @@ pub struct FeatureRoot {
     pub relative_path: String,
     #[serde(default)]
     pub bootstrap: Vec<BootstrapEntry>,
+    /// Capa AGENTS.md de la feature para el repo principal; `""` hereda la base
+    /// del perfil del repo.
+    #[serde(default)]
+    pub instructions: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -638,6 +653,10 @@ pub struct FeatureTarget {
     pub scopes: Vec<FeatureScope>,
     #[serde(default)]
     pub bootstrap: Vec<BootstrapEntry>,
+    /// Capa AGENTS.md de la feature para este repo/subrepo; `""` hereda la base
+    /// del subperfil (o del perfil del repo si no hay subperfil).
+    #[serde(default)]
+    pub instructions: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -680,6 +699,10 @@ pub struct Feature {
     /// escribe en sus AGENTS.md combinados, no en el prompt de cada paso.
     #[serde(default)]
     pub instructions: String,
+    /// Capa AGENTS.md global de la feature, después de la del perfil y del
+    /// AGENTS.md global real.
+    #[serde(default)]
+    pub global_instructions: String,
     #[serde(default)]
     pub issue: Option<IssueRef>,
     pub directory: String,

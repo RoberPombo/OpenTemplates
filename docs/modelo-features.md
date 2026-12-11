@@ -372,6 +372,7 @@ app / usuario        → config global (auth, modelos, defaults)
 repo                 → perfil del repo (catálogo + AGENTS.md + agentes)
 target               → subperfil (solo AGENTS.md)
 feature              → instrucciones propias (brief, issue, AGENTS extra)
+                       + capas AGENTS por repo: global, raíz y cada target
 step                 → agente + modelo
 sesión                → agente + brief
 ```

@@ -58,9 +58,17 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
   el modelo del rol no ve sus tools. Se edita en Biblioteca → Perfiles → «Qué ve
   cada agente» y no cambia la huella.
 - **Instrucciones del worktree**: `profile.lock.json.agents_md` se pinta como capa
-  propia del AGENTS.md combinado (global → worktree → repo → issue). Se editan en
-  Ajustes → Perfil → «Instrucciones del worktree»; al guardarlas cambia la huella y
-  la DB se copia al contexto nuevo.
+  propia del AGENTS.md combinado (global real → capa global del perfil → worktree →
+  checkout → repo → subperfil → issue). Se editan en Ajustes → Perfil →
+  «Instrucciones del worktree»; al guardarlas cambia la huella y la DB se copia al
+  contexto nuevo.
+- **Reglas AGENTS.md por capas**: el perfil añade `profiles/<id>/GLOBAL.md` como
+  capa global propia (Biblioteca → Perfiles → «AGENTS.md global de la plantilla»),
+  sin tocar el AGENTS.md global del usuario. La feature suma capas propias en
+  global, repo principal y cada target («Reglas de la plantilla»), guardadas en
+  `globalInstructions` y en `instructions` de raíz/target. Todas se escriben en el
+  AGENTS.md combinado del worktree; nunca en los ficheros del checkout, así que el
+  resto del equipo no las ve.
 - El selector permite **alta rápida** («Nuevo perfil», con opción de duplicar el
   activo) mediante `duplicate_profile`, que copia los assets del perfil de origen.
 - El **GC de contextos** es manual: Ajustes → Sistema → Contextos muestra los

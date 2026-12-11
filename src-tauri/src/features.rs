@@ -287,6 +287,7 @@ mod tests {
             status: "confirmed".into(),
             brief: "demo".into(),
             instructions: String::new(),
+            global_instructions: String::new(),
             issue: None,
             directory: root.join("feature").to_string_lossy().to_string(),
             root: Some(FeatureRoot {
@@ -297,6 +298,7 @@ mod tests {
                 branch: "feature/demo".into(),
                 relative_path: "meta".into(),
                 bootstrap: Vec::new(),
+                instructions: String::new(),
             }),
             targets: vec![FeatureTarget {
                 id: "target-sub".into(),
@@ -312,6 +314,7 @@ mod tests {
                     path: ".".into(),
                 }],
                 bootstrap: Vec::new(),
+                instructions: String::new(),
             }],
             steps: Vec::new(),
             created_at: 1,
@@ -369,6 +372,7 @@ mod tests {
                 path: ".".into(),
             }],
             bootstrap: Vec::new(),
+            instructions: String::new(),
         });
 
         let report = provision(&feature).unwrap();

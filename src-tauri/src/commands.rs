@@ -709,6 +709,21 @@ pub fn save_profile_agents_md(
     Ok(content)
 }
 
+#[tauri::command]
+pub fn profile_global_agents_md(state: State<'_, AppState>, id: String) -> String {
+    profiles::read_global_agents_md(&state.profiles_root(), &id)
+}
+
+#[tauri::command]
+pub fn save_profile_global_agents_md(
+    state: State<'_, AppState>,
+    id: String,
+    content: String,
+) -> Result<String, String> {
+    profiles::write_global_agents_md(&state.profiles_root(), &id, &content)?;
+    Ok(content)
+}
+
 // ---------------------------------------------------------------------------
 // Subperfiles de target
 // ---------------------------------------------------------------------------
@@ -3057,6 +3072,7 @@ mod tests {
             status: "confirmed".into(),
             brief: "demo".into(),
             instructions: String::new(),
+            global_instructions: String::new(),
             issue: None,
             directory: data_dir
                 .join("features/feat-borrar")
@@ -3070,6 +3086,7 @@ mod tests {
                 branch: "feature/demo".into(),
                 relative_path: "meta".into(),
                 bootstrap: Vec::new(),
+                instructions: String::new(),
             }),
             targets: Vec::new(),
             steps: Vec::new(),

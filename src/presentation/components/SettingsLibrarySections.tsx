@@ -500,6 +500,15 @@ export function ProfilesSection({
   function setAgentsMd(text: string) {
     setAgentsMdState({ id: selectedProfileId, text });
   }
+  const [globalAgentsMdState, setGlobalAgentsMdState] = useState<{
+    id: string | null;
+    text: string;
+  }>({ id: null, text: "" });
+  const globalAgentsMd =
+    globalAgentsMdState.id === selectedProfileId ? globalAgentsMdState.text : "";
+  function setGlobalAgentsMd(text: string) {
+    setGlobalAgentsMdState({ id: selectedProfileId, text });
+  }
   const [profileSaved, setProfileSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -601,6 +610,24 @@ export function ProfilesSection({
     };
   }, [selectedProfileId, composition]);
 
+  useEffect(() => {
+    if (!selectedProfileId) return;
+    let alive = true;
+    composition.profiles
+      .globalAgentsMd(selectedProfileId)
+      .then((text) => {
+        if (alive) setGlobalAgentsMdState({ id: selectedProfileId, text });
+        return undefined;
+      })
+      .catch(() => {
+        if (alive) setGlobalAgentsMdState({ id: selectedProfileId, text: "" });
+        return undefined;
+      });
+    return () => {
+      alive = false;
+    };
+  }, [selectedProfileId, composition]);
+
   function chooseProfile(profile: ProfileManifest) {
     setSelectedProfileId(profile.id);
     setDraft({ ...profile });
@@ -612,6 +639,7 @@ export function ProfilesSection({
     setSelectedProfileId(null);
     setDraft(emptyProfile());
     setAgentsMd("");
+    setGlobalAgentsMd("");
     setProfileSaved(false);
     setError(null);
   }
@@ -725,6 +753,7 @@ export function ProfilesSection({
         directMcps,
       });
       await composition.profiles.saveAgentsMd(saved.id, agentsMd);
+      await composition.profiles.saveGlobalAgentsMd(saved.id, globalAgentsMd);
       onProfilesChanged(await composition.profiles.list());
       setSelectedProfileId(saved.id);
       setDraft({ ...saved });
@@ -1139,6 +1168,25 @@ export function ProfilesSection({
             MCPs en el mismo servidor.
           </p>
         </section>
+
+        <label className="field" htmlFor="profile-global-agents-md">
+          <span>AGENTS.md global de la plantilla</span>
+          <textarea
+            id="profile-global-agents-md"
+            className="text-area"
+            rows={6}
+            value={globalAgentsMd}
+            placeholder="Reglas globales para los worktrees que usen este perfil; se suman tras el AGENTS.md global de la máquina…"
+            onChange={(event) => {
+              setGlobalAgentsMd(event.target.value);
+              setProfileSaved(false);
+            }}
+          />
+        </label>
+        <p className="muted small-text">
+          Es una capa propia del perfil: no modifica el AGENTS.md global del usuario ni los del
+          repo, así que el resto del equipo no la ve.
+        </p>
 
         <label className="field" htmlFor="profile-agents-md">
           <span>AGENTS.md del perfil de repo</span>

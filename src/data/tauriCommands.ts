@@ -8,6 +8,7 @@ import type {
 } from "../domain/features/coordinator";
 import type { FeatureProvisionOutcome } from "../domain/features/provision";
 import type { FeatureDeleteOutcome, FeatureDeletePreview } from "../domain/features/deletion";
+import type { FeatureAgentsScope } from "../domain/repositories/FeatureGateway";
 import type { ContextGcCandidate, ContextGcOutcome, ContextRuntimeInfo } from "../types";
 import type {
   GitCommit,
@@ -126,6 +127,18 @@ export const api = {
   featureInstructions: (id: string) => invoke<string>("feature_instructions", { featureId: id }),
   saveFeatureInstructions: (id: string, content: string) =>
     invoke<Feature>("save_feature_instructions", { featureId: id, content }),
+  saveFeatureAgentsLayer: (
+    id: string,
+    scope: FeatureAgentsScope,
+    targetId: string | null,
+    content: string,
+  ) =>
+    invoke<Feature>("save_feature_agents_layer", {
+      featureId: id,
+      scope,
+      targetId,
+      content,
+    }),
   featureRunnerStatus: (id: string) =>
     invoke<FeatureRunnerInfo | null>("feature_runner_status", { featureId: id }),
   featureProfileStatus: (id: string) =>
@@ -143,6 +156,9 @@ export const api = {
   profileAgentsMd: (id: string) => invoke<string>("profile_agents_md", { id }),
   saveProfileAgentsMd: (id: string, content: string) =>
     invoke<string>("save_profile_agents_md", { id, content }),
+  profileGlobalAgentsMd: (id: string) => invoke<string>("profile_global_agents_md", { id }),
+  saveProfileGlobalAgentsMd: (id: string, content: string) =>
+    invoke<string>("save_profile_global_agents_md", { id, content }),
   listSubprofiles: () => invoke<Subprofile[]>("list_subprofiles"),
   saveSubprofile: (subprofile: Subprofile) => invoke<Subprofile>("save_subprofile", { subprofile }),
   deleteSubprofile: (id: string) => invoke<void>("delete_subprofile", { id }),

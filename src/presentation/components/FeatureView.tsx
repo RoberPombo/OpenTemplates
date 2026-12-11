@@ -31,6 +31,12 @@ type Props = {
   onSaveArtifact: (name: string, content: string) => Promise<unknown>;
   onLoadInstructions: (id: string) => Promise<string>;
   onSaveInstructions: (id: string, content: string) => Promise<unknown>;
+  onSaveAgentsLayer: (
+    id: string,
+    scope: "global" | "root" | "target",
+    targetId: string | null,
+    content: string,
+  ) => Promise<unknown>;
   onUpdateTargetProfile?: (id: string, targetId: string | null) => Promise<unknown>;
   onReloadArtifacts: () => Promise<unknown>;
   onLaunchCoordinator: (profileId: string | null) => Promise<unknown>;
@@ -60,6 +66,118 @@ const KIND_LABEL: Record<Feature["kind"], string> = {
   hotfix: "Hotfix",
   chore: "Chore",
 };
+
+type FeatureAgentsLayer = (
+  id: string,
+  scope: "global" | "root" | "target",
+  targetId: string | null,
+  content: string,
+) => Promise<unknown>;
+
+function FeatureAgentsLayers({
+  feature,
+  onSave,
+}: {
+  feature: Feature;
+  onSave: FeatureAgentsLayer;
+}) {
+  const [globalText, setGlobalText] = useState(feature.globalInstructions ?? "");
+  const [rootText, setRootText] = useState(feature.root?.instructions ?? "");
+  const [targetTexts, setTargetTexts] = useState<Record<string, string>>(() =>
+    Object.fromEntries(feature.targets.map((target) => [target.id, target.instructions ?? ""])),
+  );
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save() {
+    setSaving(true);
+    setError(null);
+    setSaved(false);
+    try {
+      await onSave(feature.id, "global", null, globalText);
+      if (feature.root) await onSave(feature.id, "root", null, rootText);
+      for (const target of feature.targets) {
+        await onSave(feature.id, "target", target.id, targetTexts[target.id] ?? "");
+      }
+      setSaved(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section className="feature-panel">
+      <div className="section-head">
+        <h3>Reglas de la plantilla</h3>
+        <span className="muted small-text">global, repo principal y subrepos</span>
+      </div>
+      <label className="field" htmlFor={`feature-global-agents-${feature.id}`}>
+        <span>AGENTS.md global</span>
+        <textarea
+          id={`feature-global-agents-${feature.id}`}
+          className="text-area"
+          rows={3}
+          value={globalText}
+          placeholder="Reglas globales para esta feature; se suman a las del perfil y a las globales de la máquina…"
+          onChange={(event) => {
+            setGlobalText(event.target.value);
+            setSaved(false);
+          }}
+        />
+      </label>
+      {feature.root && (
+        <label className="field" htmlFor={`feature-root-agents-${feature.id}`}>
+          <span>AGENTS.md del repo principal · {feature.root.name}</span>
+          <textarea
+            id={`feature-root-agents-${feature.id}`}
+            className="text-area"
+            rows={3}
+            value={rootText}
+            placeholder="Reglas para la raíz de esta feature; se suman a las del perfil del repo…"
+            onChange={(event) => {
+              setRootText(event.target.value);
+              setSaved(false);
+            }}
+          />
+        </label>
+      )}
+      {feature.targets.map((target) => (
+        <label
+          className="field"
+          htmlFor={`feature-target-agents-${feature.id}-${target.id}`}
+          key={target.id}
+        >
+          <span>AGENTS.md del repo/subrepo · {target.name}</span>
+          <textarea
+            id={`feature-target-agents-${feature.id}-${target.id}`}
+            className="text-area"
+            rows={3}
+            value={targetTexts[target.id] ?? ""}
+            placeholder="Reglas para este repo/subrepo; se suman a las de su subperfil…"
+            onChange={(event) => {
+              setTargetTexts((prev) => ({ ...prev, [target.id]: event.target.value }));
+              setSaved(false);
+            }}
+          />
+        </label>
+      ))}
+      <div className="row">
+        <button className="primary" onClick={() => void save()} disabled={saving}>
+          {saving ? "Guardando…" : "Guardar reglas"}
+        </button>
+        {saved && <span className="muted small-text">Guardadas.</span>}
+      </div>
+      {error && <div className="inline-error">{error}</div>}
+      <p className="muted small-text">
+        Estas capas van al AGENTS.md combinado de los worktrees de la feature. No escriben el
+        AGENTS.md global ni los del repo/subrepos: el resto del equipo no las ve.
+      </p>
+    </section>
+  );
+}
 
 function FeatureInstructions({
   feature,
@@ -144,6 +262,7 @@ export function FeatureView({
   onSaveArtifact,
   onLoadInstructions,
   onSaveInstructions,
+  onSaveAgentsLayer,
   onUpdateTargetProfile,
   onReloadArtifacts,
   onLaunchCoordinator,
@@ -198,6 +317,8 @@ export function FeatureView({
       {error && <div className="inline-error feature-error">{error}</div>}
 
       <p className="feature-brief-text">{feature.brief || "Sin objetivo escrito."}</p>
+
+      <FeatureAgentsLayers key={feature.id} feature={feature} onSave={onSaveAgentsLayer} />
 
       <FeatureInstructions
         feature={feature}

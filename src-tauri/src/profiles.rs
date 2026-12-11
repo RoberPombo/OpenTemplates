@@ -74,6 +74,18 @@ pub fn write_agents_md(root: &Path, id: &str, content: &str) -> Result<(), Strin
     fs::write(&path, content).map_err(|e| format!("No se pudo escribir {}: {e}", path.display()))
 }
 
+/// Capa global de la plantilla: se pinta después del AGENTS.md global del
+/// usuario y solo en los worktrees que usan este perfil.
+pub fn read_global_agents_md(root: &Path, id: &str) -> String {
+    fs::read_to_string(profile_dir(root, id).join("GLOBAL.md")).unwrap_or_default()
+}
+
+pub fn write_global_agents_md(root: &Path, id: &str, content: &str) -> Result<(), String> {
+    let dir = ensure_profile_dir(root, id)?;
+    let path = dir.join("GLOBAL.md");
+    fs::write(&path, content).map_err(|e| format!("No se pudo escribir {}: {e}", path.display()))
+}
+
 pub fn remove_profile_dir(root: &Path, id: &str) -> Result<(), String> {
     if !is_safe_id(id) {
         return Err(format!("Identificador de perfil no válido: '{id}'"));
@@ -436,11 +448,16 @@ pub fn freeze_with(
         profile_id: Some(manifest.id.clone()),
         profile_version: Some(manifest.version),
         repo_profile_revision: Some(manifest.version),
+        global_agents_md: Some(read_global_agents_md(profiles_root, &manifest.id))
+            .filter(|text| !text.trim().is_empty()),
         repo_agents_md: Some(read_agents_md(profiles_root, &manifest.id))
             .filter(|text| !text.is_empty()),
         subprofile_id: None,
         subprofile_version: None,
         subprofile_agents_md: None,
+        feature_global_agents_md: None,
+        feature_repo_agents_md: None,
+        feature_subprofile_agents_md: None,
         frozen_at: now_ms(),
         agents,
         commands,
@@ -548,6 +565,7 @@ mod tests {
         let dir = ensure_profile_dir(&root, "backend").unwrap();
         fs::write(dir.join("agents/reviewer.md"), "# propio").unwrap();
         fs::write(dir.join("AGENTS.md"), "instrucciones del template").unwrap();
+        fs::write(dir.join("GLOBAL.md"), "global del template").unwrap();
         fs::write(
             dir.join("mcps.json"),
             r#"{"remote": {"type": "remote", "url": "https://x"}}"#,
@@ -569,6 +587,10 @@ mod tests {
         assert_eq!(
             lock.repo_agents_md.as_deref(),
             Some("instrucciones del template")
+        );
+        assert_eq!(
+            lock.global_agents_md.as_deref(),
+            Some("global del template")
         );
         assert!(lock.agents_md.is_none());
         assert!(
