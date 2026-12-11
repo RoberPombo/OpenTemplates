@@ -1,6 +1,12 @@
 // @vitest-environment node
 import { describe, expect, test } from "vitest";
-import { toChatMessages, toToolActivity, toolDetail, type RawMessage } from "../chat/messages";
+import {
+  mergeChatMessages,
+  toChatMessages,
+  toToolActivity,
+  toolDetail,
+  type RawMessage,
+} from "../chat/messages";
 
 describe("toolDetail", () => {
   test("prioridad: command > description > filePath > path > pattern > query > url", () => {
@@ -47,6 +53,77 @@ describe("toToolActivity", () => {
     expect(toToolActivity({ state: { input: { command: "pnpm test" } } }, 0).detail).toBe(
       "pnpm test",
     );
+  });
+
+  test("execute adjunta código, resultado y llamadas anidadas", () => {
+    const activity = toToolActivity(
+      {
+        id: "call_1",
+        name: "execute",
+        state: {
+          status: "completed",
+          input: { code: "const [a] = await Promise.all([...]); return a" },
+          content: [{ type: "text", text: '{"ok":true}' }],
+          metadata: {
+            toolCalls: [
+              { tool: "read", status: "completed", input: { path: "README.md" } },
+              { tool: "grep", status: "error", input: { pattern: "TODO" } },
+            ],
+            truncated: true,
+          },
+        },
+      },
+      0,
+    );
+
+    expect(activity.code).toContain("Promise.all");
+    expect(activity.result).toBe('{"ok":true}');
+    expect(activity.truncated).toBe(true);
+    expect(activity.calls).toEqual([
+      { id: "read-0", name: "read", status: "completed", detail: "README.md" },
+      { id: "grep-1", name: "grep", status: "error", detail: "TODO" },
+    ]);
+  });
+
+  test("execute sin código ni metadata no inventa campos", () => {
+    const activity = toToolActivity(
+      { name: "execute", state: { status: "running", input: {} } },
+      0,
+    );
+
+    expect(activity.code).toBeUndefined();
+    expect(activity.result).toBeUndefined();
+    expect(activity.calls).toBeUndefined();
+    expect(activity.truncated).toBeUndefined();
+  });
+
+  test("todowrite completado adjunta la lista parseada", () => {
+    const todos = [
+      { content: "Leer", status: "completed" },
+      { content: "Escribir", status: "pending" },
+    ];
+    const activity = toToolActivity(
+      {
+        id: "todo-1",
+        name: "todowrite",
+        state: { status: "completed", input: { todos } },
+      },
+      0,
+    );
+    expect(activity.todos).toEqual(todos);
+  });
+
+  test("todowrite no completado o inválido no publica una lista engañosa", () => {
+    expect(
+      toToolActivity({ name: "todowrite", state: { status: "running", input: { todos: [] } } }, 0)
+        .todos,
+    ).toBeUndefined();
+    expect(
+      toToolActivity({ name: "todowrite", state: { status: "completed", input: {} } }, 0).todos,
+    ).toBeNull();
+    expect(
+      toToolActivity({ name: "bash", state: { status: "completed", input: {} } }, 0).todos,
+    ).toBeUndefined();
   });
 });
 
@@ -157,5 +234,40 @@ describe("toChatMessages", () => {
     expect(mapped.agent).toBeUndefined();
     expect(mapped.model).toBeUndefined();
     expect(mapped.completed).toBeUndefined();
+  });
+});
+
+describe("mergeChatMessages", () => {
+  const message = (id: string, created: number, text = id) => ({
+    id,
+    role: "user" as const,
+    text,
+    reasoning: "",
+    tools: [],
+    created,
+  });
+
+  test("añade los nuevos al final conservando el orden por created", () => {
+    const current = [message("u1", 100), message("a1", 200)];
+    const merged = mergeChatMessages(current, [message("u2", 300)]);
+    expect(merged.map((item) => item.id)).toEqual(["u1", "a1", "u2"]);
+  });
+
+  test("conserva las referencias de los mensajes ya presentes", () => {
+    const current = [message("u1", 100)];
+    const merged = mergeChatMessages(current, [message("u2", 200)]);
+    expect(merged[0]).toBe(current[0]);
+  });
+
+  test("sustituye por id si el servidor reenvía un mensaje actualizado", () => {
+    const current = [message("a1", 200, "parcial")];
+    const merged = mergeChatMessages(current, [message("a1", 200, "final")]);
+    expect(merged).toHaveLength(1);
+    expect(merged[0]?.text).toBe("final");
+  });
+
+  test("sin mensajes nuevos devuelve el mismo array", () => {
+    const current = [message("u1", 100)];
+    expect(mergeChatMessages(current, [])).toBe(current);
   });
 });

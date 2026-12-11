@@ -12,6 +12,7 @@ dist
 dist-ssr
 *.local
 .vitest/
+coverage/
 
 # Editor directories and files
 .vscode/*
@@ -23,3 +24,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Planes locales de sesión (no se versionan)
+.agents/plans/

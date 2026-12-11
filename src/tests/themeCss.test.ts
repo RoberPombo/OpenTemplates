@@ -5,12 +5,19 @@ import { THEME_TOKEN_NAMES, themeVariable } from "../domain/theme/themes";
 
 const css = readFileSync("src/styles.css", "utf8");
 
-/** Custom properties que no son del tema (las pone Base UI en tiempo de ejecución). */
+/** Custom properties que no son del tema (Base UI en runtime y tipografía). */
 const RUNTIME_VARIABLES = new Set([
   "--anchor-width",
   "--available-width",
   "--available-height",
   "--radius",
+  "--font-ui",
+  "--font-code",
+  "--ui-font-scale",
+  "--chat-font-scale",
+  "--ui-font-weight",
+  "--terminal-font-size",
+  "--code-font-size",
 ]);
 
 function usedVariables(): string[] {
@@ -23,7 +30,7 @@ describe("CSS y tokens de tema", () => {
     expect(css).not.toMatch(/\brgba?\(/i);
   });
 
-  test("toda custom property usada existe en los dos temas", () => {
+  test("toda custom property usada existe en todos los temas", () => {
     const themeVariables = new Set(THEME_TOKEN_NAMES.map(themeVariable));
     const missing = usedVariables().filter(
       (name) => !themeVariables.has(name) && !RUNTIME_VARIABLES.has(name),

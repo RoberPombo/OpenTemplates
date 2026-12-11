@@ -8,12 +8,14 @@ import {
   failRun,
   finishRun,
   prepareRun,
+  recordMerge,
   startRun,
+  waitRun,
   type Race,
 } from "../../../domain/race/races";
 import { RaceView } from "../RaceView";
 
-function makeRace(): Race {
+function makeNewRace(): Race {
   const result = createRace({
     id: "race-1",
     workspaceId: "w1",
@@ -30,7 +32,11 @@ function makeRace(): Race {
     now: 1000,
   });
   if ("error" in result) throw new Error(result.error);
-  let race = result.race;
+  return result.race;
+}
+
+function makeRace(): Race {
+  let race = makeNewRace();
   for (const [index, session] of ["ses-a", "ses-b"].entries()) {
     const run = race.runs[index];
     race = prepareRun(race, run.id, {
@@ -46,11 +52,14 @@ function setup(race: Race, overrides: Partial<React.ComponentProps<typeof RaceVi
   const props = {
     race,
     busy: false,
+    merging: false,
+    mergeError: null,
     onClose: vi.fn(),
     onNewRace: vi.fn(),
     onOpenSession: vi.fn(),
     onOpenDiff: vi.fn(),
     onKeepWinner: vi.fn(),
+    onRetryMerge: vi.fn(),
     onDiscard: vi.fn(),
     ...overrides,
   };
@@ -85,6 +94,46 @@ describe("RaceView", () => {
     expect(within(gpt).getByText("Ejecutando el encargo…")).toBeInTheDocument();
   });
 
+  test("una carrera recién creada muestra las corridas preparando y sin sesión que abrir", () => {
+    setup(makeNewRace());
+
+    expect(screen.getByText("en curso")).toBeInTheDocument();
+    expect(screen.getByText(/0\/2 terminadas/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Nueva arena" })).toBeDisabled();
+
+    for (const name of ["Claude", "GPT"]) {
+      const card = screen.getByRole("article", { name: `Corrida de ${name}` });
+      expect(within(card).getByText("preparando")).toBeInTheDocument();
+      expect(within(card).getByText("Preparando worktree y sesión…")).toBeInTheDocument();
+      expect(within(card).getByRole("button", { name: "Abrir sesión" })).toBeDisabled();
+      expect(within(card).getByRole("button", { name: "Ver diff" })).toBeDisabled();
+    }
+  });
+
+  test("una corrida en espera avisa de la aprobación o la respuesta pendiente", () => {
+    let race = makeRace();
+    race = waitRun(race, race.runs[0].id, "permission");
+    race = waitRun(race, race.runs[1].id, "form");
+    setup(race);
+
+    expect(screen.getByText("en curso")).toBeInTheDocument();
+
+    const claude = screen.getByRole("article", { name: "Corrida de Claude" });
+    expect(within(claude).getByText("esperando respuesta")).toBeInTheDocument();
+    expect(
+      within(claude).getByText("Esperando una aprobación; ábrela en el chat."),
+    ).toBeInTheDocument();
+
+    const gpt = screen.getByRole("article", { name: "Corrida de GPT" });
+    expect(within(gpt).getByText("esperando respuesta")).toBeInTheDocument();
+    expect(
+      within(gpt).getByText("Esperando una respuesta; ábrela en el chat."),
+    ).toBeInTheDocument();
+
+    expect(screen.getByText(/0\/2 terminadas/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Nueva arena" })).toBeDisabled();
+  });
+
   test("una corrida fallida enseña el error, no ofrece ganar y no oculta a las demás", () => {
     let race = makeRace();
     race = failRun(race, race.runs[0].id, "Sin cuota en el proveedor", 3500);
@@ -112,7 +161,9 @@ describe("RaceView", () => {
     expect(props.onOpenSession).toHaveBeenCalledWith(race.runs[0]);
     await user.click(within(claude).getByRole("button", { name: "Ver diff" }));
     expect(props.onOpenDiff).toHaveBeenCalledWith(race.runs[0]);
-    await user.click(within(claude).getByRole("button", { name: "Quedarse con esta" }));
+    const keepWinner = within(claude).getByRole("button", { name: "Quedarse con esta" });
+    expect(keepWinner).toHaveClass("primary");
+    await user.click(keepWinner);
     expect(props.onKeepWinner).toHaveBeenCalledWith(race.runs[0]);
     await user.click(within(claude).getByRole("button", { name: "Descartar" }));
     expect(props.onDiscard).toHaveBeenCalledWith(race.runs[0]);
@@ -120,6 +171,26 @@ describe("RaceView", () => {
     const gpt = screen.getByRole("article", { name: "Corrida de GPT" });
     expect(within(gpt).queryByRole("button", { name: "Quedarse con esta" })).toBeNull();
     expect(within(gpt).getByRole("button", { name: "Abrir sesión" })).toBeEnabled();
+  });
+
+  test("una carrera terminada sin ganadora deja elegir entre las corridas", async () => {
+    const user = userEvent.setup();
+    let race = makeRace();
+    race = finishRun(race, race.runs[0].id, { summary: "Una propuesta." }, 3000);
+    race = finishRun(race, race.runs[1].id, { summary: "Otra propuesta." }, 3100);
+    const props = setup(race);
+
+    expect(screen.getByText(/2\/2 terminadas/)).toBeInTheDocument();
+    expect(screen.queryByText("ganadora elegida")).toBeNull();
+    expect(screen.getByRole("button", { name: "Nueva arena" })).toBeEnabled();
+
+    const claude = screen.getByRole("article", { name: "Corrida de Claude" });
+    const gpt = screen.getByRole("article", { name: "Corrida de GPT" });
+    expect(within(claude).getByRole("button", { name: "Quedarse con esta" })).toBeEnabled();
+    expect(within(gpt).getByRole("button", { name: "Quedarse con esta" })).toBeEnabled();
+
+    await user.click(within(gpt).getByRole("button", { name: "Quedarse con esta" }));
+    expect(props.onKeepWinner).toHaveBeenCalledWith(race.runs[1]);
   });
 
   test("marca la ganadora y permite lanzar otra carrera al terminar", () => {
@@ -131,8 +202,60 @@ describe("RaceView", () => {
     const winner = screen.getByRole("article", { name: "Corrida de Claude" });
     expect(within(winner).getByText("ganadora")).toBeInTheDocument();
     expect(screen.getByText("ganadora elegida")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Nueva carrera" })).toBeEnabled();
+    expect(screen.getByText(/2\/2 terminadas/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Nueva arena" })).toBeEnabled();
     expect(within(winner).queryByRole("button", { name: "Quedarse con esta" })).toBeNull();
+    expect(within(winner).queryByRole("button", { name: "Descartar" })).toBeNull();
+    expect(within(winner).getByRole("button", { name: "Abrir sesión" })).toBeEnabled();
+    expect(within(winner).getByRole("button", { name: "Ver diff" })).toBeEnabled();
+  });
+
+  test("muestra la fusión, los conflictos y permite reintentar", async () => {
+    const user = userEvent.setup();
+    let race = makeRace();
+    race = finishRun(race, race.runs[0].id, {}, 3000);
+    race = finishRun(race, race.runs[1].id, {}, 3000);
+    race = chooseWinner(race, race.runs[0].id, 4000);
+    race = recordMerge(
+      race,
+      {
+        status: "conflict",
+        files: 1,
+        additions: 0,
+        deletions: 0,
+        conflicts: ["src/a.ts"],
+        message: "no aplica",
+      },
+      5000,
+    );
+    const props = setup(race);
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("La fusión chocó con cambios del workspace");
+    expect(alert).toHaveTextContent("src/a.ts");
+
+    const winner = screen.getByRole("article", { name: "Corrida de Claude" });
+    await user.click(within(winner).getByRole("button", { name: "Reintentar fusión" }));
+    expect(props.onRetryMerge).toHaveBeenCalled();
+  });
+
+  test("resume los cambios fusionados sin crear un commit", () => {
+    let race = makeRace();
+    race = finishRun(race, race.runs[0].id, {}, 3000);
+    race = finishRun(race, race.runs[1].id, {}, 3000);
+    race = chooseWinner(race, race.runs[0].id, 4000);
+    race = recordMerge(
+      race,
+      { status: "merged", files: 3, additions: 8, deletions: 2, conflicts: [], message: null },
+      5000,
+    );
+    setup(race);
+
+    expect(screen.getByText(/Ganadora fusionada en el workspace/)).toHaveTextContent(
+      "3 fichero(s) +8 −2, preparados sin commit",
+    );
+    const winner = screen.getByRole("article", { name: "Corrida de Claude" });
+    expect(within(winner).queryByRole("button", { name: "Reintentar fusión" })).toBeNull();
   });
 
   test("una carrera viva no permite lanzar otra y muestra el total de terminadas", () => {
@@ -140,7 +263,23 @@ describe("RaceView", () => {
     race = discardRun(race, race.runs[1].id, 3500);
     setup(race);
     expect(screen.getByText(/1\/2 terminadas/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Nueva carrera" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Nueva arena" })).toBeDisabled();
+  });
+
+  test("una corrida descartada queda marcada y ya no ofrece ganar ni descartar", () => {
+    let race = makeRace();
+    race = discardRun(race, race.runs[0].id, 3500);
+    setup(race);
+
+    const discarded = screen.getByRole("article", { name: "Corrida de Claude" });
+    expect(within(discarded).getByText("descartada")).toBeInTheDocument();
+    expect(within(discarded).getByText("Corrida descartada.")).toBeInTheDocument();
+    expect(within(discarded).queryByRole("button", { name: "Quedarse con esta" })).toBeNull();
+    expect(within(discarded).queryByRole("button", { name: "Descartar" })).toBeNull();
+    expect(within(discarded).getByRole("button", { name: "Abrir sesión" })).toBeEnabled();
+
+    const running = screen.getByRole("article", { name: "Corrida de GPT" });
+    expect(within(running).getByText("ejecutando")).toBeInTheDocument();
   });
 
   test("el modal se cierra con el botón de la cabecera y el del pie", async () => {

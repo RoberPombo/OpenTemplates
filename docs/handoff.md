@@ -1,528 +1,449 @@
-# Handoff — templates, repos y worktrees
+# Handoff — estado actual de OpenTemplates
 
-## Objetivo
+Aplicación de escritorio (Tauri v2 + React/TypeScript) para lanzar y coordinar
+sesiones de [opencode](https://opencode.ai) por contexto y workspace. Un contexto
+agrupa la configuración que opencode carga al arrancar (MCPs, skills, plugins e
+instrucciones) y sirve a todos los workspaces que producen la misma huella; los
+perfiles definen esa configuración por sesión.
 
-Evolucionar OpenTemplates (Tauri v2 + React/TS) del modelo actual de workspaces
-ad-hoc a:
+Última actualización: 2026-12-08, rama `feature/catalogo-plugins` desde
+`develop` en `2cc28cf` (PR #141): catálogo de plugins con fuentes JSON ([PR
+#142](https://github.com/RoberPombo/OpenTemplates/pull/142)). La verificación manual
+anterior está en **PASS** (V-WAY, V-SEL, V-ARCH, V-PROF, V-KEY, V-TODO,
+V-GH-01, V-FEAT-01, V-GH-02, V-GC-01 y V-RACE-01); V-SUSP-01 queda como
+escenario manual nuevo. Versión `0.2.2`.
 
-- **Templates globales híbridos**: seleccionan assets de la biblioteca global de
-  opencode y pueden añadir assets propios.
-- **Repositorios** añadidos a la app.
-- **Workspaces** creados desde un repo + template, en checkout principal o worktree.
-- **Issues de GitHub** con `gh` para nombrar el workspace y la rama.
-- **Sesiones** dentro del workspace, localizadas y controladas.
+Este documento contiene **solo lo vigente**. La cronología de entregas está en
+[`historial-entregas.md`](historial-entregas.md); el cierre del plan de paridad y
+lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); el
+índice de toda la documentación, en [`README.md`](README.md).
 
-Decisiones cerradas por el usuario:
+## Estado por áreas
 
-1. Templates híbridos (biblioteca global + assets propios).
-2. Worktrees en ruta configurable (app data por defecto).
-3. Solo GitHub con `gh` por ahora; fallback manual si no hay `gh`.
-4. Avisar si se intenta abrir otro workspace sobre el mismo checkout principal;
-   para paralelo, worktree.
-5. Template congelado por workspace (selección + versión) y reaplicar explícito.
+### Contextos y perfiles
 
-Diseño completo: `docs/modelo-templates-repos.md`.
-Arquitectura de aislamiento: `docs/arquitectura-workspaces.md`.
+- La **huella de contexto** (SHA-256, versión 1) resume la carpeta del worktree,
+  la base congelada (MCPs, skills, plugins) y el `AGENTS.md` combinado. El modelo y
+  el recorte por agente **no** entran: se eligen por sesión y se recargan en
+  caliente.
+- Un único `opencode serve` por **worktree**: la huella incluye su carpeta, así que
+  los roles del mismo worktree comparten servidor y DB, y otro worktree tiene el
+  suyo. Cada contexto vive en `<appdata>/contexts/<huella>/` con
+  `xdg/opencode/opencode.json`, `xdg/opencode/AGENTS.md`, `opencode.db`,
+  `profile.lock.json`, `context.json` (raíz y workspaces) y `logs/server.log`. El
+  `auth.json` es compartido: un login sirve para todos los contextos.
+- Los **perfiles** (antes templates) son presets de rol: agentes, skills, MCPs,
+  comandos, plugins, modelo y `agentFilters` por agente. Al crear el worktree
+  siembran su base; después, elegir otro perfil en una sesión solo suma sus
+  agentes y filtros, sin cambiar la base ni abrir otro servidor. Persisten en
+  `profiles.json` y `profiles/<id>/` (`profile.json`, `AGENTS.md` y assets). La
+  migración lee `templates.json`, `templates/` y `template.lock.json` como fallback
+  y reescribe el formato nuevo; también migra el directorio legado
+  `com.alukard.openconf` y las preferencias `openconf:`.
+- **Perfiles por repo y subperfiles**: `Repo.profileId` elige el perfil que fija
+  la base de todos sus worktrees (catálogo + AGENTS.md + agentes). Cada
+  `FeatureTarget` lleva `subprofileId`: un subperfil solo añade su capa AGENTS.md.
+  Guardar un perfil incrementa su revisión; `profile.lock.json` congela la
+  revisión y el subperfil usados. Los worktrees activos ofrecen «Actualizar
+  ahora» (contexto nuevo, copia de DB y reinicio de su servidor) y los inactivos
+  quedan pendientes y avisan al abrirse. No hay reaplicación en masa. La cabecera
+  del workspace elige **agente**, no perfil.
+- El workspace congela la base de su worktree en `profile.lock.json`. Se puede
+  cambiar de rol desde la cabecera: `start_profile` suma ese perfil a la base,
+  recarga la config y reutiliza el servidor. Varias sesiones del mismo worktree
+  comparten el historial del contexto; el modelo y el agente siguen siendo de cada
+  sesión.
+- **Recorte por agente**: `agentFilters` escribe reglas `deny` de skill y
+  `<server>_*` en la config del contexto. El MCP sigue conectado en la base, pero
+  el modelo del rol no ve sus tools. Se edita en Biblioteca → Perfiles → «Qué ve
+  cada agente» y no cambia la huella.
+- **Instrucciones del worktree**: `profile.lock.json.agents_md` se pinta como capa
+  propia del AGENTS.md combinado (global real → capa global del perfil → worktree →
+  checkout → repo → subperfil → issue). Se editan en Ajustes → Perfil →
+  «Instrucciones del worktree»; al guardarlas cambia la huella y la DB se copia al
+  contexto nuevo.
+- **Reglas AGENTS.md por capas**: el perfil añade `profiles/<id>/GLOBAL.md` como
+  capa global propia (Biblioteca → Perfiles → «AGENTS.md global de la plantilla»),
+  sin tocar el AGENTS.md global del usuario. La feature suma capas propias en
+  global, repo principal y cada target («Reglas de la plantilla»), guardadas en
+  `globalInstructions` y en `instructions` de raíz/target. Todas se escriben en el
+  AGENTS.md combinado del worktree; nunca en los ficheros del checkout, así que el
+  resto del equipo no las ve.
+- El selector permite **alta rápida** («Nuevo perfil», con opción de duplicar el
+  activo) mediante `duplicate_profile`, que copia los assets del perfil de origen.
+- El **GC de contextos** es manual: Ajustes → Sistema → Contextos muestra los
+  contextos sin uso (hash, raíz, tamaño y última actualización), pide confirmación
+  explícita, revalida en Rust y detiene el servidor huérfano antes de borrar. No hay
+  GC automático.
+- La **suspensión de contextos inactivos** está entregada en
+  `feature/suspension-contextos`. Un contexto con dueños y sin actividad para el
+  timeout configurado (30 min por defecto, desactivable) para su proceso, pero
+  conserva `context.json`, `xdg/`, `opencode.db`, `profile.lock.json` y `logs/`.
+  No se suspende con sesiones activas, permisos, formularios, PTYs ni leases de
+  la UI (vista, chat, terminal, preview, carrera o cambio de perfil). Al abrir
+  el workspace, abrir una sesión o cambiar de perfil se reanuda una sola vez. El
+  estado `active`/`starting`/`suspended`, la RAM liberada y la latencia de
+  reanudación se ven en Ajustes → Sistema → Contextos y en la barra lateral.
+  Persiste en `context.json` (`suspendedAt`, `lastResumeMs`, `lastFreedBytes`) y
+  se hidrata al arrancar, sin arrancar todos los contextos en bloque.
 
-## Estado actual
+### Estado tras suspensión de contextos
 
-- App funcionando: crear/arrancar/parar workspaces, selección de MCPs/skills, chat
-  mínimo con streaming, ajustes y persistencia.
-- `npm run build`, `cargo check`, `cargo clippy`, `cargo test` pasan.
-- `cargo test -- --ignored` arranca un opencode real y crea una sesión.
-- Backend Rust: `src-tauri/src/{commands,config,model,server,state}.rs`.
-- Frontend: `src/{App.tsx,api.ts,opencode.ts,types.ts,styles.css}` y
-  `src/components/{Chat,CreateWorkspace,SettingsPanel,WorkspaceView}.tsx`.
-- Datos en `~/.local/share/com.alukard.opentemplates/`.
-- opencode v2.3.0; la app lo busca en `PATH` o `OPENCODE_BIN`.
+- El supervisor de `context_lifecycle` corre cada 30 s. Solo considera
+  contextos activos con dueños; un contexto huérfano sigue siendo asunto del GC.
+- Antes de suspender consulta `session.active`, permisos, formularios y PTYs del
+  servidor. Si la sonda falla, no suspende.
+- Los leases de la UI tienen TTL de 10 min y se renuevan cada 60 s. La vista del
+  workspace seleccionado mantiene uno, así que no se suspende lo que se está
+  usando.
+- `workspace_status` solo devuelve servidores activos; `context_runtime_status`
+  devuelve las tres fases y es lo que alimenta el estado visible.
+- La parada explícita sigue desenganchando dueños y borrando el handle. Solo la
+  suspensión conserva dueños para reanudar.
+- Límite conocido: un cierre brusco del sistema puede dejar un `opencode serve`
+  huérfano fuera de la app; no se persiguen PIDs entre arranques.
+
+### Repos, workspaces y worktrees
+
+- Un workspace puede ser checkout principal, worktree o carpeta ad-hoc. La raíz se
+  canonicaliza con `git rev-parse --show-toplevel`; los worktrees usan una raíz
+  configurable y una rama base editable (`origin/<principal>` por defecto).
+- Si se intenta abrir otro workspace sobre el mismo checkout principal se avisa;
+  para trabajo en paralelo se usa un worktree.
+- Los issues de GitHub pueden nombrar el workspace y la rama (`<número>-<slug>`);
+  sin `gh` queda el alta manual. `repair_workspace` recrea el worktree de un
+  workspace `missing` desde el estado guardado.
+- Borrar un **workspace** elimina su worktree y conserva la rama. Borrar una
+  **feature** es otra operación: `feature_delete_preview` enseña qué se tocará
+  (sucio, rama publicada o en uso, motivo de protección) y `delete_feature` borra
+  worktrees y ramas tras revalidar; nunca fuerza sin confirmación.
+
+### Features con worktrees
+
+- El flujo de una feature parte de un issue o de un encargo manual, provisiona
+  sus worktrees y lo ejecuta con un coordinador y un runner por worktree.
+- Las **sesiones por step** resuelven perfil y agente por tipo de paso
+  (`coordinate`, `recon`, `plan`, `implement`, `verify`, `integrate`), con la
+  elección explícita por delante del `profileId` guardado y del perfil cuyo id o
+  nombre coincide. El usuario confirma terminar y aprobar cada step; el avance no
+  es automático.
+- Hay una **base por worktree**: la raíz (coordinador y pasos sin target) y cada
+  target. Los pasos del mismo target comparten contexto, lock y servidor; una
+  feature con raíz y N targets abre como máximo N+1 servidores, no uno por paso ni
+  por rol. `feature.instructions` es la capa común que se pinta en la base de todos
+  sus worktrees y se edita en la vista de la feature.
+- El alta detecta **candidatos de bootstrap** ignorados por el repo (`.env*`,
+  `.npmrc`, `.tool-versions`, overrides…) y puede elegir **issues de GitHub** con
+  `gh issue list` en el cwd del repo.
+- El **multi-run** lanza la misma petición en varias sesiones sobre worktrees
+  distintos y permite comparar; `git_merge_worktree` fusiona la ganadora
+  aplicando un parche desde el ancestro común, sin crear commits ni ramas, y
+  devuelve `conflict` sin escribir si no encaja.
+
+### Chat y sesiones
+
+- Lista de sesiones por workspace con búsqueda, renombrar, archivar/desarchivar
+  (sin borrar) y borrar; se recuerda la activa. El historial vive en el
+  `OPENCODE_DB` del contexto.
+- Chat con streaming, dock de permisos y preguntas sobre el composer, comandos
+  `/` y skills invocables, notificaciones nativas (solo sin foco y con throttle) y
+  export/import/fork de sesión con comandos Tauri para leer y escribir el JSON.
+- **Objetivos de sesión** con `generate.decisions` (`continue`/`done`/`blocked`) y
+  guardas duras de turnos y estado; no se usan heurísticas de texto.
+- **Pill de todos** del agente con el flag experimental `experimental.todo` por
+  workspace, apagado por defecto. Reconstruye el progreso del stream
+  (`session.tool.input.started` + `session.tool.called`/`success`) y usa el
+  historial persistido como respaldo.
+- **Code Mode** (`execute`) lo aporta opencode v2 y la config generada no lo
+  apaga; el chat ya pinta la fila con código, llamadas anidadas y resultado, y
+  el perfil permite apagarlo o listar las tools de un MCP directamente
+  (`directMcps`). Las tools de fichero y shell siguen siendo directas por
+  defecto; Ajustes → Experimental → «Code Mode completo» activa
+  `experimental.full_codemode` por workspace para meterlas en `execute`. Falta
+  verificarlo en una sesión real con una part `execute`; plan y evidencia en
+  [`analisis-code-mode-2026-12-06.md`](analisis-code-mode-2026-12-06.md).
+
+### Inspector, git y PR
+
+- Inspector y paneles del workspace en un riel vertical a la derecha: Resumen,
+  Cambios, Ficheros, Terminal y Vista. Un único panel abierto a la izquierda del
+  riel; terminal y vista ya no se abren como docks inferiores. La terminal se
+  autoinicia al abrir su panel si no hay ninguna viva.
+- Inspector con pestañas de consumo (`session.stats`, rangos, desglose por modelo
+  y presupuesto), estado de git, diff, ficheros, MCPs y recursos.
+- Flujo git sobre el panel de cambios: stage selectivo, commit asistido (mensaje
+  generado del diff staged), push y tarjeta de PR con `gh`. La tarjeta permite
+  editar base, título, cuerpo y borrador, ver checks, revisiones y comentarios, y
+  enviar al agente un resumen recortado. Las guardas impiden `--force` y
+  `--no-verify`; un hook fallido detiene la operación.
+- La tarjeta de PR se validó con dobles y `gh` simulado, y con una PR real en el
+  repo desechable durante el V-GH-02 (2026-12-01).
+
+### Preview
+
+- Panel derecho por workspace con URL o puerto, selector de dispositivos, sondeo,
+  «Reintentar» y envío del contexto al agente. Solo se embeben servidores locales:
+  la CSP acota `frame-src` a `localhost`/`127.0.0.1` y el iframe no recibe IPC de
+  Tauri.
+- El **selector de elemento** (fase 1) usa un proxy propio loopback que inyecta
+  script en la página; valida el `postMessage`, restaura con Escape y no cambia
+  CSP ni capabilities. La fase 2 (screenshot, consola y HMR por WebSocket) no está
+  autorizada.
+
+### Ajustes, atajos y temas
+
+- Ajustes unificados en un diálogo con navegación lateral. Los modales usan un
+  componente común sobre Base UI Dialog; las confirmaciones también son modales
+  de la app (no `window.confirm`).
+- Paleta de comandos con `Ctrl/Cmd+K` y catálogo declarativo de acciones; editor
+  de atajos por usuario con detección de conflictos, acciones reservadas,
+  «Sustituir», «Asignar Esc» y restaurar por defecto. Se persiste en
+  `opentemplates:shortcuts` y no rompe la escritura en campos de texto. Ajustes →
+  Comandos lista el catálogo y abre la paleta; Parar y Eliminar workspace también
+  están ahí y se les puede asignar atajo.
+- Tipografía en Apariencia: familia de interfaz y código, escala de interfaz y
+  chat, grosor y tamaños de terminal y código. Se guarda en
+  `opentemplates:typography` y se aplica al momento; el CSS usa `rem`.
+- Temas claro, oscuro y Pitch Black con tokens de tema. Notificaciones y flags
+  experimentales se configuran en Ajustes; `experimental.todo` es por workspace.
+- La entrada **Arena** (antes Carrera) vive en el pie de la barra lateral, encima
+  de Ajustes; el menú contextual del workspace agrupa las acciones de ciclo de
+  vida.
+
+### Catálogo de skills
+
+- Ajustes → Biblioteca → «Catálogo de skills». Lista las fuentes Git de por
+  defecto (`openai/skills`, `anthropics/skills`, `cloudflare/skills`) y las que
+  añade el usuario con nombre, repo y subcarpeta opcional. «Restaurar» vuelve a
+  las de por defecto y «Quitar» elimina una fuente sin tocar las skills ya
+  instaladas.
+- El escaneo se pide explícitamente y clona en superficial
+  (`--depth 1 --single-branch --no-tags --recurse-submodules=no`, timeout 120 s)
+  a un temporal; busca `SKILL.md` hasta 4 niveles y lee `name`/`description` del
+  frontmatter. Sin frontmatter usa el nombre de la carpeta. No hay caché: cada
+  escaneo o instalación vuelve a clonar.
+- La instalación copia la carpeta a `~/.config/opencode/skills/<id>` con política
+  `skip`/`overwrite`; si ya existe se pregunta antes de sobrescribir. Rechaza
+  rutas absolutas, `..`, enlaces simbólicos y ficheros fuera de la skill; limita
+  a 8 MB y 500 ficheros. Nunca ejecuta contenido del repo. Al terminar se
+  recarga la biblioteca para que la skill aparezca sin reiniciar.
+- Las fuentes persisten en `<appdata>/skill-catalogs.json`; la primera lectura
+  siembra las de por defecto. El listado por defecto vive solo en Rust para no
+  duplicar la fuente de verdad. MCPs, plugins y extensiones quedan fuera de este
+  catálogo.
+
+### Catálogo de MCPs
+
+- Ajustes → Biblioteca → «Catálogo de MCPs». La fuente integrada viene
+  empaquetada en Rust (`context7`, `deepwiki`, `playwright`); las fuentes
+  añadidas son URLs a un JSON `{ version: 1, mcps: [...] }` con nombre opcional.
+  «Restaurar» vuelve a la fuente integrada y «Quitar» elimina una fuente sin
+  tocar los MCPs ya instalados.
+- El escaneo se pide explícitamente. La fuente integrada no toca la red; una URL
+  se descarga con timeout de 15 s y límite de 1 MB, y el JSON se valida sin
+  duplicados. Cada entrada declara `id` de servidor, nombre, descripción,
+  homepage, categorías, auth y la config final (`type: "remote"` con `url` o
+  `type: "local"` con `command`).
+- Instalar fusiona el servidor en `mcp` de la config global de opencode: respeta
+  `mcp.servers`, un `mcp` que ya sea mapa directo, o crea `{ "servers": {} }` si
+  no existe. Auth soportada: `none` y `token` por header (`headers[header] =
+  prefix + token`); OAuth queda fuera de este corte. La política
+  `skip`/`overwrite` pregunta antes de pisar un servidor existente y devuelve el
+  resultado por entrada.
+- Si la config global es `opencode.jsonc`, antes de reescribirla se guarda
+  `<ruta>.bak` y se avisa de que se pierden comentarios y formato. Un JSON
+  inválido no se pisa: el comando devuelve error y deja el fichero intacto.
+- Las fuentes persisten en `<appdata>/mcp-catalog-sources.json`; la primera
+  lectura siembra la integrada. Tras instalar se recarga la biblioteca. El
+  contexto del workspace incluye los MCPs en su huella, así que la UI ofrece
+  «Reiniciar workspace» (stop + start) cuando hay uno activo; si no lo hay, solo
+  avisa de que se cargarán al arrancar el siguiente.
+
+### Catálogo de plugins
+
+- Ajustes → Biblioteca → «Catálogo de plugins». La fuente integrada viene
+  empaquetada en Rust (`opencode-notify`, `opencode-wakatime`,
+  `opencode-helicone-session`); las fuentes añadidas son URLs a un JSON
+  `{ version: 1, plugins: [...] }` con nombre opcional. «Restaurar» vuelve a la
+  integrada y «Quitar» elimina una fuente sin tocar los plugins instalados.
+- El escaneo se pide explícitamente. La fuente integrada no toca la red; una URL
+  se descarga con timeout de 15 s y límite de 1 MB. Cada entrada declara `id`,
+  nombre, descripción, `package` (npm, scoped, con versión o target git),
+  homepage y categorías. Se validan ids y package specs, y se rechazan
+  duplicados.
+- Instalar añade el package spec a `plugins` de la config global de opencode; la
+  app no descarga ni ejecuta el código, opencode resuelve y cachea el paquete al
+  arrancar. La UI avisa de que los plugins ejecutan código de terceros. La
+  política `skip`/`overwrite` distingue strings y entradas `{ "package": ... }`
+  ya existentes, y devuelve el resultado por entrada.
+- La config materializada del workspace usa la clave `plugins` de opencode v2
+  (no la legada `plugin`), tanto para los plugins del perfil como para los
+  instalados globalmente.
+- Si la config global es `opencode.jsonc`, antes de reescribirla se guarda
+  `<ruta>.bak` y se avisa de que se pierden comentarios y formato. Un JSON
+  inválido no se pisa: el comando devuelve error y deja el fichero intacto.
+- Las fuentes persisten en `<appdata>/plugin-catalog-sources.json`; la primera
+  lectura siembra la integrada. Tras instalar se recarga la biblioteca y se
+  ofrece reiniciar el workspace activo (stop + start) porque los plugins forman
+  parte de la base del contexto; si no hay workspace activo, solo avisa.
+
+### Plataforma, release y seguridad
+
+- Tauri 2.13.0, Rust estable (1.100.1 en la auditoría), opencode v2 (probado
+  con v2.4.5), Node.js 20+ y pnpm 12.26.0 (`packageManager`). En Linux hacen falta
+  `webkit2gtk-4.1` y, para los diálogos, `xdg-desktop-portal` con un backend
+  GNOME/KDE.
+- Release con `release-please` + `tauri-action` y updater al arrancar; seguimos en
+  `0.x` a propósito. Detalles, secretos y cómo probar una release en
+  [`releases.md`](releases.md).
+- Auditoría de seguridad y dependencias de 2026-11-29:
+  [`auditoria-seguridad-2026-11-29.md`](auditoria-seguridad-2026-11-29.md)
+  (`cargo audit` 0 vulnerabilidades, 4 crates *unmaintained* sin fix;
+  `pnpm audit` 0). El modelo de confianza, la CSP y lo que depende de una persona
+  están en [`seguridad.md`](seguridad.md) y [`../SECURITY.md`](../SECURITY.md).
 
 ## Invariantes verificados (no romper)
 
-- Un proceso `opencode serve` por workspace:
-  - `XDG_CONFIG_HOME=<ws>/xdg`
-  - `OPENCODE_DB=<ws>/opencode.db`
+- Un proceso `opencode serve` por **huella de contexto** (no por workspace):
+  - `XDG_CONFIG_HOME=<appdata>/contexts/<huella>/xdg`
+  - `OPENCODE_DB=<appdata>/contexts/<huella>/opencode.db`
   - `OPENCODE_DISABLE_PROJECT_CONFIG=1`
   - `OPENCODE_SERVER_PASSWORD` aleatoria y puerto libre.
   - Data dir compartido: `auth.json` compartido, un login para todos.
+  - La huella cubre carpeta del worktree + base renderizada + `AGENTS.md`
+    combinado. Sesiones y roles del mismo worktree comparten servidor y DB; otro
+    worktree, otro contexto.
 - CORS: pasar `http://localhost:1420`, `http://tauri.localhost`,
   `https://tauri.localhost`, `tauri://localhost`.
-- CSP: el preview de la app en marcha necesita `frame-src http: https:` (la URL
-  es configurable). El iframe es de otro origen, no recibe IPC de Tauri y no se
-  puede inspeccionar desde el webview padre.
+- CSP: el preview necesita `frame-src http://localhost:* http://127.0.0.1:*`; la
+  URL es configurable en puerto y ruta, pero solo se embeben servidores locales.
+  El iframe es de otro origen, no recibe IPC de Tauri y no se puede inspeccionar
+  desde el webview padre.
 - **Skills**: el descubrimiento NO respeta `XDG_CONFIG_HOME`; se descubren las de
   `~/.config/opencode/skills`, `~/.claude/skills`, `~/.agents/skills` y las del
-  proyecto. El aislamiento real es la allowlist de `permissions`:
-  `deny *` + `allow` por ID + `deny` explícito de las no seleccionadas.
+  proyecto. El aislamiento real es la allowlist de `permissions`: `deny *` +
+  `allow` por ID + `deny` explícito de las no seleccionadas. El catálogo instala
+  en `~/.config/opencode/skills/<id>` para que el refuerzo aparezca en la
+  biblioteca global.
 - **AGENTS.md**: `OPENCODE_DISABLE_PROJECT_CONFIG=1` también desactiva los
-  `AGENTS.md` del proyecto. Hay que generar un `AGENTS.md` combinado
-  (global + template + repo + issue) en `<ws>/xdg/opencode/AGENTS.md`.
-  Cuidado: hoy ese path es un symlink al AGENTS.md global; **borrar el symlink
-  antes de escribir**, o se corrompe el fichero del usuario.
+  `AGENTS.md` del proyecto. Hay que generar un `AGENTS.md` combinado (global +
+  perfil + repo + issue) en el `xdg/opencode/` del contexto. Cuidado: ese path
+  puede ser un symlink al `AGENTS.md` global; **borrar el symlink antes de
+  escribir**, o se corrompe el fichero del usuario.
 - MCP runtime: `/api/experimental/mcp/{server}` por location; `remove` es hasta
-  reiniciar. Cada workspace tiene su propio servidor, así que queda confinado.
-- Sesiones: aisladas por `OPENCODE_DB`. Mismo `projectID` si comparten carpeta;
-  la UI debe usar el `workspaceId`, no el `projectID`.
+  reiniciar. Cada contexto tiene su propio servidor, así que queda confinado.
+- Sesiones: aisladas por `OPENCODE_DB` del contexto. Mismo `projectID` si
+  comparten carpeta; la UI debe usar el `workspaceId`, no el `projectID`.
+- Parar un workspace solo para el servidor si ningún otro workspace de la misma
+  huella sigue arrancado.
 - Parada: SIGTERM y esperar; SIGKILL solo como fallback.
+- El perfil del repo está congelado en `profile.lock.json` por worktree; guardar
+  el perfil solo incrementa su revisión. Actualizar la base es explícito por
+  worktree (`update_workspace_profile` / `update_feature_target_profile`), nunca
+  en masa.
 - Comandos Tauri: args en camelCase desde JS.
 
-## Plan de implementación
+## Decisiones que no conviene reabrir sin motivo
 
-1. **Store v2**: `repos.json`, `templates.json`, `workspaces.json` con
-   `repoId`, `templateId`, `templateVersion`, modo, path, rama e issue. Migrar o
-   resetear el store v1 (hoy no hay datos).
-2. **Biblioteca global + templates**: escanear agents/commands/plugins/skills/MCPs
-   globales; CRUD de templates; materializar la config del workspace desde el
-   template; `template.lock.json` con la selección congelada.
-3. **Repos**: alta con ruta canónica (`git rev-parse --show-toplevel`), remoto,
-   provider y rama principal; agrupar workspaces por repo; evitar duplicados.
-4. **Worktrees**: `git worktree add -b <rama> <ruta> <base>`, ruta configurable,
-   rama editable, colisiones, borrar conservando rama, `worktree prune`.
-5. **Wizard**: repo → template → nombre → principal/worktree/issue → crear.
-   Aviso si ya hay un workspace activo sobre el mismo checkout principal.
-6. **Sesiones**: lista por workspace, crear/cambiar/renombrar/archivar; recordar
-   la activa.
-7. **Issues**: `gh issue list/view --json ...` con cwd del repo; prefill
-   nombre/rama; `ISSUE.md` en la carpeta del workspace; fallback manual.
-8. **AGENTS.md combinado** y acción "Reaplicar template".
+- La evaluación de objetivos usa `generate.decisions`, no heurísticas de texto.
+- Multi-run usa un solo proceso de workspace con sesiones en directorios distintos,
+  no N procesos.
+- El preview no inspecciona el DOM directamente; el selector usa un proxy propio
+  loopback (opción D de [`preview-viabilidad.md`](preview-viabilidad.md));
+  multiwebview con Wayland (opción B) sigue descartada. CSP y capabilities sin
+  cambios.
+- Los permisos se responden en el dock; no se relajan en el perfil.
+- El perfil pertenece al repo y el subperfil al target; la sesión elige agente y
+  brief, con un servidor por worktree. Ver
+  [`modelo-templates-repos.md`](modelo-templates-repos.md).
+- El motor es opencode. Pi se evaluó el 2026-11-30 y no compensa sustituirlo
+  ahora; los análisis quedaron en `docs/archivo/` y las condiciones para revisarlo
+  están en [`decision-motor-pi-2026-12-02.md`](decision-motor-pi-2026-12-02.md).
 
-Primera entrega recomendada: fases 1-4 (store, templates, repos, worktrees) y el
-wizard básico. El chat actual se adapta después; no romperlo mientras tanto.
+## Pendientes reales
 
-## Detalles útiles
-
-### Template
-
-`<appdata>/templates/<id>/` con `template.json`, `AGENTS.md`, `agents/`,
-`commands/`, `skills/`, `plugins/`, `mcps.json`.
-
-Manifiesto: `id`, `name`, `description`, `version`, `agents[]`, `skills[]`,
-`mcps[]`, `commands[]`, `plugins[]`, `model`, `tools`, `permissions`.
-
-Materialización en `<ws>/xdg/opencode/`:
-
-- `opencode.json`: base global sin `mcp`/`skills`/`instructions`/`agents`/
-  `commands`/`plugins`, más lo seleccionado; allowlist de skills.
-- `agents/` y `commands/`: symlinks por fichero, template gana por ID.
-- `plugins/`: symlinks de los plugins seleccionados.
-- `AGENTS.md`: combinado, regenerado al arrancar/reaplicar.
-
-### Worktree
-
-```
-git -C <repo> worktree add -b <rama> <ruta> <base>
-git -C <repo> worktree remove <ruta> [--force]
-git -C <repo> worktree prune
-```
-
-- Ruta por defecto: `<worktreesRoot>/<repo>/<slug>`.
-- Base por defecto: `origin/<rama-principal>`; editable.
-- Issue: rama `<numero>-<slug>`.
-- Al borrar: conservar la rama, avisar si hay cambios sin commitear.
-
-### Issue (GitHub)
-
-```
-gh issue list --json number,title,state,url,labels --limit 50
-gh issue view <n> --json number,title,body,url,labels,assignees
-```
-
-Ejecutar con `cwd` del repo. Si falla, permitir número/título manual.
+1. **Release**: decidir cuándo salir de `0.x` y probar el pipeline completo
+   (`releases.md`). La versión actual es `0.2.2`.
+2. **Mantenimiento de dependencias**: repetir `cargo audit`/`pnpm audit` y revisar
+   los 4 crates *unmaintained*. Los majors ya están cerrados: `@opencode/client`
+   2.4.5, `sha2` 0.11.2 + `rollup-plugin-visualizer` 7.3.0 y npm 100%
+   exact-pinned. Mantenimiento del 2026-12-07: pnpm 12.26.0 (lockfile con
+   documento de entorno), `@tauri-apps/plugin-dialog` 2.9.0, parches de
+   Vite/oxlint/oxfmt y `actions/setup-node` v7.2.0; `github/codeql-action`
+   v4.39.5 ya entra (cooldown vencido). Se retienen 13 crates de Cargo con
+   menos de 3 días. Dependabot/GHAS y los tokens dependen de una persona
+   (`seguridad.md` §«Depende de una persona»).
+3. **Verificación manual de la suspensión** (V-SUSP-01) y, si se pide, GC
+   automático. La suspensión está entregada; el GC sigue siendo manual.
+4. **Huecos de producto conscientes**: OAuth de MCPs remotos desde la UI, logs
+   en la UI y empaquetar opencode como sidecar. Los catálogos entregan skills con
+   fuentes Git, MCPs con fuentes JSON e instalación `none`/`token`, y plugins con
+   fuentes JSON e instalación de package specs. No se añade catálogo por API HTTP.
+   Fuera de alcance: tareas programadas (#16), acceso remoto y móvil, voz,
+   walkthrough del diff y marketplace de templates.
 
 ## Verificación
 
-- `cd src-tauri && cargo fmt && cargo clippy && cargo test`
-- `cargo test serves_its_own_project -- --ignored`
-- `npm run build`
-- Flujo manual: plantilla → repo → worktree → arrancar → chat.
-- Comprobar que el AGENTS.md global del usuario no se modifica.
+```bash
+pnpm install
+pnpm check          # capas + typecheck + lint + formato + tests
+pnpm build
+pnpm check:bundle
+cd src-tauri
+cargo test --locked
+cargo clippy --all-targets --locked -- -D warnings
+```
+
+Última puerta registrada (2026-12-08, `feature/catalogo-plugins`):
+`pnpm check` 1021 tests en 112 ficheros, `pnpm build` correcto con chunk inicial
+**414,13 kB / 515 kB**, `cargo test --locked` 182 pasan y 3 ignorados y
+`cargo clippy --all-targets --locked -- -D warnings` limpio. `pnpm audit` y
+`cargo audit` sin vulnerabilidades (4 crates *unmaintained* sin fix); `pnpm
+analyze` se comprobó en el mantenimiento del 2026-11-30 con
+`rollup-plugin-visualizer` 7.3.0. Los escenarios que necesitan GUI y servicios
+reales no están cubiertos por esa puerta: van al checklist manual, incluido
+V-SUSP-01.
+
+### Verificación manual cerrada (2026-12-02)
+
+Rama `chore/ejecutar-verificacion` (desde `7ecf526`; [PR
+#131](https://github.com/RoberPombo/OpenTemplates/pull/131)). En Linux/Wayland,
+app `0.2.2` en dev y `opencode` 2.4.2, se ejecutaron los escenarios anteriores
+del [checklist](verificacion-manual-paridad.md) con **PASS**, entre el
+2026-11-30 y el 2026-12-02: V-WAY-00/01, V-SEL-01, V-GH-01/02, V-FEAT-01,
+V-RACE-01, V-ARCH-01, V-PROF-01, V-KEY-01, V-GC-01 y V-TODO-01. Incluye una PR
+real en el repo desechable y una feature end-to-end con worktrees. La suspensión
+añade V-SUSP-01, pendiente de ejecutar con GUI. Fechas, plataforma y evidencia
+están en el checklist; las incidencias que salieron se corrigieron en la PR
+#131.
+
+Residuo operativo: el repo desechable de GitHub sigue sin borrar porque el token
+no tiene `delete_repo`.
+
+
+## Cómo trabajar
+
+- Rama desde `develop`; commits en español con prefijo convencional; PR a
+  `develop` con `pnpm check` en verde.
+- Al terminar una entrega, añadir su sección al final de
+  [`historial-entregas.md`](historial-entregas.md) y actualizar el estado por
+  áreas de este handoff si cambia algo vigente.
+- Si la entrega cierra un punto de paridad, actualizar también
+  [`estado-plan-paridad.md`](estado-plan-paridad.md) y el checklist manual.
+- Verificar los endpoints nuevos contra un `opencode serve` real con entorno
+  limpio (`env -i PATH=... HOME=/tmp/x XDG_CONFIG_HOME=/tmp/x/xdg
+  OPENCODE_DB=/tmp/x/db OPENCODE_SERVER_PASSWORD=test opencode serve --port 462X
+  --hostname 127.0.0.1`, auth Basic `opencode:test`); el shell hereda variables de
+  OpenChamber que rompen la autenticación.
+- Cambios de estructura documental (nuevos ficheros, mudanzas de secciones) se
+  anotan en este handoff y en [`README.md`](README.md).
 
 ## No hacer
 
-- No volver a activar la config del proyecto para "recuperar" AGENTS.md.
-- No escribir a través del symlink del AGENTS.md global.
+- No volver a activar la config del proyecto para «recuperar» `AGENTS.md`.
+- No escribir a través del symlink del `AGENTS.md` global.
 - No usar el `projectID` de opencode como clave de workspace.
-- No borrar ramas al eliminar worktrees.
-- No commitear ni integrar nada sin pedirlo (no hay `.stpr/`).
-
-## Estado tras la primera entrega
-
-Implementado (fases 1-4 + wizard básico):
-
-- **Store v2** en `repos.json`, `templates.json`, `workspaces.json` y
-  `settings.json` (raíz de worktrees). Migración desde el store v1 con copia
-  `workspaces.json.v1.bak`; un store ilegible se aparta como `.broken-<ts>`.
-- **Biblioteca global** (`list_library`): agentes, comandos, plugins, skills y
-  MCPs de `~/.config/opencode` y compatibles. CRUD de templates (manifiesto +
-  `AGENTS.md` + assets propios), con `template.lock.json` congelado por workspace.
-- **Materialización**: `opencode.json` sin `mcp/skills/instructions/agents/
-  commands/plugins`, con la selección congelada (MCPs, skills, agentes, comandos,
-  plugins, modelo, tools y permisos), allowlist de skills y `AGENTS.md` combinado
-  (global + template + repo + issue). Nunca se escribe a través del symlink del
-  `AGENTS.md` global.
-- **Repos**: alta desde carpeta con `git rev-parse --show-toplevel`, remoto,
-  provider y rama principal; refresco y agrupación de workspaces por repo.
-- **Worktrees**: `git worktree add -b`, ruta configurable
-  (`<appdata>/worktrees` por defecto), rama/base/ruta editables, detección de
-  colisiones, `fetch` opcional, borrado conservando la rama y `worktree prune`.
-- **Wizard**: repo → template → nombre y modo (principal/worktree) → resumen,
-  con aviso si ya hay un workspace sobre el mismo checkout principal y opción de
-  arrancar al crear.
-- **UI de gestión**: repos, templates (selección de biblioteca y AGENTS.md) y
-  raíz de worktrees. Ajustes del workspace con «Reaplicar template».
-- **Historial de sesiones**: panel lateral del chat (botón «Sesiones») con la
-  lista de sesiones del workspace (`session.list` por `directory`), búsqueda por
-  título, cambio de sesión, renombrado en línea (`session.update`) y borrado con
-  confirmación (`session.remove`). La lista se refresca al crear, renombrar,
-  borrar y al terminar cada turno (el coste cambia). Verificado contra opencode
-  v2.3.0: `list` devuelve `{data, cursor}` y cada sesión trae `title`, `cost`,
-  `tokens` y `time.created/updated`.
-- **Dock de permisos y preguntas**: sobre el composer, sin modal. Carga los
-  pendientes con `permission.list` y `session.form.list` al montar y al cambiar
-  de sesión; sigue `permission.asked/replied` y
-  `form.created/replied/cancelled` por SSE. Permisos con «Permitir una vez»,
-  «Permitir siempre» y «Rechazar» (`permission.reply`), y preguntas del agente
-  como formularios (`session.form.reply/cancel`). Verificado contra opencode
-  v2.3.0: `session.form` es un endpoint estable del mismo SDK, así que el dock
-  cubre también las preguntas. El estrechado de payloads vive en
-  `data/opencodePayloads.ts` y el estado puro en `domain/chat/permissions.ts` y
-  `domain/chat/forms.ts`.
-- **Panel de cambios y ficheros**: el botón «Cambios» de la cabecera abre el
-  Inspector en su pestaña de diff; «Resumen» y «Ficheros» comparten panel. La
-  lista tiene estado (añadido/modificado/borrado) y contadores, con dos fuentes:
-  `session.diff` para lo que hizo el agente en la sesión y
-  `vcs.status`/`vcs.diff` para el árbol de trabajo. El visor pinta el parche
-  unificado con numeración y resaltado por línea (sin dependencias nuevas), y el
-  árbol de ficheros carga cada carpeta con `file.list` y abre el contenido con
-  `file.read` (texto o binario; los ficheros grandes se cortan a 256 KiB). Se
-  refresca al cambiar de sesión y al terminar un turno (`session.idle` y
-  `session.execution.*`), con debounce de 400 ms para no martillear el servidor.
-  La pestaña se recuerda por workspace en `opentemplates:panel-tab:<id>`.
-  Verificado contra opencode v2.3.0 real: `session.diff` y `vcs.diff` devuelven
-  `{file, patch, additions, deletions, status}`; `vcs.status` omite `patch`;
-  `file.list` devuelve `{path, type}` con las carpetas acabadas en `/` y
-  `file.read` entrega `Uint8Array`. `file.watch` se deja fuera: el refresco por
-  fin de turno ya cubre el caso y evita duplicar watchers por workspace.
-
-- **Comandos y skills en el composer**: al escribir `/` al principio o tras un
-  espacio se abre un menú con los comandos del servidor (`command.list`) y las
-  skills que el workspace permite (`skill.list` filtrado por `workspace.skills`
-  y `disabledSkills`). Tiene filtro incremental (sin distinguir mayúsculas ni
-  acentos), navegación con flechas, Enter para elegir, Escape para cerrar y
-  anuncio del filtro para lectores de pantalla; el textarea actúa como
-  `combobox` con `aria-activedescendant` sobre el `listbox`. El comando elegido
-  queda como chip y se envía con `session.command({name, text})`; las skills
-  seleccionadas se adjuntan como `skills: [{id}]`. Si solo se elige una skill,
-  se envía con `session.prompt` y la misma lista `skills`. La lógica pura vive
-  en `domain/chat/commands.ts` y el estrechado en `data/opencodePayloads.ts`.
-  Verificado contra opencode v2.3.0 real: `command.list` devuelve
-  `{name, description}`; `session.command` expande `$ARGUMENTS` y adjunta el
-  contenido de las skills; `session.prompt` acepta la misma lista. Los comandos
-  personalizados se descubren en `<ws>/xdg/opencode/command/*.md` (singular).
-
-- **Notificaciones nativas**: avisos del sistema cuando el agente termina un
-  turno (`session.idle` y `session.execution.succeeded|failed|interrupted`) o se
-  queda esperando una aprobación o una respuesta (`permission.asked` y
-  `form.created`). Usa `@tauri-apps/plugin-notification` 2.8.1 con
-  `tauri-plugin-notification` registrado en `lib.rs` y `notification:default` en
-  la capability de la ventana. El puerto `NotificationGateway` vive en
-  `domain/repositories`; el adaptador `TauriNotificationGateway` degrada a no-op
-  fuera de Tauri (navegador, `pnpm dev`, tests), así que React nunca carga APIs
-  nativas reales. La decisión (tipo de evento, foco, preferencia y throttling)
-  es pura y está en `domain/chat/notifications.ts`: el título lleva workspace y
-  sesión, el cuerpo lo esencial, y los turnos encadenados de la misma sesión se
-  agrupan con 10 s de margen; permisos y preguntas no se throttlean, pero se
-  deduplican por `requestId`. El foco se consulta con `document.hasFocus()` en el
-  momento del evento. La preferencia es global
-  (`opentemplates:notifications`, desactivada por defecto) y su toggle en
-  «Ajustes del workspace» pide permiso al activarla, nunca al arrancar. Extra: el
-  sidebar marca con un contador los avisos sin ver del workspace y lo limpia al
-  seleccionarlo. Limitación conocida: cada workspace mantiene su propio SSE y
-  solo se observa el del workspace seleccionado, así que los avisos y la marca
-  cubren la sesión activa de ese workspace; para el resto haría falta un
-  suscriptor global por servidor.
-
-- **Consumo acumulado por workspace**: la sección «Uso» del Inspector pasa a
-  «Consumo del workspace» y consulta `session.stats` con selector de rango
-  (7 días, 30 días o total), coste, tokens de entrada/salida/caché, sesiones,
-  prompts, pasos/subagentes, días activos, racha, barras de actividad por día
-  (últimos 30 días activos) y desglose por modelo ordenado por coste. Los
-  límites del proveedor (`usage.limits`) quedan en su propia sección para no
-  mezclar el gasto del workspace con las cuotas de la cuenta. Verificado contra
-  opencode v2.3.0 real: `session.stats({from, to, timezone, tools})` devuelve
-  `{range, sessions, subagents, prompts, steps, tokens{input, output, reasoning,
-  cache{read, write}}, cost, tools, activeDays, streak, activity[{date, steps}],
-  models[{model{id, providerID}, steps, tokens, cost}]}`; `from`/`to` son epoch
-  en ms, `tools: "none"` evita el detalle de tools y `total` omite los extremos.
-  La agregación y el formato viven en `domain/chat/usage.ts`
-  (`usageStatsInput`, `activityBars`, `sortModelUsage`, `formatCost`,
-  `formatTokens`, `formatCount`) y el estrechado en
-  `data/opencodePayloads.ts`; sin dependencias de gráficas.
-- **Presupuesto mensual por workspace**: campo opcional en «Ajustes del
-  workspace» persistido en la preferencia existente
-  `opentemplates:budget:<workspaceId>` (no crea store nuevo ni toca la config
-  del servidor). El Inspector muestra el gasto frente al umbral, avisa al 80 %
-  y al superarlo, y reutiliza las notificaciones nativas de la PR #35: como
-  mucho un aviso por umbral y día (`opentemplates:budget-alert:<workspaceId>:<umbral>`),
-  solo con la preferencia de avisos activa y la ventana sin foco. Si el coste
-  salta varios umbrales a la vez se envía solo el mayor y se marcan todos.
-
-- **Exportar, importar y duplicar sesiones**: el panel de sesiones tiene
-  «Exportar» por fila (⤓), «Importar» en la cabecera (⤒) y «Duplicar» (⧉); el
-  timeline ofrece «Continuar desde aquí» por mensaje. La exportación pide el
-  fichero con el diálogo nativo (`@tauri-apps/plugin-dialog`), escribe con el
-  comando Tauri `write_text_file` (solo `.json`; devuelve `false` y la UI pide
-  confirmación antes de sobrescribir) y está saneada por defecto: sustituye
-  rutas personales (`/home/...`, `/Users/...`, `C:\Users\...`) y del workspace,
-  y credenciales conocidas (`sk-`, `ghp_`, `Bearer`, claves de autorización) por
-  `<ruta>` y `<credencial>`. La casilla «Exportar sin sanear» deja el JSON tal
-  cual. La importación lee con `read_text_file` (tope de 32 MiB) y valida el
-  sobre versionado en dominio antes de llamar a `session.import`; la sesión se
-  reasocia a la carpeta del workspace actual, se selecciona y la lista se
-  refresca. El fork usa `session.fork({sessionID, before})`, selecciona la
-  sesión nueva y se bloquea mientras hay un turno en curso. La lógica pura vive
-  en `domain/chat/transfer.ts` (formato `opentemplates.session` v1, validación,
-  saneado, título de reserva y mensajes de error de importación) y el estrechado
-  en `data/opencodePayloads.ts` (`toSessionTransfer`). Verificado contra
-  opencode v2.3.0 real: `GET /api/experimental/session/{id}/export` devuelve
-  `{info, messages}` sin sanear por defecto; `?sanitize=true` cambia el título y
-  la carpeta por `[redacted:session-...]` y **todos** los textos de los mensajes
-  por `[redacted:text:...]` (por eso se sanea en dominio y se pide en crudo);
-  `session.import` crea la sesión en la `location` indicada y devuelve `409
-  ConflictError` si el id existe (y `500` si los ids de mensaje ya están en esa
-  base); `session.fork` con `before` corta el historial en ese mensaje.
-  Limitación conocida: importar en el workspace del que salió la sesión falla
-  por los ids de mensaje; el mensaje de la UI lo explica.
-
-- **Terminal por workspace**: botón «Terminal» en la cabecera del workspace
-  (junto a Sesiones/Panel/Cambios) y dock inferior con pestañas por PTY,
-  «Nueva», cierre por pestaña y reconexión. Usa `@xterm/xterm` 6.0.0 y
-  `@xterm/addon-fit` 0.11.0 (versiones exactas) con su CSS. El PTY se crea con
-  `cwd` del proyecto y sin `env`, así hereda el entorno aislado del workspace.
-  Cerrar el dock solo cierra el WebSocket, no el PTY; cerrar una pestaña o parar
-  el workspace lo termina (al borrar, el borrado ya para el servidor y con él
-  sus PTYs, así que no se matan antes de la confirmación). Protocolo verificado
-  contra opencode v2.3.0 real: `POST /api/pty/{id}/connect-token` con cabecera
-  `x-opencode-ticket: 1` devuelve `{ticket, expires_in: 60}`; el WebSocket es
-  `ws://host/api/pty/{id}/connect?location[directory]=<cwd>&ticket=<ticket>`
-  (el ticket es de un solo uso y sustituye a la auth básica); los frames de
-  texto son salida UTF-8 y también se acepta entrada de texto o binaria; los
-  frames binarios que empiezan por `0x00` llevan `{"cursor":N}`, el offset
-  absoluto del flujo para reanudar sin duplicar; el tamaño se cambia con
-  `pty.update` (`{size:{cols,rows}}`) por HTTP; al terminar el shell el socket
-  cierra con `4404` y `session exited`. El puerto `TerminalGateway` está en
-  `domain/repositories`; el adaptador (`data/TerminalGateway.ts`) resuelve el
-  ticket y las tramas, y `domain/terminal/terminals.ts` concentra pestañas,
-  buffer limitado y aritmética de cursor (probada sin WebSocket). Al reconectar
-  se pide `cursor = último confirmado + bytes recibidos`; si nunca hubo cursor
-  se limpia el buffer local y se deja que el servidor reenvíe lo que retiene.
-- **Estado runtime de MCP**: el Inspector muestra el estado real de cada
-  servidor (`connected`, `pending`, `disabled`, `failed`, `needs_auth`) con
-  etiqueta en español y el error del servidor en la fila (texto en una línea,
-  sin ANSI y acotado). Refresca con `mcp.list` al abrir y con los eventos
-  `mcp.status.changed`, sin esperar al sondeo de 5 s. Cada fila habilitada tiene
-  «Conectar»/«Reintentar» o «Desconectar», que llaman a
-  `experimental.mcp.connect/disconnect` (los métodos `mcp.*` están deprecados
-  en el SDK 2.3.2); no reescriben la config ni recargan la location, así que no
-  reaplican el template. Verificado contra opencode v2.3.0 real con un MCP local
-  roto (`/bin/false`): `mcp.list` devuelve
-  `{status:"failed", error:"Connection closed: MCP server process exited with code 1"}`,
-  `disconnect` lo deja en `{status:"disabled"}` y `connect` lo reintenta.
-- **Objetivos de sesión (Session Goals)**: chip en el composer con el objetivo,
-  el progreso (`turno N/M`) y el coste; diálogo para definirlo o editarlo
-  (texto, límite de turnos con 5 por defecto y límite de coste opcional) y
-  controles para pausar, reanudar y quitar. El panel de sesiones marca con
-  «objetivo» las que lo tienen activo. Al cerrar un turno (`session.idle` o
-  `session.execution.*`) el hook pide una decisión y, si es `continue`, envía un
-  prompt breve que recuerda el objetivo; si es `done`/`blocked` para y avisa por
-  notificación nativa. Estado en `domain/chat/goals.ts` (texto, estado
-  activo/pausado/cumplido/bloqueado/agotado, turnos, coste y tokens acumulados,
-  límites y última decisión), persistido por workspace y sesión en
-  `prefKeys.goal`; al abrir la app se reanuda si estaba activo y la sesión no
-  está ocupada. Guardas probadas: permiso o pregunta pendiente, parada manual,
-  turno fallido, decisión repetida sin progreso (misma huella de conversación),
-  turnos y coste. Verificado contra opencode v2.3.0 real:
-  `POST /api/experimental/generate/decisions` devuelve
-  `{data:{answers:[{type:"choice",name,choice,confidence}],cost,tokens}}` y
-  **exige un modelo con capacidad de decisión**: el modelo de chat de la sesión
-  se rechaza con `422 UnsupportedModelError` («is a chat model, not a decision
-  model»). Por eso el hook descubre el modelo con
-  `model.list({types:["decision"]})` (en el servidor de prueba,
-  `opencode/jev-1.13-free`) y lo usa solo para evaluar; el turno del agente
-  sigue con el modelo de la sesión. El fake de tests incorpora
-  `generate.decisions`, y el estrechado vive en
-  `data/opencodePayloads.ts` (`toGoalDecisionResult`).
-- **Carreras multi-run**: botón «Carrera» en la cabecera del workspace. El
-  diálogo pide el encargo, de 2 a 5 modelos del catálogo (multi-select buscable),
-  agente opcional y «un worktree por corrida» (activado por defecto si el
-  proyecto es git y hay raíz de worktrees). Si el catálogo trae precios, muestra
-  el coste estimado con el prompt y 1.200 tokens de salida por corrida. Al
-  lanzar, crea las corridas en paralelo: worktree propio vía
-  `worktree.create({projectID, branch: rama actual, directory: raíz, name})`,
-  sesión con `session.create({location:{directory}, agent, model})` y el mismo
-  `session.prompt` para todas. Un fallo de worktree, sesión o prompt solo marca
-  esa corrida como fallida; las demás siguen. El estado se sigue con el SSE
-  existente (`session.execution.*`, `session.idle`, `permission.asked` y
-  `form.created`), sin sondeo; al terminar se piden `session.get` (coste y
-  tokens), `session.diff` (ficheros y líneas) y `message.list` (resumen). La
-  vista de comparación tiene una tarjeta por corrida con modelo, estado, coste,
-  duración, tokens, cambios, resumen o error, y acciones «Abrir sesión» (el chat
-  la abre y se puede seguir como cualquier otra), «Ver diff» (panel de cambios),
-  «Quedarse con esta» y «Descartar». Elegir ganadora pide confirmación, cierra y
-  elimina las sesiones y worktrees de las perdedoras (con `force: true`, sin
-  tocar la rama base) y deja intacta la ganadora. Descartar una corrida hace lo
-  mismo solo con ella. Al parar o eliminar un workspace con carrera viva se
-  avisa; al volver a un workspace la carrera se reconcilia con `session.get`, y
-  si la app se cerró, las corridas activas se marcan como fallidas. Estado
-  puro en `domain/race/races.ts` (máquina de estados, ganadora, limpieza,
-  estimación, serialización, recuperación y resolución de proyecto), hook en
-  `presentation/hooks/useRace.ts`, persistencia en
-  `opentemplates:race:<workspaceId>` (localStorage) y componentes
-  `RaceControls`, `RaceDialog` y `RaceView`. Verificado contra opencode v2.3.0
-  real con un solo servidor y dos worktrees: `session.list?directory=` filtra
-  por carpeta, `session.diff`, `vcs.status` y `vcs.diff` responden por
-  directorio, `session.create` acepta modelo y agente, y `worktree.remove`
-  conserva la rama base. Limitaciones conocidas: `worktree.create` deja el
-  worktree en HEAD separado (no crea rama por corrida, así que no hay rama que
-  conservar más allá de la base); las sesiones de corridas en worktree no salen
-  en el panel de sesiones porque este lista el directorio del workspace, se
-  abren desde la carrera; la fusión automática del resultado ganador queda para
-  el siguiente paso (`Race.merge` reservado y siempre `null`).
-
-- **Paleta de comandos, atajos y temas**: `Ctrl/Cmd+K` o el botón discreto
-  «Comandos» del sidebar abren una paleta con búsqueda incremental. El catálogo
-  es declarativo en `domain/palette/catalog.ts` (ids, grupos, palabras clave,
-  atajos y disponibilidad según workspace, servidor y handlers montados) y el
-  filtro puntúa prefijo, inicio de palabra y palabras clave, ignorando acentos y
-  mayúsculas. La paleta navega con flechas/Home/End, ejecuta con Enter, cierra
-  con Escape y expone `listbox`/`option` con `aria-activedescendant`; no añade
-  dependencias. Acciones reales: nuevo workspace, ir a los workspaces recientes
-  (orden persistido en `prefKeys.recentWorkspaces`), siguiente/anterior, ajustes
-  del workspace, nueva sesión, parar turno, exportar la sesión activa saneada,
-  definir objetivo, panel del workspace, sesiones, diff/cambios, terminal,
-  cerrar el dock activo y lanzar carrera multi-run. Las acciones que dependen de
-  estado local se registran con `useCommandAction`
-  (`presentation/context/CommandActions.tsx`); las de workspace y navegación se
-  resuelven en `App.tsx`. Atajos en `domain/palette/keybindings.ts`:
-  `Ctrl/Cmd+K` paleta, `Ctrl/Cmd+N` nueva sesión, `Ctrl/Cmd+.` parar turno,
-  `Escape` cerrar dock, `Ctrl/Cmd+Alt+←/→` workspace anterior/siguiente,
-  ``Ctrl/Cmd+` `` terminal y `Ctrl/Cmd+Shift+D` diff. Los atajos con modificador
-  funcionan con foco en el composer y no interceptan Enter/Shift+Enter ni la
-  escritura normal. La página «Atajos» de ajustes lista el set; personalizarlos
-  queda pendiente para no abrir un editor a medias.
-- **Temas**: `styles.css` ya no contiene hex ni `rgba()`: todos los colores son
-  custom properties semánticas (`--surface-2`, `--text-soft`, `--accent-border`,
-  `--warning-soft`, etc.) definidas en `domain/theme/themes.ts`. Hay dos temas
-  completos (oscuro actual y claro legible) y tres acentos (verde, azul y
-  violeta). `themeStyle` se aplica en `main.tsx` antes de montar React y hay un
-  preload mínimo en `index.html` que fija `data-theme`/`color-scheme`; la
-  selección se persiste en `prefKeys.theme` y `prefKeys.accent`. La página
-  «Apariencia» de ajustes aplica los cambios al momento y previsualiza ambos
-  temas con los tokens del dominio. Los tests comprueban que los dos temas y
-  todos los acentos declaran el juego completo de tokens, que ningún token queda
-  sin usar, que toda `var(--…)` de la hoja existe, que no hay colores fijos y
-  que texto principal, secundario, acentos y estados superan el contraste WCAG
-  AA. Verificación visual: `pnpm tauri dev` arranca sin errores y las vistas de
-  paleta y ajustes se revisaron en oscuro y claro con capturas headless del
-  mismo CSS/componentes.
-
-Pendiente de las fases 5-8:
-
-- Fusionar el resultado ganador de una carrera (`Race.merge` ya reservado): hoy
-  se elige la ganadora y se descartan las perdedoras, sin integrar su rama.
-- Issues de GitHub con `gh` (`ISSUE.md` ya se materializa si llega un `IssueRef`).
-- Archivar sesiones (la lista ya no muestra archivadas; falta el gesto).
-- Reparar workspaces `missing` recreando su worktree.
-- Selector de modelo/agentes por workspace como overrides explícitos (hoy se
-  editan en el template y se reaplican).
-- Personalización de atajos: la página los lista y el dominio ya resuelve
-  conflictos, pero falta un editor que persista combinaciones por usuario.
-
-## Estado tras #12: flujo git y pull request
-
-Implementado sobre el panel de cambios existente (no hay panel nuevo):
-
-- **Estado y commit asistido**: el modo «Working tree» usa ahora un puerto
-  `GitGateway` contra comandos Tauri. Muestra rama, upstream, ahead/behind y
-  cada fichero con su estado (`A/M/D/R/C/U/…`, incluidos no rastreados y
-  conflictos) y resumen de líneas. El checkbox prepara o quita del índice
-  (`git add -- <rutas>` / `git restore --staged -- <rutas>`), y el mensaje se
-  puede generar con `generate.text` a partir del diff staged.
-- **Guardas duras**: el commit solo sale de un botón explícito; nunca se pasa
-  `--no-verify` ni `--force`; si falla un hook se muestra su salida y el flujo
-  se detiene sin push automático. Antes de commitear se confirman los ficheros
-  sin preparar. Sin upstream, el botón publica la rama con `push -u origin
-  <rama>` mostrando el nombre; con upstream, hace `git push` normal.
-- **Pull request**: tarjeta con estado de `gh`, rama/base, enlace a GitHub,
-  checks (con lista de fallidos y sus enlaces), revisiones y comentarios. Si
-  `gh` falta o no hay sesión, se muestra el mensaje y el enlace a la
-  documentación. La PR se crea con base principal, título y cuerpo editables y
-  borrador generado desde los commits de la rama. «Enviar al agente» construye
-  un prompt recortado (checks fallidos + revisiones + comentarios) y lo manda a
-  la sesión activa con `session.prompt`; sin sesión queda deshabilitado.
-- **Backend**: `git.rs` ejecuta git con `cwd` del workspace, argumentos como
-  array y timeout de 180 s; `process.rs` centraliza la ejecución con lectura
-  paralela de stdout/stderr. `gh.rs` normaliza `gh pr view/checks/create` con
-  timeout de 120 s y distingue «no hay PR» de errores de auth/instalación.
-  `git status` devuelve porcelain y numstat crudos: el parseo (renombrados,
-  borrados, no rastreados, conflictos, `-z`) vive y se prueba en
-  `domain/workspace/git.ts`.
-- **Verificación**: `pnpm check` en verde (594 tests; nuevos de dominio
-  `git.test.ts` y `pullRequest.test.ts`, de componente `ChangesPanel.test.tsx`
-  y `PullRequestCard.test.tsx`, y fakes de ambos gateways). `cargo test` en
-  verde (32 tests; incluye repo temporal para stage selectivo, hook que falla,
-  push con upstream, y argumentos que nunca llevan force/no-verify). No se
-  levantó la app contra un GitHub real para crear la PR desde la tarjeta: la
-  creación y los checks se validaron con mocks; la PR de esta entrega se abrió
-  con `gh` desde la terminal.
-
-Pendiente relacionado: fusionar la ganadora de una carrera, issues de GitHub y
-las acciones de worktree que ya estaban en la lista anterior.
-
-## Estado tras #13: preview de la app en marcha
-
-Implementado como dock inferior por workspace, junto al terminal, sin panel
-nuevo. Decisión de viabilidad y coste de las alternativas en
-`docs/preview-viabilidad.md`.
-
-- **Acceso**: botón «Vista» en la cabecera del workspace, entrada «Vista previa
-  de la app» en la paleta (#41) y atajo `Ctrl/Cmd+Shift+V`. El dock abierto se
-  recuerda en `opentemplates:preview`; Escape lo cierra después del terminal.
-- **URL por workspace**: campo de URL o puerto (acepta `5173`, `:5173`,
-  `localhost:5173` o una URL http/https) con `Aplicar`, `Recargar` y `Abrir` en
-  el navegador externo. El último valor se guarda en
-  `opentemplates:preview-url:<workspaceId>`; el tamaño de dispositivo
-  (escritorio 1440×900, tablet 834×1112, móvil 390×844) en
-  `opentemplates:preview-device:<workspaceId>`.
-- **Estado antes de pintar**: `preview_probe` (Rust) sondea la URL con timeout,
-  sin CORS, y devuelve `{ok, status, title, error, frameBlocked, verified}`.
-  Mientras comprueba se muestra «Comprobando…», nunca un iframe en blanco. Si no
-  hay servidor, el mensaje concreto («No hay nadie escuchando en host:puerto…»)
-  y botones «Reintentar»/«Abrir en el navegador». Si hay respuesta, se pinta el
-  iframe; si el servidor manda `X-Frame-Options` o `frame-ancestors`, se avisa
-  de que el marco puede quedar vacío. `https` solo comprueba que el puerto
-  acepta conexión (no se inspecciona TLS).
-- **Enviar al agente**: con URL, workspace, ruta local, tamaño, estado y la
-  petición del usuario compone un prompt numerado, recortado a 900 caracteres,
-  y lo manda con `session.prompt` a la sesión activa del workspace (el mismo
-  `sessionId` que usa el chat). Sin sesión el botón queda deshabilitado y se
-  explica. El iframe no aporta screenshot, estilos ni errores de consola porque
-  es de otro origen: **el selector de elemento no está implementado**. Se
-  necesitaría un proxy propio que sirva el preview desde el mismo origen e
-  inyecte el script, o multiwebview, que hoy no funciona en Wayland con wry
-  0.57.3 (solo X11) y cambia el modelo de ventanas.
-- **Verificación**: `pnpm check` en verde (616 tests; nuevos de dominio
-  `preview.test.ts` y de componente `PreviewDock.test.tsx`, más el botón en
-  `WorkspaceView.test.tsx` y un fake de gateway). `cargo test` en verde (39
-  tests; nuevos de `preview.rs`, incluido un servidor HTTP local y un puerto
-  cerrado). `cargo clippy --all-targets -- -D warnings` en verde. Prueba manual
-  con `pnpm dev` real en `127.0.0.1:1420`: el sondeo devuelve `ok`, HTTP 200,
-  título «OpenTemplates» y `frameBlocked: false`. También se arrancó la app
-  completa (`GDK_BACKEND=x11 pnpm tauri dev`) con un servidor real en
-  `localhost:5173` y se comprobó en una captura de la ventana que un iframe con
-  la nueva CSP pinta la página (temporalmente para la prueba, retirado después).
-  El flujo del dock (estados, URL, dispositivo, envío) se valida con fakes en
-  componente; no se recorrió a mano un workspace real porque el store de prueba
-  estaba vacío.
-
-Pendiente relacionado: selector de elemento (requiere proxy propio o
-multiwebview con soporte Wayland), screenshot/consola y captura de una región.
+- No borrar ramas al eliminar un workspace; el borrado de ramas es exclusivo del
+  borrado de una feature y pasa por su preview.
+- No relajar CSP ni capabilities para el preview o el selector.
+- No commitear, publicar ni crear PRs/issues sin permiso explícito.

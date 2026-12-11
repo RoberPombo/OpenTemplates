@@ -3,6 +3,8 @@ import { describe, expect, test } from "vitest";
 import {
   filterSessions,
   eventTouchesSessionList,
+  profileMetadata,
+  readSessionProfile,
   sortSessionsByRecent,
   toSessionSummaries,
   UNTITLED_SESSION,
@@ -23,6 +25,8 @@ function summary(overrides: Partial<SessionSummary> = {}): SessionSummary {
     updated: 1,
     cost: 0,
     tokens: { input: 0, output: 0 },
+    archived: false,
+    profile: null,
     ...overrides,
   };
 }
@@ -44,6 +48,8 @@ describe("toSessionSummaries", () => {
       updated: 200,
       cost: 0.42,
       tokens: { input: 10, output: 20 },
+      archived: false,
+      profile: null,
     });
   });
 
@@ -56,12 +62,56 @@ describe("toSessionSummaries", () => {
       updated: 0,
       cost: 0,
       tokens: { input: 0, output: 0 },
+      archived: false,
+      profile: null,
     });
   });
 
   test("usa created como updated si el servidor no manda updated", () => {
     const [session] = toSessionSummaries([raw({ time: { created: 50 } })]);
     expect(session.updated).toBe(50);
+  });
+
+  test("marca archivada por `time.archived` o por `archived`", () => {
+    expect(
+      toSessionSummaries([raw({ time: { created: 1, updated: 1, archived: 9 } })])[0]?.archived,
+    ).toBe(true);
+    expect(toSessionSummaries([raw({ archived: true })])[0]?.archived).toBe(true);
+    expect(toSessionSummaries([raw()])[0]?.archived).toBe(false);
+  });
+
+  test("lee el perfil de la metadata y tolera sesiones antiguas o datos inválidos", () => {
+    const profile = { id: "backend", name: "Backend", model: "openai/gpt" };
+    const [withProfile] = toSessionSummaries([
+      raw({ metadata: { "opentemplates.profile": profile } }),
+    ]);
+    expect(withProfile?.profile).toEqual(profile);
+    expect(toSessionSummaries([raw()])[0]?.profile).toBeNull();
+    expect(
+      toSessionSummaries([raw({ metadata: { "opentemplates.profile": { id: "", name: "" } } })])[0]
+        ?.profile,
+    ).toBeNull();
+    expect(
+      toSessionSummaries([
+        raw({ metadata: { "opentemplates.profile": { id: "x", name: "X", model: 3 } } }),
+      ])[0]?.profile,
+    ).toEqual({ id: "x", name: "X", model: null });
+  });
+});
+
+describe("metadata del perfil de sesión", () => {
+  test("construye la metadata y la vuelve a leer", () => {
+    expect(profileMetadata(null)).toBeUndefined();
+    const metadata = profileMetadata({ id: "backend", name: "Backend", model: null });
+    expect(metadata).toEqual({
+      "opentemplates.profile": { id: "backend", name: "Backend", model: null },
+    });
+    expect(readSessionProfile(metadata)).toEqual({
+      id: "backend",
+      name: "Backend",
+      model: null,
+    });
+    expect(readSessionProfile("nada")).toBeNull();
   });
 });
 
@@ -90,6 +140,8 @@ describe("eventTouchesSessionList", () => {
     expect(eventTouchesSessionList({ type: "session.created" })).toBe(true);
     expect(eventTouchesSessionList({ type: "session.deleted" })).toBe(true);
     expect(eventTouchesSessionList({ type: "session.renamed" })).toBe(true);
+    expect(eventTouchesSessionList({ type: "session.archived" })).toBe(true);
+    expect(eventTouchesSessionList({ type: "session.unarchived" })).toBe(true);
     expect(eventTouchesSessionList({ type: "session.idle" })).toBe(true);
     expect(eventTouchesSessionList({ type: "session.text.delta" })).toBe(false);
   });

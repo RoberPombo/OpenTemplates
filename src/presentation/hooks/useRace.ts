@@ -6,6 +6,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChatServer } from "../../domain/repositories/ChatGateway";
+import type { GitGateway } from "../../domain/repositories/GitGateway";
 import { prefKeys } from "../../domain/repositories/Preferences";
 import type { Preferences } from "../../domain/repositories/Preferences";
 import { errorText, folderName } from "../../domain/shared";
@@ -19,10 +20,12 @@ import {
   failRun,
   finishRun,
   markCleaned,
+  mergeableWinner,
   parseRace,
   prepareRun,
   projectIdFor,
   raceIsLive,
+  recordMerge,
   recoverRace,
   runSummaryFromMessages,
   runsNeedingCleanup,
@@ -56,6 +59,7 @@ type Catalog = {
 
 type UseRaceInput = {
   client: ChatServer;
+  git: GitGateway;
   workspace: Workspace;
   worktreesRoot: string;
   repoPath: string | null;
@@ -94,6 +98,7 @@ function toChanges(
 
 export function useRace({
   client,
+  git,
   workspace,
   worktreesRoot,
   repoPath,
@@ -108,6 +113,8 @@ export function useRace({
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [launchError, setLaunchError] = useState<string | null>(null);
+  const [merging, setMerging] = useState(false);
+  const [mergeError, setMergeError] = useState<string | null>(null);
   const raceRef = useRef<Race | null>(race);
 
   const commit = useCallback((next: Race | null) => {
@@ -264,38 +271,65 @@ export function useRace({
       alive = false;
       abort.abort();
     };
+    // Suscripción al stream de la carrera: se reabre cuando cambia el cliente o
+    // el contexto de la corrida. El analizador no ve las dependencias dentro de
+    // la IIFE async.
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- falso positivo con IIFE async
   }, [client, hasRace, loadRunDetails, update]);
 
   // Al volver al workspace, reconcilia las corridas que siguieron sin nosotros.
+  const reconcileRun = useCallback(
+    async (run: RaceRun) => {
+      if (!run.sessionId) return;
+      const info = await client.session.get({ sessionID: run.sessionId }).catch(() => null);
+      if (!info) return;
+      if (info.outcome === "failed") {
+        update((value) => failRun(value, run.id, "La ejecución falló", Date.now()));
+        return;
+      }
+      if (info.outcome === "interrupted") {
+        update((value) => failRun(value, run.id, "La ejecución se interrumpió", Date.now()));
+        return;
+      }
+      if (info.outcome === "succeeded" || info.idle) {
+        update((value) => finishRun(value, run.id, {}, Date.now()));
+      }
+      void loadRunDetails(run);
+    },
+    [client, loadRunDetails, update],
+  );
+
   const reconciledRef = useRef(false);
   useEffect(() => {
     if (reconciledRef.current) return;
     const current = raceRef.current;
     if (!current || !catalog) return;
     reconciledRef.current = true;
-    void (async () => {
-      for (const run of current.runs) {
-        if (!run.sessionId) continue;
-        if (run.status !== "running" && run.status !== "waiting" && run.status !== "preparing") {
-          continue;
-        }
-        const info = await client.session.get({ sessionID: run.sessionId }).catch(() => null);
-        if (!info) continue;
-        if (info.outcome === "failed") {
-          update((value) => failRun(value, run.id, "La ejecución falló", Date.now()));
-          continue;
-        }
-        if (info.outcome === "interrupted") {
-          update((value) => failRun(value, run.id, "La ejecución se interrumpió", Date.now()));
-          continue;
-        }
-        if (info.outcome === "succeeded" || info.idle) {
-          update((value) => finishRun(value, run.id, {}, Date.now()));
-        }
-        void loadRunDetails(run);
+    for (const run of current.runs) {
+      if (run.sessionId && ["preparing", "running", "waiting"].includes(run.status)) {
+        void reconcileRun(run);
       }
-    })();
-  }, [catalog, client, loadRunDetails, update]);
+    }
+  }, [catalog, reconcileRun]);
+
+  // Respaldo si el SSE se corta o no entrega el idle (p. ej. al crear los
+  // worktrees de la carrera): reconcilia mientras haya corridas activas.
+  useEffect(() => {
+    if (!hasRace || !catalog) return;
+    const timer = setInterval(() => {
+      const current = raceRef.current;
+      if (!current) return;
+      for (const run of current.runs) {
+        if (
+          run.sessionId &&
+          (run.status === "preparing" || run.status === "running" || run.status === "waiting")
+        ) {
+          void reconcileRun(run);
+        }
+      }
+    }, 5_000);
+    return () => clearInterval(timer);
+  }, [catalog, hasRace, reconcileRun]);
 
   const launchRun = useCallback(
     async (
@@ -351,7 +385,7 @@ export function useRace({
         }
         const session = await client.session.create({
           location: { directory },
-          title: `Carrera · ${run.model.name}`,
+          title: `Arena · ${run.model.name}`,
           agent,
           model: { id: run.model.id, providerID: run.model.providerID },
         });
@@ -381,7 +415,7 @@ export function useRace({
     (input: StartRaceInput): string | null => {
       if (!catalog) return "El catálogo de modelos todavía no está listo.";
       if (input.modelKeys.length < 2) return "Elige al menos 2 modelos.";
-      if (input.modelKeys.length > 5) return "Como mucho 5 modelos por carrera.";
+      if (input.modelKeys.length > 5) return "Como mucho 5 modelos por arena.";
       const models = input.modelKeys
         .map((key) => catalog.models.find((model) => model.key === key))
         .filter((model): model is ModelOption => Boolean(model));
@@ -433,17 +467,23 @@ export function useRace({
     ],
   );
 
+  function missingSession(error: unknown): boolean {
+    return /session not found|sesi[oó]n no encontrada/i.test(errorText(error));
+  }
+
   const cleanupRun = useCallback(
     async (run: RaceRun, projectID: string | null, interrupt: boolean) => {
       const errors: string[] = [];
       if (interrupt && (run.status === "running" || run.status === "waiting") && run.sessionId) {
         await client.session.interrupt({ sessionID: run.sessionId }).catch((err: unknown) => {
-          errors.push(`interrumpir: ${errorText(err)}`);
+          if (!missingSession(err)) errors.push(`interrumpir: ${errorText(err)}`);
         });
       }
       if (run.sessionId) {
         await client.session.remove({ sessionID: run.sessionId }).catch((err: unknown) => {
-          errors.push(`cerrar sesión: ${errorText(err)}`);
+          // Una sesión que ya no existe (contexto reiniciado) es limpieza
+          // idempotente, no un fallo que deba quedar en la tarjeta.
+          if (!missingSession(err)) errors.push(`cerrar sesión: ${errorText(err)}`);
         });
       }
       if (run.worktree && projectID) {
@@ -460,6 +500,49 @@ export function useRace({
     [client, update],
   );
 
+  const attemptMerge = useCallback(
+    async (current: Race, run: RaceRun): Promise<Race | null> => {
+      if (!run.worktree) return current;
+      setMerging(true);
+      setMergeError(null);
+      try {
+        const result = await git.mergeWorktree(workspace.projectPath, run.worktree, run.branch);
+        const merged = recordMerge(raceRef.current ?? current, result, Date.now());
+        update(() => merged);
+        return merged;
+      } catch (err) {
+        const message = errorText(err);
+        const failed = recordMerge(
+          raceRef.current ?? current,
+          {
+            status: "failed",
+            files: 0,
+            additions: 0,
+            deletions: 0,
+            conflicts: [],
+            message,
+          },
+          Date.now(),
+        );
+        update(() => failed);
+        setMergeError(message);
+        return failed;
+      } finally {
+        setMerging(false);
+      }
+    },
+    [git, update, workspace.projectPath],
+  );
+
+  const cleanLosers = useCallback(
+    async (next: Race) => {
+      await Promise.all(
+        runsNeedingCleanup(next).map((run) => cleanupRun(run, catalog?.projectID ?? null, true)),
+      );
+    },
+    [catalog?.projectID, cleanupRun],
+  );
+
   const keepWinner = useCallback(
     async (runId: string) => {
       const current = raceRef.current;
@@ -467,11 +550,31 @@ export function useRace({
       const next = chooseWinner(current, runId, Date.now());
       if (next === current) return;
       update(() => next);
-      const losers = runsNeedingCleanup(next);
-      await Promise.all(losers.map((run) => cleanupRun(run, catalog?.projectID ?? null, true)));
+      let settled = next;
+      const winner = mergeableWinner(next);
+      if (winner) {
+        const merged = await attemptMerge(next, winner);
+        if (!merged || merged.merge?.status === "conflict" || merged.merge?.status === "failed") {
+          return;
+        }
+        settled = merged;
+      }
+      await cleanLosers(settled);
     },
-    [catalog?.projectID, cleanupRun, update],
+    [attemptMerge, cleanLosers, update],
   );
+
+  const retryMerge = useCallback(async () => {
+    const current = raceRef.current;
+    if (!current) return;
+    const winner = mergeableWinner(current);
+    if (!winner) return;
+    const merged = await attemptMerge(current, winner);
+    if (!merged || merged.merge?.status === "conflict" || merged.merge?.status === "failed") {
+      return;
+    }
+    await cleanLosers(merged);
+  }, [attemptMerge, cleanLosers]);
 
   const discard = useCallback(
     async (runId: string) => {
@@ -498,6 +601,7 @@ export function useRace({
     );
     commit(null);
     setLaunchError(null);
+    setMergeError(null);
   }, [catalog?.projectID, cleanupRun, commit]);
 
   return {
@@ -509,9 +613,12 @@ export function useRace({
     projectID: catalog?.projectID ?? null,
     catalogError,
     launchError,
+    merging,
+    mergeError,
     hasLiveRace: race ? raceIsLive(race) : false,
     startRace,
     keepWinner,
+    retryMerge,
     discard,
     clearRace,
     refreshDetails: loadRunDetails,

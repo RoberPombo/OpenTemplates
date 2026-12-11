@@ -10,10 +10,12 @@ import { groupWorkspacesByRepo } from "../../domain/workspace/grouping";
 import { prefKeys } from "../../domain/repositories/Preferences";
 import type {
   Bootstrap,
+  ContextRuntimeInfo,
   Library,
   Repo,
   ServerInfo,
-  TemplateManifest,
+  ProfileManifest,
+  Subprofile,
   Workspace,
 } from "../../types";
 
@@ -46,10 +48,12 @@ export function useWorkspaces() {
   const [boot, setBoot] = useState<Bootstrap | null>(null);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [repos, setRepos] = useState<Repo[]>([]);
-  const [templates, setTemplates] = useState<TemplateManifest[]>([]);
+  const [profiles, setProfiles] = useState<ProfileManifest[]>([]);
+  const [subprofiles, setSubprofiles] = useState<Subprofile[]>([]);
   const [library, setLibrary] = useState<Library>(EMPTY_LIBRARY);
   const [worktreesRoot, setWorktreesRoot] = useState("");
-  const [running, setRunning] = useState<Record<string, ServerInfo>>({});
+  const [contexts, setContexts] = useState<ServerInfo[]>([]);
+  const [runtime, setRuntime] = useState<ContextRuntimeInfo[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(() =>
     root.preferences.get(prefKeys.selectedWorkspace),
   );
@@ -61,6 +65,8 @@ export function useWorkspaces() {
     selectedIdRef.current = selectedId;
   }, [selectedId]);
   const [startingId, setStartingId] = useState<string | null>(null);
+  // Claves de suspensión ya reanudadas: evita bucles si el arranque falla.
+  const resumedSuspensions = useRef<Set<string>>(new Set());
   const [notice, setNotice] = useState<string | null>(null);
   const [fatal, setFatal] = useState<string | null>(null);
   // Avisos sin ver por workspace: turnos o peticiones terminadas sin foco.
@@ -69,6 +75,39 @@ export function useWorkspaces() {
   const selected = useMemo(
     () => workspaces.find((workspace) => workspace.id === selectedId) ?? null,
     [workspaces, selectedId],
+  );
+
+  // Un workspace puede tener varios contextos arrancados (un perfil cada uno).
+  // `running` conserva el servidor por defecto para el resto de la UI.
+  const running = useMemo(() => {
+    const map: Record<string, ServerInfo> = {};
+    for (const context of contexts) {
+      const workspace = workspaces.find((item) => item.id === context.workspaceId);
+      const isDefault = Boolean(
+        workspace?.contextHash && workspace.contextHash === context.contextHash,
+      );
+      if (isDefault || !map[context.workspaceId]) {
+        map[context.workspaceId] = context;
+      }
+    }
+    return map;
+  }, [contexts, workspaces]);
+
+  const runtimeFor = useCallback(
+    (workspaceId: string, contextHash?: string | null) => {
+      if (contextHash) {
+        const exact = runtime.find(
+          (item) =>
+            item.contextHash === contextHash &&
+            (item.workspaces.includes(workspaceId) || item.features.includes(workspaceId)),
+        );
+        if (exact) return exact;
+      }
+      return runtime.find(
+        (item) => item.workspaces.includes(workspaceId) || item.features.includes(workspaceId),
+      );
+    },
+    [runtime],
   );
 
   const groups = useMemo(() => groupWorkspacesByRepo(workspaces, repos), [workspaces, repos]);
@@ -90,11 +129,10 @@ export function useWorkspaces() {
       setBoot(bootstrap);
       setWorkspaces(bootstrap.workspaces);
       setRepos(bootstrap.repos);
-      setTemplates(bootstrap.templates);
+      setProfiles(bootstrap.profiles);
+      setSubprofiles(bootstrap.subprofiles ?? []);
       setWorktreesRoot(bootstrap.worktreesRoot);
-      setRunning(
-        Object.fromEntries(bootstrap.running.map((server) => [server.workspaceId, server])),
-      );
+      setContexts(bootstrap.running);
       if (bootstrap.notices.length > 0) {
         setNotice(bootstrap.notices.join(" · "));
       }
@@ -108,26 +146,46 @@ export function useWorkspaces() {
         rememberWorkspace(next);
       }
       setSelectedId(next);
-      setLibrary(await root.library.library());
+      const [libraryList, states] = await Promise.all([
+        root.library.library(),
+        root.contexts.runtime().catch(() => []),
+      ]);
+      setLibrary(libraryList);
+      setRuntime(states);
     } catch (error) {
       setFatal(errorText(error));
     }
   }, [root, rememberWorkspace]);
 
   useEffect(() => {
+    // Carga inicial y recarga al cambiar las dependencias de `refresh` (I/O
+    // externa); el setState llega al resolver la promesa.
+    // oxlint-disable-next-line react/set-state-in-effect -- carga asíncrona del bootstrap
     void refresh();
   }, [refresh]);
 
   useEffect(() => {
-    const timer = window.setInterval(() => {
-      void root.workspaces
-        .status()
-        .then((items) => {
-          setRunning(Object.fromEntries(items.map((server) => [server.workspaceId, server])));
+    let alive = true;
+    const tick = () => {
+      // Con la ventana oculta no hace falta sondear: al volver, visibilitychange
+      // lanza un ciclo inmediato.
+      if (document.visibilityState === "hidden") return;
+      void Promise.all([root.workspaces.status(), root.contexts.runtime()])
+        .then(([items, states]) => {
+          if (!alive) return undefined;
+          setContexts(items);
+          setRuntime(states);
+          return undefined;
         })
         .catch(() => undefined);
-    }, 5000);
-    return () => window.clearInterval(timer);
+    };
+    const timer = window.setInterval(tick, 5000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
   }, [root]);
 
   const select = useCallback(
@@ -157,7 +215,7 @@ export function useWorkspaces() {
       setNotice(null);
       try {
         const server = await root.workspaces.start(id);
-        setRunning((prev) => ({ ...prev, [id]: server }));
+        setContexts((prev) => [...prev.filter((context) => context.workspaceId !== id), server]);
       } catch (error) {
         setNotice(errorText(error));
       } finally {
@@ -167,16 +225,28 @@ export function useWorkspaces() {
     [root],
   );
 
+  // Abrir un workspace suspendido lo reanuda una vez. Las claves incluyen la
+  // marca de suspensión para no reintentar en bucle si el arranque falla.
+  useEffect(() => {
+    if (!selected) return;
+    const info = runtimeFor(selected.id, selected.contextHash);
+    if (!info) return;
+    if (info.state !== "suspended") {
+      resumedSuspensions.current.clear();
+      return;
+    }
+    const key = `${info.contextHash}:${info.suspendedAt ?? "?"}`;
+    if (resumedSuspensions.current.has(key)) return;
+    resumedSuspensions.current.add(key);
+    void start(selected.id);
+  }, [selected, runtimeFor, start]);
+
   const stop = useCallback(
     async (id: string) => {
       setNotice(null);
       try {
         await root.workspaces.stop(id);
-        setRunning((prev) => {
-          const next = { ...prev };
-          delete next[id];
-          return next;
-        });
+        setContexts((prev) => prev.filter((context) => context.workspaceId !== id));
       } catch (error) {
         setNotice(errorText(error));
       }
@@ -198,11 +268,7 @@ export function useWorkspaces() {
           delete next[id];
           return next;
         });
-        setRunning((prev) => {
-          const next = { ...prev };
-          delete next[id];
-          return next;
-        });
+        setContexts((prev) => prev.filter((context) => context.workspaceId !== id));
         setRecentWorkspaceIds((prev) => {
           if (!prev.includes(id)) return prev;
           const next = prev.filter((item) => item !== id);
@@ -226,9 +292,74 @@ export function useWorkspaces() {
     [root, workspaces, selectedId, rememberWorkspace],
   );
 
+  const repair = useCallback(
+    async (id: string) => {
+      const workspace = workspaces.find((item) => item.id === id);
+      if (!workspace) return;
+      setNotice(null);
+      try {
+        const result = await root.provideRepairWorkspace().execute(workspace);
+        if (!result.repaired) return;
+        // Re-bootstrap recalcula `missing` y el estado del workspace.
+        await refresh();
+        const warnings = result.outcome.warnings;
+        setNotice(["Workspace reparado.", ...warnings].join(" · "));
+      } catch (error) {
+        setNotice(errorText(error));
+      }
+    },
+    [root, workspaces, refresh],
+  );
+
+  const startProfile = useCallback(
+    async (workspaceId: string, profileId: string) => {
+      const server = await root.workspaces.startProfile(workspaceId, profileId);
+      setContexts((prev) => [
+        ...prev.filter((context) => context.contextHash !== server.contextHash),
+        server,
+      ]);
+      return server;
+    },
+    [root],
+  );
+
   const updated = useCallback((workspace: Workspace, warnings: string[]) => {
     setWorkspaces((prev) => prev.map((item) => (item.id === workspace.id ? workspace : item)));
     if (warnings.length > 0) setNotice(warnings.join(" · "));
+  }, []);
+
+  /** Recarga la biblioteca global sin rehacer bootstrap (p. ej. tras instalar una skill). */
+  const refreshLibrary = useCallback(async () => {
+    setLibrary(await root.library.library());
+  }, [root]);
+
+  /** Actualiza un solo worktree a la revisión actual del perfil del repo. */
+  const updateProfile = useCallback(
+    async (id: string) => {
+      setNotice(null);
+      try {
+        const outcome = await root.workspaces.updateProfile(id);
+        setWorkspaces((prev) =>
+          prev.map((item) => (item.id === outcome.workspace.id ? outcome.workspace : item)),
+        );
+        const servers = await root.workspaces.status().catch(() => []);
+        setContexts(servers);
+        const warnings = outcome.warnings;
+        setNotice(["Perfil del worktree actualizado.", ...warnings].join(" · "));
+      } catch (error) {
+        setNotice(errorText(error));
+      }
+    },
+    [root],
+  );
+
+  /** Añade o actualiza un perfil recién guardado y mantiene el orden del listado. */
+  const profileCreated = useCallback((profile: ProfileManifest) => {
+    setProfiles((prev) => {
+      const next = [profile, ...prev.filter((item) => item.id !== profile.id)];
+      next.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+      return next;
+    });
   }, []);
 
   const created = useCallback(
@@ -245,10 +376,14 @@ export function useWorkspaces() {
     boot,
     workspaces,
     repos,
-    templates,
+    profiles,
+    subprofiles,
     library,
     worktreesRoot,
     running,
+    contexts,
+    runtime,
+    runtimeFor,
     selectedId,
     selected,
     recentWorkspaceIds,
@@ -260,13 +395,19 @@ export function useWorkspaces() {
     select,
     markUnseen,
     start,
+    startProfile,
     stop,
     remove,
+    repair,
     updated,
+    updateProfile,
+    profileCreated,
     created,
+    refreshLibrary,
     setNotice,
     setRepos,
-    setTemplates,
+    setProfiles,
+    setSubprofiles,
     setWorktreesRoot,
   };
 }

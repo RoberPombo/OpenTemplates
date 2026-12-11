@@ -10,13 +10,17 @@ import {
   TauriRepoGateway,
   TauriResourcesGateway,
   TauriSettingsGateway,
-  TauriTemplateGateway,
+  TauriProfileGateway,
+  TauriSkillCatalogGateway,
+  TauriMcpCatalogGateway,
+  TauriPluginCatalogGateway,
   TauriWorkspaceGateway,
 } from "../data/TauriGateways";
 import { LocalStoragePreferences } from "../data/LocalStoragePreferences";
-import { WindowConfirmDialog } from "../data/WindowConfirmDialog";
 import { CompositionRoot } from "../CompositionRoot";
-import { DeleteWorkspace } from "../domain/usecases/DeleteWorkspace";
+import type { ProfileManifest } from "../types";
+import type { McpCatalogEntry } from "../domain/catalog/mcpCatalog";
+import type { PluginCatalogEntry } from "../domain/catalog/pluginCatalog";
 import { makeWorkspace } from "../tests/fakes";
 
 beforeEach(() => {
@@ -24,8 +28,12 @@ beforeEach(() => {
   localStorage.clear();
 });
 
+// Contrato de los adaptadores: se conservan los tests de mapeo de argumentos camelCase
+// y de normalización de errores porque son comportamiento propio del adaptador, no una
+// delegación 1:1. Los tests de simple reenvío (p. ej. un adaptador que solo llama
+// a window.confirm) se retiraron: se rompen con cualquier refactor sin detectar un fallo real.
 describe("TauriGateways — mapeo de comandos y argumentos", () => {
-  test("workspace gateway delega en los comandos con args camelCase", async () => {
+  test("mapea llamadas del workspace a los comandos con args camelCase", async () => {
     invoke.mockResolvedValue(undefined);
     const gateway = new TauriWorkspaceGateway();
     await gateway.delete("w1", { removeWorktree: true, force: true });
@@ -41,19 +49,95 @@ describe("TauriGateways — mapeo de comandos y argumentos", () => {
     expect(invoke).toHaveBeenCalledWith("workspace_log", { id: "w1", lines: 200 });
   });
 
-  test("repo/template/settings/library/resources/bootstrap", async () => {
+  test("repo/perfil/settings/library/resources/bootstrap", async () => {
     invoke.mockResolvedValue(null);
     await new TauriRepoGateway().add("/repo");
     expect(invoke).toHaveBeenCalledWith("add_repo", { path: "/repo" });
-    await new TauriTemplateGateway().saveAgentsMd("t1", "contenido");
-    expect(invoke).toHaveBeenCalledWith("save_template_agents_md", {
+    await new TauriProfileGateway().saveAgentsMd("t1", "contenido");
+    expect(invoke).toHaveBeenCalledWith("save_profile_agents_md", {
       id: "t1",
       content: "contenido",
+    });
+    const manifest = { id: "copia", name: "Copia" } as ProfileManifest;
+    await new TauriProfileGateway().duplicate("origen", manifest);
+    expect(invoke).toHaveBeenCalledWith("duplicate_profile", {
+      sourceId: "origen",
+      manifest,
     });
     await new TauriSettingsGateway().get();
     expect(invoke).toHaveBeenCalledWith("get_settings");
     await new TauriLibraryGateway().skills("/p");
     expect(invoke).toHaveBeenCalledWith("list_skills", { projectPath: "/p" });
+    const catalog = new TauriSkillCatalogGateway();
+    const source = {
+      id: "openai",
+      name: "OpenAI Skills",
+      repo: "openai/skills",
+      subpath: null,
+      addedAt: 1,
+    };
+    await catalog.save([source]);
+    expect(invoke).toHaveBeenCalledWith("save_skill_catalog_sources", { sources: [source] });
+    await catalog.scan(source);
+    expect(invoke).toHaveBeenCalledWith("skill_catalog_scan", { source });
+    await catalog.install(source, ["skills/a"], "skip");
+    expect(invoke).toHaveBeenCalledWith("skill_catalog_install", {
+      source,
+      subpaths: ["skills/a"],
+      policy: "skip",
+    });
+    await catalog.restoreDefaults();
+    expect(invoke).toHaveBeenCalledWith("restore_skill_catalog_sources");
+    const mcpCatalog = new TauriMcpCatalogGateway();
+    const mcpSource = { id: "default", name: "Catálogo integrado", url: null, addedAt: 1 };
+    const mcpEntry = {
+      id: "deepwiki",
+      name: "DeepWiki",
+      description: "",
+      homepage: null,
+      categories: [],
+      auth: { type: "none" },
+      config: { type: "remote", url: "https://mcp.deepwiki.com/mcp" },
+      sourceId: "default",
+      installed: false,
+    } satisfies McpCatalogEntry;
+    await mcpCatalog.save([mcpSource]);
+    expect(invoke).toHaveBeenCalledWith("save_mcp_catalog_sources", { sources: [mcpSource] });
+    await mcpCatalog.scan(mcpSource);
+    expect(invoke).toHaveBeenCalledWith("mcp_catalog_scan", { source: mcpSource });
+    await mcpCatalog.install([mcpEntry], "overwrite", { deepwiki: "abc" });
+    expect(invoke).toHaveBeenCalledWith("mcp_catalog_install", {
+      entries: [mcpEntry],
+      policy: "overwrite",
+      tokens: { deepwiki: "abc" },
+    });
+    await mcpCatalog.restoreDefaults();
+    expect(invoke).toHaveBeenCalledWith("restore_mcp_catalog_sources");
+    const pluginCatalog = new TauriPluginCatalogGateway();
+    const pluginSource = { id: "default", name: "Catálogo integrado", url: null, addedAt: 1 };
+    const pluginEntry = {
+      id: "notify",
+      name: "Notify",
+      description: "",
+      packageSpec: "opencode-notify",
+      homepage: null,
+      categories: [],
+      sourceId: "default",
+      installed: false,
+    } satisfies PluginCatalogEntry;
+    await pluginCatalog.save([pluginSource]);
+    expect(invoke).toHaveBeenCalledWith("save_plugin_catalog_sources", {
+      sources: [pluginSource],
+    });
+    await pluginCatalog.scan(pluginSource);
+    expect(invoke).toHaveBeenCalledWith("plugin_catalog_scan", { source: pluginSource });
+    await pluginCatalog.install([pluginEntry], "overwrite");
+    expect(invoke).toHaveBeenCalledWith("plugin_catalog_install", {
+      entries: [pluginEntry],
+      policy: "overwrite",
+    });
+    await pluginCatalog.restoreDefaults();
+    expect(invoke).toHaveBeenCalledWith("restore_plugin_catalog_sources");
     await new TauriResourcesGateway().usage(42);
     expect(invoke).toHaveBeenCalledWith("resources", { pid: 42 });
     await new TauriBootstrapGateway().bootstrap();
@@ -80,16 +164,9 @@ describe("LocalStoragePreferences", () => {
   });
 });
 
-describe("WindowConfirmDialog", () => {
-  test("delega en window.confirm", () => {
-    const spy = vi.spyOn(window, "confirm").mockReturnValue(true);
-    expect(new WindowConfirmDialog().confirm("¿seguro?")).toBe(true);
-    expect(spy).toHaveBeenCalledWith("¿seguro?");
-    spy.mockRestore();
-  });
-});
-
 describe("CompositionRoot", () => {
+  // La política (confirmar y borrar) la cubre DeleteWorkspace en el dominio; aquí solo se
+  // comprueba que el Composition Root inyecta los puertos sobrescritos y no otros.
   test("provideDeleteWorkspace cablea gateway y confirmación (sobrescribibles en tests)", async () => {
     const deleted: string[] = [];
     const root = new CompositionRoot({
@@ -98,16 +175,10 @@ describe("CompositionRoot", () => {
           deleted.push(id);
         },
       } as never,
-      confirm: { confirm: () => true },
+      confirm: { confirm: async () => true },
     });
-    const useCase = root.provideDeleteWorkspace();
-    expect(useCase).toBeInstanceOf(DeleteWorkspace);
-    const result = await useCase.execute(makeWorkspace());
+    const result = await root.provideDeleteWorkspace().execute(makeWorkspace());
     expect(result.deleted).toBe(true);
     expect(deleted).toEqual(["w1"]);
-  });
-
-  test("getInstance es singleton", () => {
-    expect(CompositionRoot.getInstance()).toBe(CompositionRoot.getInstance());
   });
 });

@@ -1,16 +1,31 @@
+mod artifacts;
+mod bootstrap;
+mod bootstrap_candidates;
 mod commands;
 mod config;
+mod context;
+mod context_gc;
+mod context_lifecycle;
+mod feature_delete;
+mod feature_runner;
+mod features;
 mod gh;
 mod git;
+mod issue;
 mod library;
+mod mcp_catalog;
 mod model;
+mod plugin_catalog;
 mod preview;
+mod preview_proxy;
 mod process;
+mod profiles;
 mod resources;
+mod runner;
 mod server;
+mod skill_catalog;
 mod state;
 mod store;
-mod templates;
 
 use std::path::Path;
 
@@ -55,6 +70,10 @@ pub fn run() {
             migrate_legacy_data_dir(&data_dir);
             std::fs::create_dir_all(&data_dir)?;
             app.manage(AppState::load(data_dir));
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                context_lifecycle::supervise(handle).await;
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -65,27 +84,76 @@ pub fn run() {
             commands::list_available_models,
             commands::list_repos,
             commands::add_repo,
+            commands::detect_bootstrap_candidates,
             commands::refresh_repo,
+            commands::update_repo_profile,
             commands::remove_repo,
-            commands::list_templates,
-            commands::save_template,
-            commands::delete_template,
-            commands::template_agents_md,
-            commands::save_template_agents_md,
+            commands::list_features,
+            commands::save_feature,
+            commands::delete_feature,
+            commands::feature_delete_preview,
+            commands::provision_feature,
+            commands::feature_artifacts,
+            commands::write_feature_artifact,
+            feature_runner::start_feature_runner,
+            feature_runner::start_feature_step_runner,
+            feature_runner::feature_runner_status,
+            feature_runner::feature_profile_status,
+            feature_runner::update_feature_target_profile,
+            feature_runner::stop_feature_runner,
+            feature_runner::feature_instructions,
+            feature_runner::save_feature_instructions,
+            feature_runner::save_feature_agents_layer,
+            skill_catalog::skill_catalog_sources,
+            skill_catalog::save_skill_catalog_sources,
+            skill_catalog::restore_skill_catalog_sources,
+            skill_catalog::skill_catalog_scan,
+            skill_catalog::skill_catalog_install,
+            mcp_catalog::mcp_catalog_sources,
+            mcp_catalog::save_mcp_catalog_sources,
+            mcp_catalog::restore_mcp_catalog_sources,
+            mcp_catalog::mcp_catalog_scan,
+            mcp_catalog::mcp_catalog_install,
+            plugin_catalog::plugin_catalog_sources,
+            plugin_catalog::save_plugin_catalog_sources,
+            plugin_catalog::restore_plugin_catalog_sources,
+            plugin_catalog::plugin_catalog_scan,
+            plugin_catalog::plugin_catalog_install,
+            commands::list_profiles,
+            commands::save_profile,
+            commands::duplicate_profile,
+            commands::delete_profile,
+            commands::profile_agents_md,
+            commands::save_profile_agents_md,
+            commands::profile_global_agents_md,
+            commands::save_profile_global_agents_md,
+            commands::list_subprofiles,
+            commands::save_subprofile,
+            commands::delete_subprofile,
             commands::create_workspace,
             commands::update_workspace,
             commands::set_workspace_disabled,
-            commands::reapply_template,
+            commands::reapply_profile,
+            commands::update_workspace_profile,
+            commands::worktree_md,
+            commands::save_worktree_md,
             commands::delete_workspace,
             commands::start_workspace,
+            commands::start_profile,
             commands::stop_workspace,
             commands::workspace_status,
+            commands::context_runtime_status,
+            commands::context_lease_set,
+            commands::context_candidates,
+            commands::delete_contexts,
             commands::worktree_status,
+            commands::repair_workspace,
             commands::workspace_log,
             commands::git_status,
             commands::git_stage,
             commands::git_unstage,
             commands::git_diff,
+            commands::git_merge_worktree,
             commands::git_commit,
             commands::git_push,
             commands::git_commits,
@@ -93,13 +161,17 @@ pub fn run() {
             commands::gh_pr_view,
             commands::gh_pr_checks,
             commands::gh_pr_create,
+            commands::gh_issue_list,
             commands::resources,
             commands::get_settings,
             commands::save_settings,
             commands::write_text_file,
             commands::read_text_file,
+            commands::begin_session_file,
             commands::preview_probe,
             commands::open_external,
+            commands::preview_proxy_start,
+            commands::preview_proxy_stop,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

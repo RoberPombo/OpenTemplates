@@ -1,6 +1,6 @@
 /**
  * Puerto del servidor opencode de un workspace: superficie estructural que
- * consumen Chat, Inspector y SettingsPanel. El adaptador en `data/` envuelve
+ * consumen Chat, Inspector y SettingsDialog. El adaptador en `data/` envuelve
  * el cliente HTTP real; aquí no hay tipos del SDK.
  *
  * `ChatGateway` modela el transporte crudo y deja los payloads en `unknown` a
@@ -49,6 +49,10 @@ export type SessionRunInfo = {
   /** `succeeded`/`failed`/`interrupted` cuando el servidor ya cerró el turno. */
   outcome?: string | null;
   idle?: boolean;
+  /** Agente con el que corre la sesión. */
+  agent?: string | null;
+  /** Anotaciones de la sesión; incluye `opentemplates.profile`. */
+  metadata?: Record<string, unknown> | string | null;
 };
 
 export type WorktreeCreateInput = {
@@ -62,6 +66,20 @@ export type WorktreeCreateInput = {
 
 /** Evento SSE crudo del servidor. */
 export type ChatGatewayEvent = { type: string; data?: unknown };
+
+/**
+ * Cursores de página de `message.list`. El de `next` apunta al último mensaje
+ * entregado y pide los posteriores; el servidor lo genera con el orden usado.
+ */
+export type MessagePageCursor = {
+  previous?: string | null;
+  next?: string | null;
+};
+
+export type MessagePage = {
+  data: unknown[];
+  cursor?: MessagePageCursor;
+};
 
 /**
  * Evento ya estrechado por el adaptador para la presentación. Los eventos de
@@ -82,20 +100,31 @@ export interface ChatGateway {
       directory: string;
       limit?: number;
       search?: string;
+      /** `true` lista solo archivadas; `false` (por defecto) excluye archivadas. */
+      archived?: boolean;
     }): Promise<{ data: unknown[] }>;
-    update(input: { sessionID: string; title: string }): Promise<unknown>;
+    update(input: {
+      sessionID: string;
+      title?: string;
+      /** Archivar (`true`) o restaurar (`false`); no cambia la sesión activa. */
+      archived?: boolean;
+    }): Promise<unknown>;
     remove(input: { sessionID: string }): Promise<unknown>;
     create(input: {
       location: ServerLocation;
       title?: string;
       agent?: string | null;
       model?: { id: string; providerID: string; variant?: string } | null;
+      /** Anotaciones duraderas de la sesión (perfil con el que se creó). */
+      metadata?: Record<string, unknown>;
     }): Promise<{ id: string }>;
     get(input: { sessionID: string }): Promise<{
       cost?: number;
       projectID?: string;
       tokens?: { input?: number; output?: number };
       outcome?: string | null;
+      agent?: string | null;
+      metadata?: Record<string, unknown> | string | null;
     } | null>;
     diff(input: {
       sessionID: string;
@@ -130,7 +159,9 @@ export interface ChatGateway {
       sessionID: string;
       limit?: number;
       order?: "asc" | "desc";
-    }): Promise<{ data: unknown[] }>;
+      /** No se combina con `order`; el cursor ya codifica el orden. */
+      cursor?: string;
+    }): Promise<MessagePage>;
   };
   project: {
     list(): Promise<{ data: unknown[] }>;
@@ -219,6 +250,8 @@ export interface ChatServer extends ChatGateway {
       directory: string;
       limit?: number;
       search?: string;
+      /** `true` lista solo archivadas; `false` (por defecto) excluye archivadas. */
+      archived?: boolean;
     }): Promise<{ data: RawSessionSummary[] }>;
     diff(input: {
       sessionID: string;
@@ -240,7 +273,9 @@ export interface ChatServer extends ChatGateway {
       sessionID: string;
       limit?: number;
       order?: "asc" | "desc";
-    }): Promise<{ data: RawSessionMessage[] }>;
+      /** No se combina con `order`; el cursor ya codifica el orden. */
+      cursor?: string;
+    }): Promise<{ data: RawSessionMessage[]; cursor?: MessagePageCursor }>;
   };
   project: {
     list(): Promise<{ data: ProjectRef[] }>;

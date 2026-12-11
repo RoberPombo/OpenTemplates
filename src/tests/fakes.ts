@@ -5,7 +5,7 @@ import type { GoalDecisionRequest, GoalDecisionResult } from "../domain/chat/goa
 import type { McpServerStatus } from "../domain/chat/mcp";
 import type { PermissionRequest } from "../domain/chat/permissions";
 import type { SessionTransfer } from "../domain/chat/transfer";
-import type { WorkspaceStats } from "../domain/chat/usage";
+import type { UsageLimits, WorkspaceStats } from "../domain/chat/usage";
 import type { TerminalInfo } from "../domain/terminal/terminals";
 import type {
   TerminalChannel,
@@ -21,10 +21,13 @@ import type {
 import type { SaveSessionFileResult, SessionFiles } from "../domain/repositories/SessionFiles";
 import type { GitGateway } from "../domain/repositories/GitGateway";
 import type { PullRequestGateway } from "../domain/repositories/PullRequestGateway";
+import type { IssueGateway } from "../domain/repositories/IssueGateway";
+import type { GitHubIssue } from "../domain/features/issue";
 import type { PreviewGateway } from "../domain/repositories/PreviewGateway";
 import type { PreviewProbe } from "../domain/preview/preview";
+import type { PreviewProxySession } from "../domain/preview/element";
 import type { Preferences } from "../domain/repositories/Preferences";
-import type { GitCommit, GitFileEntry, GitStatus } from "../domain/workspace/git";
+import type { GitCommit, GitFileEntry, GitMergeResult, GitStatus } from "../domain/workspace/git";
 import type { GhStatus, PullRequestCheck, PullRequestInfo } from "../domain/workspace/pullRequest";
 import { toServerEvent } from "../data/opencodePayloads";
 
@@ -38,8 +41,8 @@ export function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
     mode: "adhoc",
     branch: null,
     worktreePath: null,
-    templateId: null,
-    templateVersion: null,
+    profileId: null,
+    profileVersion: null,
     issue: null,
     mcpNames: [],
     disabledMcps: [],
@@ -50,6 +53,9 @@ export function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
     plugins: [],
     model: null,
     models: [],
+    baseBranch: null,
+    experimentalTodo: false,
+    experimentalFullCodemode: false,
     createdAt: 0,
     updatedAt: 0,
     missing: false,
@@ -91,7 +97,8 @@ export function makeEventHub() {
       });
       return {
         async *[Symbol.asyncIterator]() {
-          while (!done) {
+          for (;;) {
+            if (done) return;
             if (queue.length > 0) {
               yield queue.shift() as FakeEvent;
               continue;
@@ -117,6 +124,8 @@ export type FakeClientOptions = {
   messages?: unknown[];
   /** Mensajes por sesión; tiene prioridad sobre `messages`. */
   messagesBySession?: Record<string, unknown[]>;
+  /** Cursor que devuelve `message.list`; permite probar la carga incremental. */
+  messageCursor?: { previous?: string | null; next?: string | null };
   models?: unknown[];
   agents?: unknown[];
   commands?: unknown[];
@@ -139,6 +148,8 @@ export type FakeClientOptions = {
   importError?: unknown;
   forkError?: unknown;
   mcpServers?: McpServerStatus[];
+  /** Límites del proveedor que devuelve `usage.limits`. */
+  usageLimits?: UsageLimits | null;
   /** Modelos con capacidad de decisión para el objetivo de sesión. */
   decisionModels?: unknown[];
   /** Resultados de `generate.decisions`; se consumen en orden. */
@@ -210,6 +221,14 @@ export function makeFakeClient(options: FakeClientOptions = {}) {
   let sessionList = (options.sessions ?? []).map((item) => ({
     ...(item as Record<string, unknown>),
   }));
+  const isArchivedSession = (session: unknown): boolean => {
+    if (!session || typeof session !== "object") return false;
+    const record = session as Record<string, unknown>;
+    if (record.archived === true) return true;
+    const time = record.time;
+    if (!time || typeof time !== "object") return false;
+    return (time as Record<string, unknown>).archived !== undefined;
+  };
   // Sesiones creadas por el cliente, con el input original para inspecciones.
   const createdSessions: Array<{ id: string; input?: unknown }> = [];
   let worktrees: Array<{ directory: string }> = [];
@@ -217,13 +236,27 @@ export function makeFakeClient(options: FakeClientOptions = {}) {
 
   const client = {
     session: {
-      list: vi.fn(async () => ({ data: sessionList })),
-      update: vi.fn(async (input: { sessionID: string; title: string }) => {
-        sessionList = sessionList.map((session) =>
-          session.id === input.sessionID
-            ? { ...session, title: input.title, time: { ...(session.time as object), updated: 2 } }
-            : session,
-        );
+      list: vi.fn(async (input?: { archived?: boolean }) => {
+        // El servidor real filtra por `archived`; el fake refleja ese contrato.
+        const archived = input?.archived ?? false;
+        const data = sessionList.filter((session) => isArchivedSession(session) === archived);
+        return { data };
+      }),
+      update: vi.fn(async (input: { sessionID: string; title?: string; archived?: boolean }) => {
+        sessionList = sessionList.map((session) => {
+          if (session.id !== input.sessionID) return session;
+          const time = { ...((session.time as object | undefined) ?? {}) } as Record<
+            string,
+            unknown
+          >;
+          if (input.archived === true) time.archived = 2;
+          if (input.archived === false) delete time.archived;
+          return {
+            ...session,
+            ...(input.title !== undefined ? { title: input.title } : {}),
+            time: { ...time, updated: 2 },
+          };
+        });
       }),
       remove: vi.fn(async (input: { sessionID: string }) => {
         sessionList = sessionList.filter((session) => session.id !== input.sessionID);
@@ -234,6 +267,7 @@ export function makeFakeClient(options: FakeClientOptions = {}) {
           title?: string;
           agent?: string | null;
           model?: unknown;
+          metadata?: Record<string, unknown>;
         }) => {
           const id = `s${++sessionCounter}`;
           createdSessions.push({ id, input });
@@ -310,6 +344,7 @@ export function makeFakeClient(options: FakeClientOptions = {}) {
       list: vi.fn(async (input?: { sessionID?: string }) => ({
         data:
           (input?.sessionID ? options.messagesBySession?.[input.sessionID] : undefined) ?? messages,
+        ...(options.messageCursor ? { cursor: options.messageCursor } : {}),
       })),
     },
     project: {
@@ -372,7 +407,7 @@ export function makeFakeClient(options: FakeClientOptions = {}) {
       connect: vi.fn(async () => undefined),
       disconnect: vi.fn(async () => undefined),
     },
-    usage: { limits: vi.fn(async () => ({ data: null })) },
+    usage: { limits: vi.fn(async () => ({ data: options.usageLimits ?? null })) },
     permission: {
       list: vi.fn(async () => ({ data: options.permissions ?? [] })),
       reply: vi.fn(async () => undefined),
@@ -594,6 +629,8 @@ export function makeGitGateway(
     commitError?: unknown;
     pushError?: unknown;
     diffError?: unknown;
+    mergeResult?: GitMergeResult;
+    mergeError?: unknown;
   } = {},
 ) {
   let current = options.status ?? makeGitStatus();
@@ -654,8 +691,30 @@ export function makeGitGateway(
     },
   );
   const commits = vi.fn(async () => options.commits ?? []);
+  const mergeWorktree = vi.fn(async () => {
+    if (options.mergeError) throw options.mergeError;
+    return (
+      options.mergeResult ?? {
+        status: "merged" as const,
+        files: 1,
+        additions: 1,
+        deletions: 0,
+        conflicts: [],
+        message: null,
+      }
+    );
+  });
 
-  const gateway: GitGateway = { status, stage, unstage, stagedDiff, commit, push, commits };
+  const gateway: GitGateway = {
+    status,
+    stage,
+    unstage,
+    stagedDiff,
+    commit,
+    push,
+    commits,
+    mergeWorktree,
+  };
   return {
     gateway,
     status,
@@ -665,6 +724,7 @@ export function makeGitGateway(
     commit,
     push,
     commits,
+    mergeWorktree,
     get current() {
       return current;
     },
@@ -715,8 +775,35 @@ export function makePullRequestGateway(
   return { gateway, status, view, checks, create };
 }
 
-/** Preferencias en memoria para componentes que las reciben por props. */
-export function makePreferences(initial: Record<string, string> = {}) {
+/** Gateway de issues fake: estado de gh y listas por búsqueda configurables. */
+export function makeIssueGateway(
+  options: {
+    ghStatus?: GhStatus;
+    issues?: GitHubIssue[];
+    listError?: unknown;
+  } = {},
+) {
+  const ghStatus: GhStatus = options.ghStatus ?? {
+    installed: true,
+    authenticated: true,
+    version: "gh version 2.60.0",
+    message: null,
+    docsUrl: "https://cli.github.com/manual/gh_auth_login",
+  };
+  const status = vi.fn(async () => ghStatus);
+  const list = vi.fn(
+    async (_projectPath: string, _options?: { search?: string; limit?: number }) => {
+      if (options.listError) throw options.listError;
+      return options.issues ?? [];
+    },
+  );
+  const gateway: IssueGateway = { status, list };
+  return { gateway, status, list };
+}
+
+/** Preferencias en memoria para componentes que las reciben por props. */ export function makePreferences(
+  initial: Record<string, string> = {},
+) {
   const store = new Map(Object.entries(initial));
   const preferences: Preferences = {
     get: (key) => store.get(key) ?? null,
@@ -737,6 +824,8 @@ export function makePreviewGateway(
     probe?: (url: string) => PreviewProbe | Promise<PreviewProbe>;
     probeError?: unknown;
     openError?: unknown;
+    startElementPicker?: (url: string, appOrigin: string) => Promise<PreviewProxySession>;
+    stopElementPicker?: (token: string) => Promise<void>;
   } = {},
 ) {
   const queue = [...(options.probes ?? [])];
@@ -756,12 +845,24 @@ export function makePreviewGateway(
   const openExternal = vi.fn(async () => {
     if (options.openError) throw options.openError;
   });
-  const gateway: PreviewGateway = { probe, openExternal };
-  return { gateway, probe, openExternal };
+  const startElementPicker = vi.fn(async (url: string, appOrigin: string) => {
+    if (options.startElementPicker) return options.startElementPicker(url, appOrigin);
+    return {
+      baseUrl: "http://127.0.0.1:1/__ot__/enter?token=tok&to=/",
+      token: "tok",
+      proxyOrigin: "http://127.0.0.1:1",
+      nonce: "nonce",
+    } satisfies PreviewProxySession;
+  });
+  const stopElementPicker = vi.fn(async (token: string) => {
+    if (options.stopElementPicker) return options.stopElementPicker(token);
+  });
+  const gateway: PreviewGateway = { probe, openExternal, startElementPicker, stopElementPicker };
+  return { gateway, probe, openExternal, startElementPicker, stopElementPicker };
 }
 
 /** Confirmación fake que registra el mensaje y responde lo que fije el test. */
 export function makeConfirmDialog(accepted = true) {
-  const confirm = vi.fn((_message: string) => accepted);
+  const confirm = vi.fn(async (_message: string) => accepted);
   return { confirm };
 }

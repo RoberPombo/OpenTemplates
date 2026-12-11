@@ -2,12 +2,33 @@
  * Mapeo de mensajes del servidor opencode al modelo de chat de la UI.
  * Contrato estructural en la frontera: el payload crudo se tipa aquí, sin `any`.
  */
+import { toAgentTodos, type AgentTodo } from "./todos";
+
+export type ToolStatus = "running" | "completed" | "error";
+
+/** Llamada que hizo un script de Code Mode (`execute`). */
+export type ToolCallActivity = {
+  id: string;
+  name: string;
+  status: ToolStatus;
+  detail: string;
+};
 
 export type ToolActivity = {
   id: string;
   name: string;
-  status: "running" | "completed" | "error";
+  status: ToolStatus;
   detail: string;
+  /** Solo en `todowrite` completado: lista parseada o `null` si es inválida. */
+  todos?: AgentTodo[] | null;
+  /** Solo en `execute`: JavaScript que escribió el modelo. */
+  code?: string;
+  /** Solo en `execute`: retorno que leyó el modelo. */
+  result?: string;
+  /** Solo en `execute`: llamadas que hizo el script, en orden. */
+  calls?: ToolCallActivity[];
+  /** Solo en `execute`: el motor recortó el resultado. */
+  truncated?: boolean;
 };
 
 export type ChatMessage = {
@@ -22,9 +43,27 @@ export type ChatMessage = {
   completed?: number;
 };
 
+export type RawToolContent = {
+  type?: string;
+  text?: string;
+};
+
+export type RawToolCall = {
+  tool?: string;
+  status?: string;
+  input?: Record<string, unknown>;
+};
+
+export type RawToolMetadata = {
+  toolCalls?: RawToolCall[];
+  truncated?: boolean;
+};
+
 export type RawToolState = {
   status?: string;
   input?: Record<string, unknown>;
+  content?: RawToolContent[];
+  metadata?: RawToolMetadata;
 };
 
 export type RawPart = {
@@ -74,20 +113,72 @@ export function toolDetail(state: RawToolState | undefined): string {
   return candidate.split("\n")[0]?.slice(0, 160) ?? "";
 }
 
+export function toolStatus(status: string | undefined): ToolStatus {
+  if (status === "error") return "error";
+  if (status === "running" || status === "streaming") return "running";
+  return "completed";
+}
+
+function executeResult(state: RawToolState): string {
+  const content = Array.isArray(state.content) ? state.content : [];
+  return content
+    .filter((part) => part.type === "text" && typeof part.text === "string")
+    .map((part) => part.text ?? "")
+    .join("\n")
+    .trim();
+}
+
+function executeCalls(state: RawToolState): ToolCallActivity[] | undefined {
+  const calls = state.metadata?.toolCalls;
+  if (!Array.isArray(calls)) return undefined;
+  return calls.map((call, index) => ({
+    id: `${call.tool ?? "tool"}-${index}`,
+    name: call.tool ?? "tool",
+    status: toolStatus(call.status),
+    detail: toolDetail({ input: call.input }),
+  }));
+}
+
 export function toToolActivity(part: RawPart, index: number): ToolActivity {
   const state = part.state ?? {};
-  const status =
-    state.status === "error"
-      ? "error"
-      : state.status === "running" || state.status === "streaming"
-        ? "running"
-        : "completed";
-  return {
-    id: part.id ?? `${part.name ?? "tool"}-${index}`,
-    name: part.name ?? "tool",
+  const status = toolStatus(state.status);
+  const name = part.name ?? "tool";
+  const activity: ToolActivity = {
+    id: part.id ?? `${name}-${index}`,
+    name,
     status,
     detail: toolDetail(state),
+    ...(name === "todowrite" && status === "completed" ? { todos: toAgentTodos(state.input) } : {}),
   };
+  if (name !== "execute") return activity;
+
+  const code = typeof state.input?.code === "string" ? state.input.code : undefined;
+  const result = executeResult(state);
+  const calls = executeCalls(state);
+  return {
+    ...activity,
+    ...(code ? { code } : {}),
+    ...(result ? { result } : {}),
+    ...(calls && calls.length > 0 ? { calls } : {}),
+    ...(state.metadata?.truncated ? { truncated: true } : {}),
+  };
+}
+
+function byCreated(a: ChatMessage, b: ChatMessage): number {
+  return a.created - b.created;
+}
+
+/**
+ * Fusiona una página incremental con el historial visible. Sustituye por id
+ * (el servidor puede reenviar un mensaje actualizado) y conserva las
+ * referencias de los mensajes ya presentes para que las filas memoizadas no se
+ * vuelvan a renderizar.
+ */
+export function mergeChatMessages(current: ChatMessage[], incoming: ChatMessage[]): ChatMessage[] {
+  if (incoming.length === 0) return current;
+  const byId = new Map(current.map((message) => [message.id, message]));
+  for (const message of incoming) byId.set(message.id, message);
+  return [...byId.values()].sort(byCreated);
 }
 
 export function toChatMessages(raw: RawMessage[]): ChatMessage[] {
@@ -135,5 +226,5 @@ export function toChatMessages(raw: RawMessage[]): ChatMessage[] {
       completed: item.time?.completed,
     });
   }
-  return messages.sort((a, b) => a.created - b.created);
+  return messages.sort(byCreated);
 }

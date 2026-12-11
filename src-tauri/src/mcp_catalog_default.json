@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "mcps": [
+    {
+      "id": "context7",
+      "name": "Context7",
+      "description": "Documentación actualizada de librerías y APIs para el agente.",
+      "homepage": "https://context7.com",
+      "categories": ["documentación"],
+      "auth": {
+        "type": "token",
+        "header": "Authorization",
+        "prefix": "Bearer ",
+        "optional": true,
+        "helpUrl": "https://context7.com/dashboard"
+      },
+      "config": {
+        "type": "remote",
+        "url": "https://mcp.context7.com/mcp"
+      }
+    },
+    {
+      "id": "deepwiki",
+      "name": "DeepWiki",
+      "description": "Pregunta sobre repositorios públicos de GitHub sin clonarlos.",
+      "homepage": "https://deepwiki.com",
+      "categories": ["documentación", "github"],
+      "auth": { "type": "none" },
+      "config": {
+        "type": "remote",
+        "url": "https://mcp.deepwiki.com/mcp"
+      }
+    },
+    {
+      "id": "playwright",
+      "name": "Playwright",
+      "description": "Controla un navegador para probar y automatizar aplicaciones web.",
+      "homepage": "https://github.com/microsoft/playwright-mcp",
+      "categories": ["navegador", "automatización"],
+      "auth": { "type": "none" },
+      "config": {
+        "type": "local",
+        "command": ["npx", "-y", "@playwright/mcp@latest"]
+      }
+    }
+  ]
+}

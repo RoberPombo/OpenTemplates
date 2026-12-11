@@ -242,14 +242,17 @@ describe("ChangesPanel — commit y push", () => {
         makeGitFile({ path: "b.txt", staged: false, index: null, worktree: "M" }),
       ],
     });
-    const confirm = { confirm: vi.fn(() => true) };
+    const confirm = { confirm: vi.fn(async () => true) };
     const { git } = setup({ status, confirm });
     await user.click(screen.getByRole("button", { name: "Working tree" }));
     const message = await screen.findByLabelText("Mensaje del commit");
     await user.type(message, "feat: cambia a");
     await user.click(screen.getByRole("button", { name: "Commit" }));
     await waitFor(() => expect(git.commit).toHaveBeenCalledWith("/tmp/demo", "feat: cambia a"));
-    expect(confirm.confirm).toHaveBeenCalledWith(expect.stringContaining("b.txt"));
+    expect(confirm.confirm).toHaveBeenCalledWith(
+      expect.stringContaining("b.txt"),
+      expect.anything(),
+    );
   });
 
   test("un hook que falla muestra la salida y no hace push", async () => {

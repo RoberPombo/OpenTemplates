@@ -5,6 +5,7 @@
 import { useState } from "react";
 import { DEFAULT_GOAL_TURNS, MAX_GOAL_TURNS, type Goal } from "../../domain/chat/goals";
 import { Button, TextInput } from "./ui";
+import { Modal } from "./ui/Modal";
 type GoalForm = { text: string; maxTurns: number; maxCost: number | null };
 type Props = {
   goal: Goal | null;
@@ -52,80 +53,15 @@ export function GoalDialog({
     }
   }
   return (
-    <div
-      className="modal-backdrop"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <dialog open className="modal goal-dialog" aria-labelledby="goal-title">
-        <header className="modal-head">
-          <div>
-            <h2 id="goal-title">{goal ? "Objetivo de la sesión" : "Nuevo objetivo"}</h2>
-            <p className="muted small-text">
-              El agente seguirá trabajando solo hasta cumplirlo, bloquearse o agotar el límite.
-            </p>
-          </div>
-          <button type="button" className="ghost" aria-label="Cerrar" onClick={onClose}>
-            ×
-          </button>
-        </header>
-        <div className="modal-body goal-body">
-          <label className="field" htmlFor="goal-criterion">
-            <span>Criterio de fin</span>
-            <textarea
-              id="goal-criterion"
-              className="text-input goal-text"
-              rows={3}
-              autoFocus
-              value={text}
-              placeholder="Por ejemplo: deja los tests en verde y el lint limpio"
-              aria-label="Criterio de fin"
-              onChange={(event) => setText(event.target.value)}
-            />
-          </label>
-          <div className="goal-fields">
-            <label className="field" htmlFor="goal-turns">
-              <span>Límite de turnos</span>
-              <TextInput
-                id="goal-turns"
-                type="number"
-                min={1}
-                max={MAX_GOAL_TURNS}
-                value={maxTurns}
-                aria-label="Límite de turnos"
-                onChange={(event) => setMaxTurns(event.target.value)}
-              />
-            </label>
-            <label className="field" htmlFor="goal-cost">
-              <span>Límite de coste (USD, opcional)</span>
-              <TextInput
-                id="goal-cost"
-                type="number"
-                min={0}
-                step="0.01"
-                value={maxCost}
-                placeholder="sin límite"
-                aria-label="Límite de coste"
-                onChange={(event) => setMaxCost(event.target.value)}
-              />
-            </label>
-          </div>
-          {goal && (
-            <p className="muted small-text goal-progress">
-              {goal.turns} de {goal.maxTurns} turnos · ${goal.cost.toFixed(3)} ·{" "}
-              {goal.tokens.input + goal.tokens.output} tokens de evaluación
-            </p>
-          )}
-          {!decisionModel && (
-            <div className="callout warning">
-              Este workspace no tiene un modelo con capacidad de decisión; el objetivo no podrá
-              evaluarse hasta que haya uno disponible.
-            </div>
-          )}
-          {error && <p className="inline-error goal-error">{error}</p>}
-        </div>
-        <footer className="modal-foot">
+    <Modal
+      title={goal ? "Objetivo de la sesión" : "Nuevo objetivo"}
+      description="El agente seguirá trabajando solo hasta cumplirlo, bloquearse o agotar el límite."
+      titleId="goal-title"
+      className="goal-dialog"
+      bodyClassName="goal-body"
+      onClose={onClose}
+      footer={
+        <>
           <span className="row">
             {goal && goal.status === "active" && (
               <Button onClick={onPause} disabled={busy}>
@@ -151,8 +87,59 @@ export function GoalDialog({
               {goal ? "Guardar" : "Crear objetivo"}
             </Button>
           </span>
-        </footer>
-      </dialog>
-    </div>
+        </>
+      }
+    >
+      <label className="field" htmlFor="goal-criterion">
+        <span>Criterio de fin</span>
+        <textarea
+          id="goal-criterion"
+          className="text-input goal-text"
+          rows={3}
+          autoFocus
+          value={text}
+          placeholder="Por ejemplo: deja los tests en verde y el lint limpio"
+          onChange={(event) => setText(event.target.value)}
+        />
+      </label>
+      <div className="goal-fields">
+        <label className="field" htmlFor="goal-turns">
+          <span>Límite de turnos</span>
+          <TextInput
+            id="goal-turns"
+            type="number"
+            min={1}
+            max={MAX_GOAL_TURNS}
+            value={maxTurns}
+            onChange={(event) => setMaxTurns(event.target.value)}
+          />
+        </label>
+        <label className="field" htmlFor="goal-cost">
+          <span>Límite de coste (USD, opcional)</span>
+          <TextInput
+            id="goal-cost"
+            type="number"
+            min={0}
+            step="0.01"
+            value={maxCost}
+            placeholder="sin límite"
+            onChange={(event) => setMaxCost(event.target.value)}
+          />
+        </label>
+      </div>
+      {goal && (
+        <p className="muted small-text goal-progress">
+          {goal.turns} de {goal.maxTurns} turnos · ${goal.cost.toFixed(3)} ·{" "}
+          {goal.tokens.input + goal.tokens.output} tokens de evaluación
+        </p>
+      )}
+      {!decisionModel && (
+        <div className="callout warning">
+          Este workspace no tiene un modelo con capacidad de decisión; el objetivo no podrá
+          evaluarse hasta que haya uno disponible.
+        </div>
+      )}
+      {error && <p className="inline-error goal-error">{error}</p>}
+    </Modal>
   );
 }

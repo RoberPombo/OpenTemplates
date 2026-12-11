@@ -15,6 +15,7 @@ import {
   toMcpServerStatuses,
   toPermissionRequest,
   toPermissionRequests,
+  toRawSessionSummaries,
   toServerEvent,
   toSessionMessages,
   toSessionTransfer,
@@ -739,5 +740,25 @@ describe("decisiones del objetivo de sesión", () => {
       tokens: { input: 0, output: 0 },
     });
     expect(toGoalDecisionResult({}).error).toContain("ninguna decisión");
+  });
+});
+
+describe("toRawSessionSummaries", () => {
+  test("conserva el estado archivado de `time.archived` o `archived`", () => {
+    const [a, b, c] = toRawSessionSummaries([
+      { id: "s1", title: "Activa", time: { created: 1, updated: 2 } },
+      { id: "s2", title: "Archivada", time: { created: 1, updated: 2, archived: 5 } },
+      { id: "s3", title: "Archivada", archived: true, time: { created: 1, updated: 2 } },
+    ]);
+    expect(a?.archived).toBe(false);
+    expect(b?.archived).toBe(true);
+    expect(c?.archived).toBe(true);
+    expect(b?.time?.archived).toBe(5);
+  });
+
+  test("conserva la metadata opaca de la sesión", () => {
+    const metadata = { "opentemplates.profile": { id: "backend", name: "Backend" } };
+    const [session] = toRawSessionSummaries([{ id: "s1", title: "Chat", metadata }]);
+    expect(session?.metadata).toEqual(metadata);
   });
 });

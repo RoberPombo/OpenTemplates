@@ -1,27 +1,68 @@
-import { Profiler, useMemo, useState } from "react";
-import type { ServerInfo, Workspace } from "../../types";
+import { lazy, Profiler, Suspense, useEffect, useMemo, useState } from "react";
+import type { ContextRuntimeInfo, ProfileManifest, ServerInfo, Workspace } from "../../types";
 import { useAppContext } from "../context/AppContext";
 import { prefKeys } from "../../domain/repositories/Preferences";
+import { folderName } from "../../domain/shared";
+import { sessionProfile } from "../../domain/chat/sessions";
+import { workspaceModeLabel } from "../../domain/workspace/labels";
+import type { ChatGateway } from "../../domain/repositories/ChatGateway";
 import { useCommandAction } from "../context/CommandActions";
+import { useContextLease } from "../hooks/useContextLease";
 import { Chat } from "./Chat";
-import { Inspector, type InspectorTab } from "./Inspector";
-import { PreviewDock } from "./PreviewDock";
+import { DockRail, dockLabel, isInspectorTab, type WorkspaceDockTab } from "./DockRail";
 import { RaceControls } from "./RaceControls";
-import { SettingsPanel } from "./SettingsPanel";
-import { TerminalDock } from "./TerminalDock";
+import type { SettingsSectionId } from "./settings/navigation";
 import { Button } from "./ui";
+
+// Los docks pesados (xterm, inspector con sus paneles, preview) se cargan al
+// abrirse: no forman parte del arranque del workspace.
+const Inspector = lazy(() =>
+  import("./Inspector").then((module) => ({ default: module.Inspector })),
+);
+const PreviewDock = lazy(() =>
+  import("./PreviewDock").then((module) => ({ default: module.PreviewDock })),
+);
+const TerminalDock = lazy(() =>
+  import("./TerminalDock").then((module) => ({ default: module.TerminalDock })),
+);
 
 type Props = {
   workspace: Workspace;
-  templateName?: string | null;
+  profileName?: string | null;
+  /** Nombres de otros workspaces que comparten el mismo contexto/servidor. */
+  sharedWith?: string[];
+  /** Contextos arrancados del workspace (uno por perfil). */
+  contexts?: ServerInfo[];
+  profiles?: ProfileManifest[];
   server?: ServerInfo;
+  /** Estado runtime del contexto activo (puede estar suspendido). */
+  runtime?: ContextRuntimeInfo;
   starting: boolean;
   onStart: () => void;
-  onStop: () => void;
-  onDelete: () => void;
+  /** Reparar un workspace `worktree` en estado `missing`. */
+  onRepair?: () => void;
   onUpdated: (workspace: Workspace, warnings: string[]) => void;
+  /** Actualiza la base congelada a la revisión actual del perfil del repo. */
+  onUpdateProfile?: (workspaceId: string) => Promise<unknown>;
+  /** Abre el diálogo de ajustes de la app con el cliente del contexto activo. */
+  onOpenSettings?: (client: ChatGateway | null, section?: SettingsSectionId) => void;
   /** El workspace terminó un turno sin foco: se marca en el sidebar. */
   onWorkspaceActivity?: (workspaceId: string) => void;
+  /** Sesión que la barra lateral pide abrir (o una carrera). */
+  openSessionId?: string | null;
+  onSessionOpened?: () => void;
+  /** Notifica la sesión activa para resaltarla en la barra lateral. */
+  onSessionChange?: (workspaceId: string, sessionId: string | null) => void;
+  /** Notifica el contexto y el perfil activos para listar y etiquetar sesiones. */
+  onContextChange?: (
+    workspaceId: string,
+    contextHash: string | undefined,
+    profileId: string | null,
+  ) => void;
+  /** Avisa si hay una carrera viva para que el menú del sidebar pueda advertir. */
+  onLiveRaceChange?: (workspaceId: string, live: boolean) => void;
+  /** Despliega o pliega las sesiones en la barra lateral (paleta de comandos). */
+  onToggleSessions?: () => void;
   worktreesRoot: string;
   repoPath: string | null;
 };
@@ -47,50 +88,124 @@ function ProfiledChat(props: React.ComponentProps<typeof Chat>) {
   );
 }
 
-function modeLabel(workspace: Workspace) {
-  if (workspace.mode === "worktree") return "worktree";
-  if (workspace.mode === "principal") return "checkout principal";
-  return "ad-hoc";
-}
-
 export function WorkspaceView({
   workspace,
-  templateName,
-  server,
+  profileName,
+  sharedWith = [],
+  contexts = [],
+  profiles = [],
+  server: defaultServer,
+  runtime,
   starting,
   onStart,
-  onStop,
-  onDelete,
+  onRepair,
   onUpdated,
+  onUpdateProfile,
+  onOpenSettings,
   onWorkspaceActivity,
+  openSessionId: requestedSessionId,
+  onSessionOpened,
+  onSessionChange,
+  onContextChange,
+  onLiveRaceChange,
+  onToggleSessions,
   worktreesRoot,
   repoPath,
 }: Props) {
   const root = useAppContext();
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [panelOpen, setPanelOpen] = useState(
-    () => root.preferences.get(prefKeys.panelOpen) !== "0",
+  const defaultProfileId = workspace.profileId ?? profiles[0]?.id ?? null;
+  const [agentForce, setAgentForce] = useState<{ id: string; nonce: number } | null>(null);
+  const [updatingProfile, setUpdatingProfile] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const servers = useMemo(() => {
+    const byHash = new Map<string, ServerInfo>();
+    for (const item of [defaultServer, ...contexts]) {
+      if (item) byHash.set(item.contextHash ?? `${item.workspaceId}:${item.port}`, item);
+    }
+    return [...byHash.values()];
+  }, [defaultServer, contexts]);
+  const activeProfileId = defaultProfileId;
+  const activeServer = useMemo(
+    () =>
+      servers.find((item) => item.contextHash === workspace.contextHash) ??
+      defaultServer ??
+      servers[0],
+    [servers, workspace.contextHash, defaultServer],
   );
-  const [panelTab, setPanelTab] = useState<InspectorTab>(() => {
+  // El resto del componente usa este `server` como el contexto activo.
+  const server = activeServer;
+  const activeContextHash = server?.contextHash;
+  useEffect(() => {
+    // La barra lateral lista las sesiones de este mismo contexto y etiqueta las
+    // altas con el perfil del repo.
+    onContextChange?.(workspace.id, activeContextHash, activeProfileId);
+  }, [onContextChange, workspace.id, activeContextHash, activeProfileId]);
+  const serverModel = server?.model;
+  const serverModels = server?.models;
+  const activeProfile = useMemo(
+    () => profiles.find((item) => item.id === activeProfileId) ?? null,
+    [profiles, activeProfileId],
+  );
+  const activeSessionProfile = useMemo(
+    () => (activeProfile ? sessionProfile(activeProfile) : null),
+    [activeProfile],
+  );
+  const chatWorkspace = useMemo(
+    () => ({
+      ...workspace,
+      model: serverModel ?? workspace.model,
+      models: serverModels?.length ? serverModels : workspace.models,
+    }),
+    [workspace, serverModel, serverModels],
+  );
+  // Un único panel activo a la vez: el riel derecho decide cuál se ve y el
+  // panel se abre a su izquierda, nunca debajo del chat.
+  const [dock, setDock] = useState<WorkspaceDockTab | null>(() => {
+    if (root.preferences.get(prefKeys.terminalOpen) === "1") return "terminal";
+    if (root.preferences.get(prefKeys.previewOpen) === "1") return "vista";
+    if (root.preferences.get(prefKeys.panelOpen) === "0") return null;
     const saved = root.preferences.get(prefKeys.panelTab(workspace.id));
     return saved === "cambios" || saved === "ficheros" ? saved : "resumen";
   });
-  const [sessionsOpen, setSessionsOpen] = useState(
-    () => root.preferences.get(prefKeys.sessionsOpen) === "1",
-  );
-  const [terminalOpen, setTerminalOpen] = useState(
-    () => root.preferences.get(prefKeys.terminalOpen) === "1",
-  );
-  const [previewOpen, setPreviewOpen] = useState(
-    () => root.preferences.get(prefKeys.previewOpen) === "1",
-  );
+
+  async function updateWorktreeProfile() {
+    if (!onUpdateProfile || updatingProfile) return;
+    setUpdatingProfile(true);
+    setProfileError(null);
+    try {
+      await onUpdateProfile(workspace.id);
+    } catch (error) {
+      setProfileError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setUpdatingProfile(false);
+    }
+  }
+
   const [sessionId, setSessionId] = useState<string | null>(() =>
     root.preferences.get(prefKeys.session(workspace.id)),
   );
-  const [openSessionId, setOpenSessionId] = useState<string | null>(null);
+  /** Sesión que abrió una carrera; se suma a la petición de la barra lateral. */
+  const [raceSessionId, setRaceSessionId] = useState<string | null>(null);
   const [liveRace, setLiveRace] = useState(false);
-  // `server` cambia de identidad en cada sondeo de estado; los memo se anclan a
-  // los valores que definen el cliente para no recrear gateways ni terminales.
+  useEffect(() => {
+    onLiveRaceChange?.(workspace.id, liveRace);
+    return () => {
+      if (liveRace) onLiveRaceChange?.(workspace.id, false);
+    };
+  }, [onLiveRaceChange, workspace.id, liveRace]);
+  useContextLease(
+    activeContextHash,
+    `view:${workspace.id}`,
+    "view",
+    Boolean(activeContextHash) && Boolean(server),
+  );
+  useContextLease(activeContextHash, `race:${workspace.id}`, "race", liveRace);
+  const suspended = !server && runtime?.state === "suspended";
+  const resuming = !server && (starting || runtime?.state === "starting");
+  // Los memo se anclan a los valores que definen el cliente (URL y contraseña)
+  // para no recrear gateways ni terminales: `server` cambia de identidad en cada
+  // sondeo. Recrear el gateway reiniciaría los efectos de chat y terminal.
+  // oxlint-disable react-hooks/exhaustive-deps -- gateway estable por URL/contraseña
   const client = useMemo(
     () => (server ? root.provideChatGateway(server) : null),
     [root, server?.baseUrl, server?.password],
@@ -99,93 +214,58 @@ export function WorkspaceView({
     () => (server ? root.provideTerminalGateway(server) : null),
     [root, server?.baseUrl, server?.password],
   );
+  // oxlint-enable react-hooks/exhaustive-deps
   const previewGateway = useMemo(() => root.providePreviewGateway(), [root]);
-  function togglePanel() {
-    setPanelOpen((prev) => {
-      const next = !prev;
-      root.preferences.set(prefKeys.panelOpen, next ? "1" : "0");
-      return next;
-    });
+  /** Guarda qué panel está abierto para recordarlo al volver al workspace. */
+  function persistDock(next: WorkspaceDockTab | null) {
+    const inspector = next !== null && isInspectorTab(next);
+    root.preferences.set(prefKeys.panelOpen, inspector ? "1" : "0");
+    root.preferences.set(prefKeys.terminalOpen, next === "terminal" ? "1" : "0");
+    root.preferences.set(prefKeys.previewOpen, next === "vista" ? "1" : "0");
+    if (inspector) root.preferences.set(prefKeys.panelTab(workspace.id), next);
   }
 
-  function toggleSessions() {
-    setSessionsOpen((prev) => {
-      const next = !prev;
-      root.preferences.set(prefKeys.sessionsOpen, next ? "1" : "0");
-      return next;
-    });
+  function toggleDock(tab: WorkspaceDockTab) {
+    const next = dock === tab ? null : tab;
+    setDock(next);
+    persistDock(next);
   }
+
+  function openDock(tab: WorkspaceDockTab) {
+    setDock(tab);
+    persistDock(tab);
+  }
+
+  function closeDock() {
+    setDock(null);
+    persistDock(null);
+  }
+
+  function togglePanel() {
+    const openInspector = dock !== null && isInspectorTab(dock);
+    if (openInspector) toggleDock(dock);
+    else openDock("resumen");
+  }
+
   function toggleTerminal() {
-    setTerminalOpen((prev) => {
-      const next = !prev;
-      root.preferences.set(prefKeys.terminalOpen, next ? "1" : "0");
-      return next;
-    });
+    toggleDock("terminal");
   }
+
   function togglePreview() {
-    setPreviewOpen((prev) => {
-      const next = !prev;
-      root.preferences.set(prefKeys.previewOpen, next ? "1" : "0");
-      return next;
-    });
-  }
-  /** Al parar el workspace se terminan sus PTYs antes que el proceso. */
-  async function closeWorkspaceTerminals() {
-    if (!terminalGateway) return;
-    const location = { directory: workspace.projectPath };
-    try {
-      const infos = await terminalGateway.list(location);
-      await Promise.all(
-        infos.map((info) => terminalGateway.remove(location, info.id).catch(() => undefined)),
-      );
-    } catch {
-      // El servidor puede haberse caído ya; la parada sigue adelante.
-    }
-  }
-  async function stopWorkspace() {
-    if (
-      liveRace &&
-      !root.confirm.confirm(
-        "Hay una carrera en curso. Si paras el workspace, sus corridas se interrumpirán y quedarán como fallidas. ¿Parar igualmente?",
-      )
-    ) {
-      return;
-    }
-    await closeWorkspaceTerminals();
-    onStop();
-  }
-  function requestDelete() {
-    if (
-      liveRace &&
-      !root.confirm.confirm(
-        "Hay una carrera en curso. Si eliminas el workspace, sus corridas se interrumpirán. Los worktrees de la carrera quedan en la raíz de worktrees para revisarlos o borrarlos a mano. ¿Continuar?",
-      )
-    ) {
-      return;
-    }
-    onDelete();
-  }
-  function changePanelTab(tab: InspectorTab) {
-    setPanelTab(tab);
-    root.preferences.set(prefKeys.panelTab(workspace.id), tab);
+    toggleDock("vista");
   }
   function openChanges() {
-    setPanelOpen(true);
-    root.preferences.set(prefKeys.panelOpen, "1");
-    changePanelTab("cambios");
+    openDock("cambios");
   }
   function toggleChanges() {
-    if (panelOpen && panelTab === "cambios") togglePanel();
+    if (dock === "cambios") closeDock();
     else openChanges();
   }
   function closeActivePanel() {
-    if (terminalOpen) toggleTerminal();
-    else if (previewOpen) togglePreview();
-    else if (sessionsOpen) toggleSessions();
-    else if (panelOpen) togglePanel();
+    closeDock();
   }
 
-  useCommandAction("workspace.settings", () => setSettingsOpen(true));
+  useCommandAction("workspace.settings", () => onOpenSettings?.(client));
   useCommandAction(
     "panel.toggle",
     togglePanel,
@@ -194,8 +274,8 @@ export function WorkspaceView({
   );
   useCommandAction(
     "panel.sessions",
-    toggleSessions,
-    Boolean(server),
+    () => onToggleSessions?.(),
+    Boolean(server && onToggleSessions),
     "Arranca el workspace para ver sus sesiones.",
   );
   useCommandAction(
@@ -219,7 +299,7 @@ export function WorkspaceView({
   useCommandAction(
     "panel.close",
     closeActivePanel,
-    Boolean(server && (terminalOpen || previewOpen || sessionsOpen || panelOpen)),
+    Boolean(server && dock),
     "No hay ningún panel abierto.",
   );
 
@@ -241,53 +321,48 @@ export function WorkspaceView({
               {folder} · {workspace.projectPath}
             </p>
             <p className="muted small-text">
-              {modeLabel(workspace)}
-              {templateName ? ` · template ${templateName}` : " · sin template"}
+              {workspaceModeLabel(workspace.mode)}
+              <span className="profile-switch">
+                {workspace.agents.length > 0 ? (
+                  <>
+                    {" · agente "}
+                    <select
+                      aria-label="Agente del workspace"
+                      value={agentForce?.id ?? ""}
+                      onChange={(event) => {
+                        const id = event.target.value;
+                        setAgentForce(id ? { id, nonce: Date.now() } : null);
+                      }}
+                    >
+                      <option value="">Automático</option>
+                      {workspace.agents.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.id}
+                        </option>
+                      ))}
+                    </select>
+                  </>
+                ) : profileName ? (
+                  ` · perfil ${profileName}`
+                ) : (
+                  " · sin perfil"
+                )}
+              </span>
+              {sharedWith.length > 0 ? ` · comparte servidor con ${sharedWith.join(", ")}` : ""}
               {workspace.missing ? " · carpeta no encontrada" : ""}
             </p>
           </div>
-          <span className={`status ${server ? "live" : "off"}`}>
-            {server ? "activo" : "parado"}
+          <span
+            className={`status ${
+              server ? "live" : suspended ? "suspended" : resuming ? "starting" : "off"
+            }`}
+          >
+            {server ? "activo" : resuming ? "arrancando" : suspended ? "suspendido" : "parado"}
           </span>
         </div>
         <div className="row">
           {server ? (
             <>
-              <Button
-                className={sessionsOpen ? "active" : ""}
-                title={sessionsOpen ? "Ocultar sesiones" : "Mostrar sesiones"}
-                onClick={toggleSessions}
-              >
-                Sesiones
-              </Button>
-              <Button
-                className={panelOpen && panelTab === "resumen" ? "active" : ""}
-                title={panelOpen ? "Ocultar panel" : "Mostrar panel"}
-                onClick={togglePanel}
-              >
-                Panel
-              </Button>
-              <Button
-                className={panelOpen && panelTab === "cambios" ? "active" : ""}
-                title="Ver cambios del agente y del árbol de trabajo"
-                onClick={openChanges}
-              >
-                Cambios
-              </Button>
-              <Button
-                className={terminalOpen ? "active" : ""}
-                title={terminalOpen ? "Ocultar terminal" : "Abrir terminal del workspace"}
-                onClick={toggleTerminal}
-              >
-                Terminal
-              </Button>
-              <Button
-                className={previewOpen ? "active" : ""}
-                title={previewOpen ? "Ocultar la vista previa" : "Ver la app en marcha"}
-                onClick={togglePreview}
-              >
-                Vista
-              </Button>
               {client && (
                 <RaceControls
                   client={client}
@@ -295,39 +370,54 @@ export function WorkspaceView({
                   worktreesRoot={worktreesRoot}
                   repoPath={repoPath}
                   sessionId={sessionId}
-                  onOpenSession={(id) => setOpenSessionId(id)}
+                  onOpenSession={(id) => setRaceSessionId(id)}
                   onOpenDiff={(id) => {
-                    setOpenSessionId(id);
+                    setRaceSessionId(id);
                     openChanges();
                   }}
                   onLiveChange={setLiveRace}
                 />
               )}
-              <Button onClick={() => setSettingsOpen(true)}>Ajustes</Button>
-              <Button className="danger-text" onClick={() => void stopWorkspace()}>
-                Parar
-              </Button>
+              <Button onClick={() => onOpenSettings?.(client)}>Ajustes</Button>
             </>
           ) : (
-            <Button variant="primary" onClick={onStart} disabled={starting || workspace.missing}>
-              {starting ? "Arrancando…" : "Arrancar workspace"}
+            <Button variant="primary" onClick={onStart} disabled={resuming || workspace.missing}>
+              {resuming ? "Reanudando…" : suspended ? "Reanudar contexto" : "Arrancar workspace"}
             </Button>
           )}
-          <Button
-            variant="icon"
-            title="Eliminar workspace"
-            aria-label="Eliminar workspace"
-            onClick={requestDelete}
-          >
-            ×
-          </Button>
         </div>
       </header>
 
+      {profileError && (
+        <div className="callout warning workspace-callout">
+          No se pudo abrir el perfil: {profileError}
+        </div>
+      )}
+
+      {workspace.profilePending && onUpdateProfile && (
+        <div className="callout warning workspace-callout">
+          El perfil del repo tiene una revisión más nueva que la base de este worktree.
+          <Button
+            variant="primary"
+            onClick={() => void updateWorktreeProfile()}
+            disabled={updatingProfile}
+          >
+            {updatingProfile ? "Actualizando…" : "Actualizar ahora"}
+          </Button>
+          <span className="muted small-text">
+            Se crea un contexto nuevo, se copia la DB y se reinicia solo este servidor.
+          </span>
+        </div>
+      )}
+
       {workspace.missing && !server && (
         <div className="callout warning workspace-callout">
-          La carpeta de este workspace ya no existe ({workspace.projectPath}). Si era un worktree,
-          se puede reparar con <code>git worktree add</code> o eliminar el workspace.
+          La carpeta de este workspace ya no existe ({workspace.projectPath}).
+          {workspace.mode === "worktree" && (
+            <Button variant="primary" onClick={onRepair}>
+              Reparar
+            </Button>
+          )}
         </div>
       )}
 
@@ -335,54 +425,109 @@ export function WorkspaceView({
         <>
           <div className="workspace-body">
             <ProfiledChat
+              key={server.contextHash ?? "default"}
               client={client}
-              workspace={workspace}
-              onSessionChange={setSessionId}
-              sessionsOpen={sessionsOpen}
-              onCloseSessions={toggleSessions}
+              workspace={chatWorkspace}
+              projectName={repoPath ? folderName(repoPath) : undefined}
+              scope={server.contextHash ?? "default"}
+              contextHash={server.contextHash}
+              profile={activeSessionProfile}
+              agentForce={agentForce}
+              onSessionChange={(id) => {
+                setSessionId(id);
+                onSessionChange?.(workspace.id, id);
+              }}
               onWorkspaceActivity={onWorkspaceActivity}
-              openSessionId={openSessionId}
-              onSessionOpened={() => setOpenSessionId(null)}
+              openSessionId={raceSessionId ?? requestedSessionId ?? null}
+              onSessionOpened={() => {
+                if (raceSessionId) setRaceSessionId(null);
+                onSessionOpened?.();
+              }}
             />
-            {panelOpen && (
-              <Inspector
-                workspace={workspace}
-                client={client}
-                server={server}
-                sessionId={sessionId}
-                tab={panelTab}
-                onTabChange={changePanelTab}
-                onUpdated={onUpdated}
-                onClose={togglePanel}
-              />
-            )}
+            <div className="workspace-dock">
+              {dock && (
+                <aside
+                  className={`dock-panel dock-${dock}`}
+                  aria-label={`Panel: ${dockLabel(dock)}`}
+                >
+                  {isInspectorTab(dock) ? (
+                    <>
+                      <header className="dock-head">
+                        <strong>{dockLabel(dock)}</strong>
+                        <Button
+                          variant="icon"
+                          aria-label="Cerrar panel"
+                          title="Cerrar panel"
+                          onClick={closeDock}
+                        >
+                          ×
+                        </Button>
+                      </header>
+                      <Suspense fallback={null}>
+                        <Inspector
+                          workspace={workspace}
+                          client={client}
+                          server={server}
+                          sessionId={sessionId}
+                          tab={dock}
+                          onUpdated={onUpdated}
+                        />
+                      </Suspense>
+                    </>
+                  ) : dock === "vista" ? (
+                    <Suspense fallback={null}>
+                      <PreviewDock
+                        gateway={previewGateway}
+                        preferences={root.preferences}
+                        workspace={workspace}
+                        client={client}
+                        sessionId={sessionId}
+                        contextHash={server.contextHash}
+                        onClose={closeDock}
+                      />
+                    </Suspense>
+                  ) : terminalGateway ? (
+                    <Suspense fallback={null}>
+                      <TerminalDock
+                        gateway={terminalGateway}
+                        directory={workspace.projectPath}
+                        contextHash={server.contextHash}
+                        onClose={closeDock}
+                      />
+                    </Suspense>
+                  ) : null}
+                </aside>
+              )}
+              <DockRail active={dock} onSelect={toggleDock} />
+            </div>
           </div>
-          {previewOpen && (
-            <PreviewDock
-              gateway={previewGateway}
-              preferences={root.preferences}
-              workspace={workspace}
-              client={client}
-              sessionId={sessionId}
-              onClose={togglePreview}
-            />
-          )}
-          {terminalOpen && terminalGateway && (
-            <TerminalDock
-              gateway={terminalGateway}
-              directory={workspace.projectPath}
-              onClose={toggleTerminal}
-            />
-          )}
         </>
       ) : (
         <div className="start-pane">
           <div className="start-card">
-            <h2>Workspace parado</h2>
+            <h2>
+              {resuming
+                ? "Reanudando contexto"
+                : suspended
+                  ? "Contexto suspendido"
+                  : "Workspace parado"}
+            </h2>
             <p className="muted">
-              Al arrancarlo se lanza un proceso de opencode con su propia configuración. Nada de lo
-              que hagas aquí afecta a los demás workspaces.
+              {suspended
+                ? "El proceso se paró por inactividad para liberar recursos. La configuración, la DB y las sesiones siguen intactas; se reanuda al abrirlo o al pulsar Reanudar."
+                : resuming
+                  ? "Se está levantando el proceso de opencode de este contexto."
+                  : "Al arrancarlo se lanza un proceso de opencode con su propia configuración. Nada de lo que hagas aquí afecta a los demás workspaces."}
             </p>
+            {suspended && (runtime?.lastFreedBytes || runtime?.lastResumeMs) && (
+              <p className="muted small-text">
+                {runtime.lastFreedBytes
+                  ? `Última suspensión: ${Math.round(runtime.lastFreedBytes / 1024 / 1024)} MB liberados.`
+                  : ""}
+                {runtime.lastFreedBytes && runtime.lastResumeMs ? " " : ""}
+                {runtime.lastResumeMs ? `Última reanudación: ${runtime.lastResumeMs} ms.` : ""}
+              </p>
+            )}
             <div className="start-stats">
               <div>
                 <strong>{workspace.mcpNames.length}</strong>
@@ -406,22 +551,13 @@ export function WorkspaceView({
               </div>
             </div>
             <div className="row">
-              <Button variant="primary" onClick={onStart} disabled={starting || workspace.missing}>
-                {starting ? "Arrancando…" : "Arrancar workspace"}
+              <Button variant="primary" onClick={onStart} disabled={resuming || workspace.missing}>
+                {resuming ? "Reanudando…" : suspended ? "Reanudar contexto" : "Arrancar workspace"}
               </Button>
-              <Button onClick={() => setSettingsOpen(true)}>Configurar</Button>
+              <Button onClick={() => onOpenSettings?.(client)}>Configurar</Button>
             </div>
           </div>
         </div>
-      )}
-
-      {settingsOpen && (
-        <SettingsPanel
-          workspace={workspace}
-          client={client}
-          onUpdated={onUpdated}
-          onClose={() => setSettingsOpen(false)}
-        />
       )}
     </section>
   );

@@ -42,6 +42,29 @@ pub struct IssueRef {
     pub title: String,
     #[serde(default)]
     pub url: Option<String>,
+    /// Cuerpo saneado y recortado al elegir el issue. Opcional para no romper
+    /// los registros antiguos.
+    #[serde(default)]
+    pub body: Option<String>,
+}
+
+/// Issue abierto de GitHub tal como lo devuelve `gh issue list` para el alta.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitHubIssue {
+    pub number: u64,
+    pub title: String,
+    #[serde(default)]
+    pub labels: Vec<String>,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub body: String,
+    /// `true` si el cuerpo original superaba el tope y se recortó.
+    #[serde(default)]
+    pub body_truncated: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -59,10 +82,10 @@ pub struct Workspace {
     pub branch: Option<String>,
     #[serde(default)]
     pub worktree_path: Option<String>,
-    #[serde(default)]
-    pub template_id: Option<String>,
-    #[serde(default)]
-    pub template_version: Option<u32>,
+    #[serde(default, alias = "templateId")]
+    pub profile_id: Option<String>,
+    #[serde(default, alias = "templateVersion")]
+    pub profile_version: Option<u32>,
     #[serde(default)]
     pub issue: Option<IssueRef>,
     #[serde(default)]
@@ -86,11 +109,44 @@ pub struct Workspace {
     /// Modelos que ofrece el selector del chat (congelados del template).
     #[serde(default)]
     pub models: Vec<String>,
+    /// Base guardada con la que se creó el worktree (p. ej. `origin/main` o
+    /// `main`). `None` en workspaces antiguos o no-worktree. Se usa para
+    /// recrear la rama al reparar un worktree `missing`.
+    #[serde(default)]
+    pub base_branch: Option<String>,
+    /// Activa la herramienta experimental `todowrite` del servidor
+    /// (`experimental.todo` en la config generada). Apagado por defecto.
+    #[serde(default)]
+    pub experimental_todo: bool,
+    /// Activa `experimental.full_codemode`: mete `read`, `edit`, `shell`, etc.
+    /// en el catálogo de Code Mode. Work in progress de opencode; apagado por
+    /// defecto.
+    #[serde(default)]
+    pub experimental_full_codemode: bool,
+    /// Huella del contexto materializado que usa el workspace. `None` hasta que
+    /// se materializa por primera vez (workspaces migrados desde el modelo anterior).
+    #[serde(default)]
+    pub context_hash: Option<String>,
     pub created_at: u64,
     pub updated_at: u64,
     /// Solo en memoria: la carpeta del workspace ya no existe.
     #[serde(skip)]
     pub missing: bool,
+    /// Solo en memoria: el perfil del repo tiene una revisión más nueva que la
+    /// congelada en `profile.lock.json`.
+    #[serde(skip)]
+    pub profile_pending: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BootstrapEntry {
+    pub path: String,
+    /// `auto`, `copy`, `link` o `clone`.
+    #[serde(default)]
+    pub mode: String,
+    #[serde(default)]
+    pub required: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -107,6 +163,13 @@ pub struct Repo {
     pub provider: String,
     #[serde(default = "default_main_branch")]
     pub main_branch: String,
+    /// Perfil del repo: catálogo de MCPs, skills y plugins, capa AGENTS.md y
+    /// agentes disponibles. Es la base de todos los worktrees del repo.
+    #[serde(default, alias = "profileId")]
+    pub profile_id: Option<String>,
+    /// Ficheros/dirs ignorados que se traen al worktree de una feature.
+    #[serde(default)]
+    pub bootstrap: Vec<BootstrapEntry>,
     pub created_at: u64,
     pub updated_at: u64,
 }
@@ -115,9 +178,23 @@ fn default_main_branch() -> String {
     "main".into()
 }
 
+/// Recorte por agente de lo que ve el modelo. La base del contexto sigue
+/// cargando todas las skills y MCPs en el servidor; el agente deniega los que no
+/// le tocan. Así un mismo contexto sirve a varios roles sin abrir más servidores.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentFilter {
+    /// `None` = hereda todas las skills de la base.
+    #[serde(default)]
+    pub skills: Option<Vec<String>>,
+    /// `None` = hereda todos los MCPs de la base.
+    #[serde(default)]
+    pub mcps: Option<Vec<String>>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct TemplateManifest {
+pub struct ProfileManifest {
     pub id: String,
     pub name: String,
     #[serde(default)]
@@ -130,6 +207,10 @@ pub struct TemplateManifest {
     pub skills: Vec<String>,
     #[serde(default)]
     pub mcps: Vec<String>,
+    /// MCPs del perfil cuyas tools se listan directamente en vez de pasar por
+    /// Code Mode (`codemode: false` en la config del servidor).
+    #[serde(default)]
+    pub direct_mcps: Vec<String>,
     #[serde(default)]
     pub commands: Vec<String>,
     #[serde(default)]
@@ -144,6 +225,10 @@ pub struct TemplateManifest {
     pub tools: Option<Value>,
     #[serde(default)]
     pub permissions: Vec<Value>,
+    /// Recorte por id de agente (skills y MCPs). No entra en la huella: se
+    /// recarga en caliente y no obliga a levantar otro servidor.
+    #[serde(default)]
+    pub agent_filters: BTreeMap<String, AgentFilter>,
     #[serde(default)]
     pub created_at: u64,
     #[serde(default)]
@@ -157,11 +242,36 @@ fn default_version() -> u32 {
 /// Selección congelada de un template para un workspace concreto.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct TemplateLock {
+pub struct ProfileLock {
+    #[serde(default, alias = "templateId")]
+    pub profile_id: Option<String>,
+    #[serde(default, alias = "templateVersion")]
+    pub profile_version: Option<u32>,
+    /// Revisión del perfil del repo congelada en este worktree. `profile_version`
+    /// se conserva por compatibilidad; el código nuevo usa esta.
     #[serde(default)]
-    pub template_id: Option<String>,
+    pub repo_profile_revision: Option<u32>,
+    /// Capa AGENTS.md global del perfil (después del AGENTS.md global real).
     #[serde(default)]
-    pub template_version: Option<u32>,
+    pub global_agents_md: Option<String>,
+    /// Capa AGENTS.md del perfil del repo (no la del worktree).
+    #[serde(default)]
+    pub repo_agents_md: Option<String>,
+    /// Subperfil del target: solo añade su capa AGENTS.md.
+    #[serde(default)]
+    pub subprofile_id: Option<String>,
+    #[serde(default)]
+    pub subprofile_version: Option<u32>,
+    #[serde(default)]
+    pub subprofile_agents_md: Option<String>,
+    /// Overrides AGENTS.md de la feature: se aplican después de la capa
+    /// correspondiente del perfil, sin tocar el perfil ni los AGENTS.md reales.
+    #[serde(default)]
+    pub feature_global_agents_md: Option<String>,
+    #[serde(default)]
+    pub feature_repo_agents_md: Option<String>,
+    #[serde(default)]
+    pub feature_subprofile_agents_md: Option<String>,
     #[serde(default)]
     pub frozen_at: u64,
     #[serde(default)]
@@ -182,6 +292,9 @@ pub struct TemplateLock {
     pub tools: Option<Value>,
     #[serde(default)]
     pub permissions: Vec<Value>,
+    /// Recorte por id de agente congelado con el perfil.
+    #[serde(default)]
+    pub agent_filters: BTreeMap<String, AgentFilter>,
     /// Contenido del AGENTS.md del template en el momento de congelar.
     #[serde(default)]
     pub agents_md: Option<String>,
@@ -195,8 +308,22 @@ pub struct AppSettings {
     /// Raíz configurable de worktrees; `None` = `<appdata>/worktrees`.
     #[serde(default)]
     pub worktrees_root: Option<String>,
-    #[serde(default)]
-    pub default_template_id: Option<String>,
+    #[serde(default, alias = "defaultTemplateId")]
+    pub default_profile_id: Option<String>,
+    /// Suspende los contextos sin actividad para liberar su proceso.
+    #[serde(default = "default_suspend_inactive")]
+    pub suspend_inactive_contexts: bool,
+    /// Minutos sin actividad antes de suspender un contexto.
+    #[serde(default = "default_context_idle_minutes")]
+    pub context_idle_minutes: u32,
+}
+
+fn default_suspend_inactive() -> bool {
+    true
+}
+
+fn default_context_idle_minutes() -> u32 {
+    30
 }
 
 impl Default for AppSettings {
@@ -204,7 +331,9 @@ impl Default for AppSettings {
         Self {
             version: 2,
             worktrees_root: None,
-            default_template_id: None,
+            default_profile_id: None,
+            suspend_inactive_contexts: default_suspend_inactive(),
+            context_idle_minutes: default_context_idle_minutes(),
         }
     }
 }
@@ -248,14 +377,46 @@ pub struct Library {
     pub mcps: Vec<McpInfo>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ContextRuntimeState {
+    Active,
+    Starting,
+    Suspended,
+}
+
+/// Estado runtime de una huella, incluya o no un proceso vivo.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContextRuntimeInfo {
+    pub context_hash: String,
+    pub state: ContextRuntimeState,
+    pub workspaces: Vec<String>,
+    pub features: Vec<String>,
+    pub base_url: Option<String>,
+    pub last_activity_at: u64,
+    pub suspended_at: Option<u64>,
+    pub last_resume_ms: Option<u64>,
+    pub last_freed_bytes: Option<u64>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerInfo {
     pub workspace_id: String,
+    /// Huella del contexto que sirve este proceso.
+    #[serde(default)]
+    pub context_hash: String,
     pub base_url: String,
     pub password: String,
     pub port: u16,
     pub pid: u32,
+    /// Modelo por defecto del contexto; la sesión lo recibe al crearse.
+    #[serde(default)]
+    pub model: Option<String>,
+    /// Modelos que ofrece el perfil de este contexto.
+    #[serde(default)]
+    pub models: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -263,7 +424,8 @@ pub struct ServerInfo {
 pub struct Bootstrap {
     pub workspaces: Vec<Workspace>,
     pub repos: Vec<Repo>,
-    pub templates: Vec<TemplateManifest>,
+    pub profiles: Vec<ProfileManifest>,
+    pub subprofiles: Vec<Subprofile>,
     pub settings: AppSettings,
     pub worktrees_root: String,
     pub running: Vec<ServerInfo>,
@@ -290,8 +452,8 @@ pub struct CreateWorkspaceInput {
     pub repo_id: Option<String>,
     #[serde(default)]
     pub project_path: Option<String>,
-    #[serde(default)]
-    pub template_id: Option<String>,
+    #[serde(default, alias = "templateId")]
+    pub profile_id: Option<String>,
     /// `principal`, `worktree` o `adhoc`.
     #[serde(default)]
     pub mode: Option<String>,
@@ -409,11 +571,298 @@ pub struct RepoStore {
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct TemplateStore {
+pub struct ProfileStore {
+    #[serde(default)]
+    pub version: u32,
+    #[serde(default, alias = "templates")]
+    pub profiles: Vec<ProfileManifest>,
+}
+
+/// Subperfil de un target: no toca el catálogo del repo, solo añade una capa de
+/// instrucciones al AGENTS.md combinado de ese worktree.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Subprofile {
+    pub id: String,
+    #[serde(default)]
+    pub repo_id: Option<String>,
+    pub name: String,
+    #[serde(default)]
+    pub instructions: String,
+    #[serde(default = "default_version")]
+    pub version: u32,
+    #[serde(default)]
+    pub created_at: u64,
+    #[serde(default)]
+    pub updated_at: u64,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubprofileStore {
     #[serde(default)]
     pub version: u32,
     #[serde(default)]
-    pub templates: Vec<TemplateManifest>,
+    pub subprofiles: Vec<Subprofile>,
+}
+
+// ---------------------------------------------------------------------------
+// Features
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FeatureScope {
+    pub id: String,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FeatureRoot {
+    #[serde(default)]
+    pub repo_id: Option<String>,
+    pub name: String,
+    pub repo_path: String,
+    pub base_branch: String,
+    pub branch: String,
+    pub relative_path: String,
+    #[serde(default)]
+    pub bootstrap: Vec<BootstrapEntry>,
+    /// Capa AGENTS.md de la feature para el repo principal; `""` hereda la base
+    /// del perfil del repo.
+    #[serde(default)]
+    pub instructions: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FeatureTarget {
+    pub id: String,
+    #[serde(default)]
+    pub repo_id: Option<String>,
+    /// Subperfil que solo añade instrucciones AGENTS.md a este target.
+    #[serde(default)]
+    pub subprofile_id: Option<String>,
+    pub name: String,
+    pub repo_path: String,
+    pub base_branch: String,
+    pub branch: String,
+    pub relative_path: String,
+    #[serde(default)]
+    pub scopes: Vec<FeatureScope>,
+    #[serde(default)]
+    pub bootstrap: Vec<BootstrapEntry>,
+    /// Capa AGENTS.md de la feature para este repo/subrepo; `""` hereda la base
+    /// del subperfil (o del perfil del repo si no hay subperfil).
+    #[serde(default)]
+    pub instructions: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FeatureStep {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub step_type: String,
+    #[serde(default)]
+    pub target_id: Option<String>,
+    #[serde(default)]
+    pub scope_id: Option<String>,
+    #[serde(default)]
+    pub profile_id: Option<String>,
+    #[serde(default)]
+    pub agent_id: Option<String>,
+    #[serde(default)]
+    pub depends_on: Vec<String>,
+    pub status: String,
+    #[serde(default)]
+    pub session_id: Option<String>,
+    /// Huella del contexto donde vive `session_id`; `None` hasta lanzar el paso.
+    #[serde(default)]
+    pub context_hash: Option<String>,
+}
+
+/// Feature persistida. El dominio y la expansión de flujos viven en el frontend;
+/// Rust solo guarda y materializa worktrees.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Feature {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub flow: String,
+    pub status: String,
+    #[serde(default)]
+    pub brief: String,
+    /// Capa de instrucciones común a todos los worktrees de la feature. Se
+    /// escribe en sus AGENTS.md combinados, no en el prompt de cada paso.
+    #[serde(default)]
+    pub instructions: String,
+    /// Capa AGENTS.md global de la feature, después de la del perfil y del
+    /// AGENTS.md global real.
+    #[serde(default)]
+    pub global_instructions: String,
+    #[serde(default)]
+    pub issue: Option<IssueRef>,
+    pub directory: String,
+    #[serde(default)]
+    pub root: Option<FeatureRoot>,
+    #[serde(default)]
+    pub targets: Vec<FeatureTarget>,
+    #[serde(default)]
+    pub steps: Vec<FeatureStep>,
+    pub created_at: u64,
+    pub updated_at: u64,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FeatureStore {
+    #[serde(default)]
+    pub version: u32,
+    #[serde(default)]
+    pub features: Vec<Feature>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FeatureArtifact {
+    pub name: String,
+    pub content: String,
+}
+
+/// Servidor y contexto efímero de una feature (coordinador). No es un
+/// workspace: vive en `state.servers` como dueño `Feature`.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FeatureRunnerInfo {
+    pub feature_id: String,
+    #[serde(default)]
+    pub profile_id: Option<String>,
+    /// Carpeta de trabajo de la sesión: raíz para el coordinador, worktree para
+    /// un paso.
+    pub directory: String,
+    pub context_hash: String,
+    pub server: ServerInfo,
+    #[serde(default)]
+    pub warnings: Vec<String>,
+}
+
+/// Estado de revisión de un worktree de feature against the repo profile and
+/// its target subprofile.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FeatureProfileStatus {
+    /// `None` para la raíz.
+    #[serde(default)]
+    pub target_id: Option<String>,
+    pub name: String,
+    #[serde(default)]
+    pub profile_id: Option<String>,
+    #[serde(default)]
+    pub current_revision: Option<u32>,
+    #[serde(default)]
+    pub frozen_revision: Option<u32>,
+    #[serde(default)]
+    pub subprofile_id: Option<String>,
+    #[serde(default)]
+    pub subprofile_current: Option<u32>,
+    #[serde(default)]
+    pub subprofile_frozen: Option<u32>,
+    pub pending: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProvisionedWorktree {
+    /// `root` o `target`.
+    pub role: String,
+    pub repo_path: String,
+    pub path: String,
+    pub branch: String,
+    pub base: String,
+}
+
+/// Plan de borrado de una feature: una entrada por worktree/rama, sin tocar
+/// disco. La UI lo usa para confirmar con la lista exacta de lo que se pierde.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FeatureDeletePreview {
+    pub feature_id: String,
+    pub name: String,
+    pub directory: String,
+    pub worktrees: Vec<FeatureDeleteEntry>,
+    #[serde(default)]
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FeatureDeleteEntry {
+    /// `root` o `target`.
+    pub role: String,
+    pub name: String,
+    pub repo_path: String,
+    pub path: String,
+    pub branch: String,
+    pub base_branch: String,
+    pub exists: bool,
+    pub dirty: bool,
+    pub branch_exists: bool,
+    /// La rama existe en `origin` o tiene upstream configurado.
+    pub branch_published: bool,
+    /// Worktree ajeno que tiene checkouteada la rama, si lo hay.
+    #[serde(default)]
+    pub branch_in_use: Option<String>,
+    /// Motivo por el que la rama se conserva (`rama base`, `publicada en
+    /// origin`, `en uso en <ruta>`); `None` si se puede borrar.
+    #[serde(default)]
+    pub protect_reason: Option<String>,
+}
+
+/// Rama que se conserva al borrar una feature, con su motivo.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FeatureDeleteSkip {
+    pub repo_path: String,
+    pub branch: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FeatureDeleteOutcome {
+    /// `true` solo si no hubo errores; entonces la feature ya no está en el
+    /// store y su carpeta se intentó borrar.
+    pub feature_deleted: bool,
+    #[serde(default)]
+    pub removed_worktrees: Vec<String>,
+    #[serde(default)]
+    pub removed_branches: Vec<String>,
+    /// Ramas conservadas por ser base, publicadas o estar en uso.
+    #[serde(default)]
+    pub kept_branches: Vec<FeatureDeleteSkip>,
+    /// Fallos por worktree, rama o carpeta. Si hay alguno, la feature se queda.
+    #[serde(default)]
+    pub errors: Vec<String>,
+    #[serde(default)]
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FeatureProvisionOutcome {
+    pub feature: Feature,
+    pub worktrees: Vec<ProvisionedWorktree>,
+    pub warnings: Vec<String>,
+    /// Fallos de bootstrap obligatorio; si hay alguno, `blocked` es `true`.
+    #[serde(default)]
+    pub errors: Vec<String>,
+    /// Entradas de bootstrap aplicadas (para mostrar progreso).
+    #[serde(default)]
+    pub applied: Vec<String>,
+    pub blocked: bool,
 }
 
 /// Líneas de un fichero no rastreado, calculadas por Rust al leerlo.
@@ -449,6 +898,20 @@ pub struct GitStatusOutput {
 #[serde(rename_all = "camelCase")]
 pub struct GitCommitResult {
     pub oid: String,
+}
+
+/// Resultado de aplicar los cambios de un worktree sobre otro checkout.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitMergeResult {
+    pub status: String,
+    pub files: u64,
+    pub additions: u64,
+    pub deletions: u64,
+    #[serde(default)]
+    pub conflicts: Vec<String>,
+    #[serde(default)]
+    pub message: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

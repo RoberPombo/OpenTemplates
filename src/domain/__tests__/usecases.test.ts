@@ -17,12 +17,13 @@ function fakeGateway(overrides: Partial<WorkspaceGateway> = {}): WorkspaceGatewa
     create: vi.fn(notImplemented),
     update: vi.fn(notImplemented),
     setDisabled: vi.fn(notImplemented),
-    reapplyTemplate: vi.fn(notImplemented),
+    reapplyProfile: vi.fn(notImplemented),
     delete: vi.fn(async () => undefined),
     start: vi.fn(notImplemented),
     stop: vi.fn(notImplemented),
     status: vi.fn(notImplemented),
     worktreeStatus: vi.fn(async () => ({ exists: true, dirty: false, branch: "dev", path: "/wt" })),
+    repair: vi.fn(notImplemented),
     log: vi.fn(notImplemented),
     ...overrides,
   } as WorkspaceGateway;
@@ -33,7 +34,7 @@ function fakeConfirm(answers: boolean[]): ConfirmDialog & { messages: string[] }
   let index = 0;
   return {
     messages,
-    confirm(message: string) {
+    async confirm(message: string) {
       messages.push(message);
       return answers[index++] ?? false;
     },
@@ -172,6 +173,8 @@ describe("ApplyWorkspaceSettings", () => {
       mcpNames: ["b", "c"],
       skills: [{ id: "s2", path: "/s2" }],
       model: " anthropic/claude ",
+      experimentalTodo: false,
+      experimentalFullCodemode: false,
       mcps,
     });
 
@@ -180,6 +183,8 @@ describe("ApplyWorkspaceSettings", () => {
       mcpNames: ["b", "c"],
       skills: [{ id: "s2", path: "/s2" }],
       model: "anthropic/claude",
+      experimentalTodo: false,
+      experimentalFullCodemode: false,
     });
     expect(server.mcp.remove).toHaveBeenCalledWith({
       server: "a",
@@ -204,6 +209,8 @@ describe("ApplyWorkspaceSettings", () => {
       mcpNames: ["a", "b"],
       skills: [{ id: "s1", path: "/s1" }],
       model: "  ",
+      experimentalTodo: false,
+      experimentalFullCodemode: false,
       mcps,
     });
     expect(gateway.update).toHaveBeenCalledWith(expect.objectContaining({ model: null }));
@@ -219,6 +226,8 @@ describe("ApplyWorkspaceSettings", () => {
       mcpNames: [],
       skills: [],
       model: "",
+      experimentalTodo: false,
+      experimentalFullCodemode: false,
       mcps,
     });
     expect(result.outcome.workspace).toBe(workspace);
@@ -233,6 +242,8 @@ describe("ApplyWorkspaceSettings", () => {
       mcpNames: ["a", "b", "c", "desconocido"],
       skills: [{ id: "s1", path: "/s1" }],
       model: "anthropic/claude",
+      experimentalTodo: false,
+      experimentalFullCodemode: false,
       mcps,
     });
     expect(server.mcp.add).toHaveBeenCalledTimes(1);
@@ -248,6 +259,8 @@ describe("ApplyWorkspaceSettings", () => {
       mcpNames: ["b"],
       skills: [{ id: "s1", path: "/s1" }],
       model: "anthropic/claude",
+      experimentalTodo: false,
+      experimentalFullCodemode: false,
       mcps,
     });
     expect(result.mcpErrors).toEqual([]);

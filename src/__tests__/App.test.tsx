@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Bootstrap, Workspace } from "../types";
 
@@ -9,10 +9,19 @@ const apiMock = vi.hoisted(() => ({
   listMcps: vi.fn(),
   listSkills: vi.fn(),
   workspaceStatus: vi.fn(),
+  contextRuntimeStatus: vi.fn(),
+  contextLeaseSet: vi.fn(),
   startWorkspace: vi.fn(),
   stopWorkspace: vi.fn(),
   worktreeStatus: vi.fn(),
   deleteWorkspace: vi.fn(),
+  listFeatures: vi.fn(),
+  saveFeature: vi.fn(),
+  deleteFeature: vi.fn(),
+  featureDeletePreview: vi.fn(),
+  provisionFeature: vi.fn(),
+  featureArtifacts: vi.fn(),
+  writeFeatureArtifact: vi.fn(),
 }));
 
 vi.mock("../data/tauriCommands", () => ({ api: apiMock }));
@@ -23,15 +32,11 @@ vi.mock("../presentation/components/WorkspaceView", () => ({
     server,
     starting,
     onStart,
-    onStop,
-    onDelete,
   }: {
     workspace: Workspace;
     server?: unknown;
     starting: boolean;
     onStart: () => void;
-    onStop: () => void;
-    onDelete: () => void;
   }) => (
     <div>
       <span>view:{workspace.name}</span>
@@ -40,8 +45,6 @@ vi.mock("../presentation/components/WorkspaceView", () => ({
         {starting ? ":starting" : ""}
       </span>
       <button onClick={onStart}>start</button>
-      <button onClick={onStop}>stop</button>
-      <button onClick={onDelete}>delete</button>
     </div>
   ),
 }));
@@ -84,8 +87,8 @@ vi.mock("../presentation/components/CreateWorkspace", () => ({
     </div>
   ),
 }));
-vi.mock("../presentation/components/ManagePanel", () => ({
-  ManagePanel: ({ onClose }: { onClose: () => void }) => (
+vi.mock("../presentation/components/SettingsDialog", () => ({
+  SettingsDialog: ({ onClose }: { onClose: () => void }) => (
     <button onClick={onClose}>close-manage</button>
   ),
 }));
@@ -126,7 +129,7 @@ const bootstrap: Bootstrap = {
       updatedAt: 0,
     },
   ],
-  templates: [],
+  profiles: [],
   settings: { version: 1 },
   worktreesRoot: "/wt",
   running: [],
@@ -148,6 +151,8 @@ beforeEach(() => {
   localStorage.clear();
   vi.clearAllMocks();
   apiMock.bootstrap.mockResolvedValue(bootstrap);
+  apiMock.listFeatures.mockResolvedValue([]);
+  apiMock.featureArtifacts.mockResolvedValue([]);
   apiMock.listLibrary.mockResolvedValue({
     agents: [],
     commands: [],
@@ -156,6 +161,8 @@ beforeEach(() => {
     mcps: [],
   });
   apiMock.workspaceStatus.mockResolvedValue([]);
+  apiMock.contextRuntimeStatus.mockResolvedValue([]);
+  apiMock.contextLeaseSet.mockResolvedValue(undefined);
   apiMock.deleteWorkspace.mockResolvedValue(undefined);
   apiMock.worktreeStatus.mockResolvedValue({
     exists: true,
@@ -171,7 +178,8 @@ describe("App — carga y selección", () => {
     expect(await screen.findByText("Primero")).toBeInTheDocument();
     expect(screen.getByText("Segundo")).toBeInTheDocument();
     expect(screen.getByText("Repo")).toBeInTheDocument();
-    expect(screen.getByText("view:Primero")).toBeInTheDocument();
+    // La vista del workspace es un chunk lazy: aparece tras resolverse.
+    expect(await screen.findByText("view:Primero")).toBeInTheDocument();
     await waitFor(() => expect(localStorage.getItem("opentemplates:selected")).toBe("w1"));
     expect(apiMock.listLibrary).toHaveBeenCalled();
   });
@@ -189,6 +197,35 @@ describe("App — carga y selección", () => {
     await user.click(screen.getByText("Segundo"));
     expect(screen.getByText("view:Segundo")).toBeInTheDocument();
     expect(localStorage.getItem("opentemplates:selected")).toBe("w2");
+  });
+
+  test("un clic despliega las sesiones del workspace y otro las pliega", async () => {
+    const user = userEvent.setup();
+    renderApp();
+    await screen.findByText("Primero");
+
+    await user.click(screen.getByText("Primero"));
+    expect(screen.getByText("Arranca el workspace para ver y crear sesiones.")).toBeInTheDocument();
+
+    await user.click(screen.getByText("Primero"));
+    expect(screen.queryByText("Arranca el workspace para ver y crear sesiones.")).toBeNull();
+  });
+
+  test("la ficha del workspace aparece al pasar el ratón por su nombre", async () => {
+    const user = userEvent.setup();
+    renderApp();
+    const name = await screen.findByText("Primero");
+
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    await user.hover(name);
+
+    const card = await screen.findByRole("tooltip");
+    expect(card).toHaveTextContent("/repo");
+    expect(card).toHaveTextContent("Repo");
+    expect(card).toHaveTextContent("ad-hoc");
+
+    await user.unhover(name);
+    expect(screen.queryByRole("tooltip")).toBeNull();
   });
 
   test("fallo de bootstrap muestra pantalla fatal", async () => {
@@ -224,7 +261,8 @@ describe("App — ciclo de vida", () => {
     apiMock.stopWorkspace.mockResolvedValue(undefined);
     renderApp();
     await screen.findByText("state:live");
-    await user.click(screen.getByText("stop"));
+    fireEvent.contextMenu(screen.getByText("Primero"));
+    await user.click(await screen.findByRole("menuitem", { name: "Parar workspace" }));
     expect(await screen.findByText("state:off")).toBeInTheDocument();
     expect(apiMock.stopWorkspace).toHaveBeenCalledWith("w1");
   });
@@ -237,15 +275,26 @@ describe("App — ciclo de vida", () => {
     await user.click(screen.getByText("start"));
     expect(await screen.findByText("puerto ocupado")).toBeInTheDocument();
   });
+
+  test("los avisos se anuncian y su cierre tiene nombre accesible", async () => {
+    const user = userEvent.setup();
+    apiMock.bootstrap.mockResolvedValue({ ...bootstrap, notices: ["Falta un MCP"] });
+    renderApp();
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Falta un MCP");
+    await user.click(screen.getByRole("button", { name: "Cerrar aviso" }));
+    expect(screen.queryByText("Falta un MCP")).toBeNull();
+  });
 });
 
 describe("App — borrado con política", () => {
   test("adhoc: confirma y borra; la selección salta al siguiente", async () => {
     const user = userEvent.setup();
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     renderApp();
     await screen.findByText("view:Primero");
-    await user.click(screen.getByText("delete"));
+    fireEvent.contextMenu(screen.getByText("Primero"));
+    await user.click(await screen.findByRole("menuitem", { name: /Eliminar workspace/ }));
+    await user.click(await screen.findByRole("button", { name: "Eliminar" }));
     await waitFor(() => expect(screen.queryByText("Primero")).toBeNull());
     expect(apiMock.deleteWorkspace).toHaveBeenCalledWith("w1", {
       removeWorktree: false,
@@ -253,7 +302,6 @@ describe("App — borrado con política", () => {
     });
     expect(screen.getByText("view:Segundo")).toBeInTheDocument();
     expect(localStorage.getItem("opentemplates:selected")).toBe("w2");
-    confirm.mockRestore();
   });
 
   test("worktree sucio: doble confirmación activa force", async () => {
@@ -265,28 +313,28 @@ describe("App — borrado con política", () => {
       branch: "dev",
       path: "/wt",
     });
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     renderApp();
     await screen.findByText("view:Segundo");
-    await user.click(screen.getByText("delete"));
+    fireEvent.contextMenu(screen.getByText("Segundo"));
+    await user.click(await screen.findByRole("menuitem", { name: /Eliminar workspace/ }));
+    await user.click(await screen.findByRole("button", { name: "Eliminar" }));
+    await user.click(await screen.findByRole("button", { name: "Eliminar" }));
     await waitFor(() => expect(screen.queryByText("Segundo")).toBeNull());
-    expect(confirm).toHaveBeenCalledTimes(2);
     expect(apiMock.deleteWorkspace).toHaveBeenCalledWith("w2", {
       removeWorktree: true,
       force: true,
     });
-    confirm.mockRestore();
   });
 
   test("confirmación rechazada no borra", async () => {
     const user = userEvent.setup();
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     renderApp();
     await screen.findByText("view:Primero");
-    await user.click(screen.getByText("delete"));
+    fireEvent.contextMenu(screen.getByText("Primero"));
+    await user.click(await screen.findByRole("menuitem", { name: /Eliminar workspace/ }));
+    await user.click(await screen.findByRole("button", { name: "Cancelar" }));
     expect(screen.getByText("view:Primero")).toBeInTheDocument();
     expect(apiMock.deleteWorkspace).not.toHaveBeenCalled();
-    confirm.mockRestore();
   });
 });
 
@@ -306,14 +354,28 @@ describe("App — paleta de comandos", () => {
     expect(screen.queryByRole("dialog", { name: "Paleta de comandos" })).toBeNull();
   });
 
-  test("el botón discreto de comandos también la abre", async () => {
+  test("usa el atajo personalizado de la paleta y deja de responder al antiguo", async () => {
+    localStorage.setItem(
+      "opentemplates:shortcuts",
+      JSON.stringify({ "palette.open": { key: "p", mod: true, shift: true } }),
+    );
     const user = userEvent.setup();
     renderApp();
     await screen.findByText("view:Primero");
 
-    await user.click(screen.getByText("Comandos"));
+    await user.keyboard("{Control>}k{/Control}");
+    expect(screen.queryByRole("dialog", { name: "Paleta de comandos" })).toBeNull();
 
-    expect(screen.getByRole("dialog", { name: "Paleta de comandos" })).toBeInTheDocument();
+    await user.keyboard("{Control>}{Shift>}p{/Shift}{/Control}");
+    expect(await screen.findByRole("dialog", { name: "Paleta de comandos" })).toBeInTheDocument();
+  });
+
+  test("Comandos ya no ocupa la barra lateral; Ajustes sigue ahí", async () => {
+    renderApp();
+    await screen.findByText("view:Primero");
+
+    expect(screen.queryByRole("button", { name: "Comandos" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Ajustes" })).toBeInTheDocument();
   });
 });
 
@@ -333,8 +395,8 @@ describe("App — creación y gestión", () => {
     const user = userEvent.setup();
     renderApp();
     await screen.findByText("Primero");
-    await user.click(screen.getByText("Repos y templates"));
-    expect(screen.getByText("close-manage")).toBeInTheDocument();
+    await user.click(screen.getByText("Ajustes"));
+    expect(await screen.findByText("close-manage")).toBeInTheDocument();
     await user.click(screen.getByText("close-manage"));
     expect(screen.queryByText("close-manage")).toBeNull();
   });

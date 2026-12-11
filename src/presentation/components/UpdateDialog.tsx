@@ -1,5 +1,6 @@
 import type { UpdateInfo } from "../../domain/repositories/UpdateGateway";
 import { Button } from "./ui";
+import { Modal } from "./ui/Modal";
 
 interface Props {
   update: UpdateInfo;
@@ -22,31 +23,16 @@ export function UpdateDialog({
   onDismiss,
 }: Props) {
   return (
-    <div className="modal-backdrop">
-      <dialog className="modal update" open aria-labelledby="update-title">
-        <header className="modal-head">
-          <div>
-            <h2 id="update-title">Nueva versión disponible</h2>
-            <p className="muted small-text">OpenTemplates {update.version}</p>
-          </div>
-        </header>
-
-        <div className="modal-body">
-          {installed ? (
-            <p>Actualización instalada. Reinicia la aplicación para usarla.</p>
-          ) : (
-            <>
-              <p>
-                Tienes la <strong>{update.currentVersion}</strong> y hay una nueva versión{" "}
-                <strong>{update.version}</strong>.
-              </p>
-              {update.notes && <p className="muted small-text">{update.notes}</p>}
-              {error && <p className="danger-text small-text">{error}</p>}
-            </>
-          )}
-        </div>
-
-        <footer className="modal-foot">
+    <Modal
+      title="Nueva versión disponible"
+      description={`OpenTemplates ${update.version}`}
+      titleId="update-title"
+      className="update"
+      onClose={onDismiss}
+      dismissible={false}
+      hideClose
+      footer={
+        <>
           <span className="muted small-text">
             {installing ? "Descargando…" : installed ? "Listo para reiniciar" : "Puedes aplazarlo"}
           </span>
@@ -64,8 +50,21 @@ export function UpdateDialog({
               Más tarde
             </Button>
           </span>
-        </footer>
-      </dialog>
-    </div>
+        </>
+      }
+    >
+      {installed ? (
+        <p>Actualización instalada. Reinicia la aplicación para usarla.</p>
+      ) : (
+        <>
+          <p>
+            Tienes la <strong>{update.currentVersion}</strong> y hay una nueva versión{" "}
+            <strong>{update.version}</strong>.
+          </p>
+          {update.notes && <p className="muted small-text">{update.notes}</p>}
+          {error && <p className="danger-text small-text">{error}</p>}
+        </>
+      )}
+    </Modal>
   );
 }

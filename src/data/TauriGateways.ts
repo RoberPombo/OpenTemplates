@@ -7,22 +7,66 @@ import { errorText } from "../domain/shared/errors";
 import type { ModelDetails } from "../domain/models/details";
 import type { BootstrapGateway, SettingsGateway } from "../domain/repositories/SettingsGateway";
 import type { LibraryGateway } from "../domain/repositories/LibraryGateway";
+import type { SkillCatalogGateway } from "../domain/repositories/SkillCatalogGateway";
+import type { McpCatalogGateway } from "../domain/repositories/McpCatalogGateway";
+import type { PluginCatalogGateway } from "../domain/repositories/PluginCatalogGateway";
+import type {
+  CatalogInstallPolicy,
+  CatalogInstallResult,
+  CatalogSkill,
+  SkillCatalogSource,
+} from "../domain/catalog/skillCatalog";
+import type {
+  McpCatalogEntry,
+  McpCatalogInstallOutcome,
+  McpCatalogSource,
+  McpInstallPolicy,
+} from "../domain/catalog/mcpCatalog";
+import type {
+  PluginCatalogEntry,
+  PluginCatalogInstallOutcome,
+  PluginCatalogSource,
+  PluginInstallPolicy,
+} from "../domain/catalog/pluginCatalog";
 import type { ModelCatalogGateway } from "../domain/repositories/ModelCatalogGateway";
 import type { RepoGateway } from "../domain/repositories/RepoGateway";
 import type { GitGateway } from "../domain/repositories/GitGateway";
 import type { PullRequestGateway } from "../domain/repositories/PullRequestGateway";
+import type { IssueGateway, IssueSearchOptions } from "../domain/repositories/IssueGateway";
 import type { PreviewGateway } from "../domain/repositories/PreviewGateway";
 import type { PreviewProbe } from "../domain/preview/preview";
-import type { GitCommit, GitCommitResult, GitPushResult, GitStatus } from "../domain/workspace/git";
+import type { PreviewProxySession } from "../domain/preview/element";
+import type {
+  GitCommit,
+  GitCommitResult,
+  GitMergeResult,
+  GitPushResult,
+  GitStatus,
+} from "../domain/workspace/git";
 import { buildGitStatus } from "../domain/workspace/git";
 import type { GhStatus, PullRequestCheck, PullRequestInfo } from "../domain/workspace/pullRequest";
 import type { ResourcesGateway } from "../domain/repositories/ResourcesGateway";
-import type { TemplateGateway } from "../domain/repositories/TemplateGateway";
+import type { ProfileGateway } from "../domain/repositories/ProfileGateway";
 import type { WorkspaceGateway } from "../domain/repositories/WorkspaceGateway";
+import type { ContextsGateway } from "../domain/repositories/ContextsGateway";
+import type { FeatureGateway, FeatureAgentsScope } from "../domain/repositories/FeatureGateway";
+import type { Feature } from "../domain/features/model";
+import type { GitHubIssue } from "../domain/features/issue";
+import type {
+  FeatureArtifact,
+  FeatureProfileStatus,
+  FeatureRunnerInfo,
+} from "../domain/features/coordinator";
+import type { FeatureProvisionOutcome } from "../domain/features/provision";
+import type { FeatureDeleteOutcome, FeatureDeletePreview } from "../domain/features/deletion";
 import type {
   AppSettings,
   Bootstrap,
+  BootstrapDetection,
   ConfigOutcome,
+  ContextGcCandidate,
+  ContextGcOutcome,
+  ContextRuntimeInfo,
   CreateWorkspaceInput,
   Library,
   McpInfo,
@@ -31,7 +75,8 @@ import type {
   ServerInfo,
   SkillInfo,
   SkillRef,
-  TemplateManifest,
+  ProfileManifest,
+  Subprofile,
   WorktreeStatus,
 } from "../types";
 
@@ -59,6 +104,8 @@ export class TauriWorkspaceGateway implements WorkspaceGateway {
     mcpNames: string[];
     skills: SkillRef[];
     model: string | null;
+    experimentalTodo: boolean;
+    experimentalFullCodemode: boolean;
   }): Promise<ConfigOutcome> {
     return call(api.updateWorkspace(input));
   }
@@ -71,8 +118,20 @@ export class TauriWorkspaceGateway implements WorkspaceGateway {
     return call(api.setWorkspaceDisabled(input));
   }
 
-  reapplyTemplate(id: string): Promise<ConfigOutcome> {
-    return call(api.reapplyTemplate(id));
+  reapplyProfile(id: string): Promise<ConfigOutcome> {
+    return call(api.reapplyProfile(id));
+  }
+
+  updateProfile(id: string): Promise<ConfigOutcome> {
+    return call(api.updateWorkspaceProfile(id));
+  }
+
+  worktreeMd(id: string): Promise<string> {
+    return call(api.worktreeMd(id));
+  }
+
+  saveWorktreeMd(id: string, content: string): Promise<ConfigOutcome> {
+    return call(api.saveWorktreeMd(id, content));
   }
 
   delete(
@@ -86,6 +145,10 @@ export class TauriWorkspaceGateway implements WorkspaceGateway {
     return call(api.startWorkspace(id));
   }
 
+  startProfile(workspaceId: string, profileId: string): Promise<ServerInfo> {
+    return call(api.startProfile(workspaceId, profileId));
+  }
+
   stop(id: string): Promise<void> {
     return call(api.stopWorkspace(id));
   }
@@ -96,6 +159,10 @@ export class TauriWorkspaceGateway implements WorkspaceGateway {
 
   worktreeStatus(id: string): Promise<WorktreeStatus> {
     return call(api.worktreeStatus(id));
+  }
+
+  repair(id: string): Promise<ConfigOutcome> {
+    return call(api.repairWorkspace(id));
   }
 
   log(id: string, lines = 200): Promise<string> {
@@ -114,6 +181,10 @@ export class TauriRepoGateway implements RepoGateway {
 
   refresh(id: string): Promise<Repo> {
     return call(api.refreshRepo(id));
+  }
+
+  setProfile(id: string, profileId: string | null): Promise<Repo> {
+    return call(api.updateRepoProfile(id, profileId));
   }
 
   remove(id: string): Promise<void> {
@@ -152,6 +223,14 @@ export class TauriGitGateway implements GitGateway {
   commits(projectPath: string, base: string, limit?: number): Promise<GitCommit[]> {
     return call(api.gitCommits(projectPath, base, limit));
   }
+
+  mergeWorktree(
+    destination: string,
+    source: string,
+    base?: string | null,
+  ): Promise<GitMergeResult> {
+    return call(api.gitMergeWorktree(destination, source, base ?? null));
+  }
 }
 
 export class TauriPullRequestGateway implements PullRequestGateway {
@@ -175,31 +254,88 @@ export class TauriPullRequestGateway implements PullRequestGateway {
   }
 }
 
-export class TauriTemplateGateway implements TemplateGateway {
-  list(): Promise<TemplateManifest[]> {
-    return call(api.listTemplates());
+export class TauriIssueGateway implements IssueGateway {
+  status(): Promise<GhStatus> {
+    return call(api.ghStatus());
   }
 
-  save(manifest: TemplateManifest): Promise<TemplateManifest> {
-    return call(api.saveTemplate(manifest));
+  list(projectPath: string, options?: IssueSearchOptions): Promise<GitHubIssue[]> {
+    return call(api.ghIssueList(projectPath, options?.search ?? null, options?.limit ?? null));
+  }
+}
+
+export class TauriProfileGateway implements ProfileGateway {
+  list(): Promise<ProfileManifest[]> {
+    return call(api.listProfiles());
+  }
+
+  save(manifest: ProfileManifest): Promise<ProfileManifest> {
+    return call(api.saveProfile(manifest));
+  }
+
+  duplicate(sourceId: string, manifest: ProfileManifest): Promise<ProfileManifest> {
+    return call(api.duplicateProfile(sourceId, manifest));
   }
 
   delete(id: string): Promise<void> {
-    return call(api.deleteTemplate(id));
+    return call(api.deleteProfile(id));
   }
 
   agentsMd(id: string): Promise<string> {
-    return call(api.templateAgentsMd(id));
+    return call(api.profileAgentsMd(id));
   }
 
   saveAgentsMd(id: string, content: string): Promise<string> {
-    return call(api.saveTemplateAgentsMd(id, content));
+    return call(api.saveProfileAgentsMd(id, content));
+  }
+
+  globalAgentsMd(id: string): Promise<string> {
+    return call(api.profileGlobalAgentsMd(id));
+  }
+
+  saveGlobalAgentsMd(id: string, content: string): Promise<string> {
+    return call(api.saveProfileGlobalAgentsMd(id, content));
+  }
+
+  listSubprofiles(): Promise<Subprofile[]> {
+    return call(api.listSubprofiles());
+  }
+
+  saveSubprofile(subprofile: Subprofile): Promise<Subprofile> {
+    return call(api.saveSubprofile(subprofile));
+  }
+
+  deleteSubprofile(id: string): Promise<void> {
+    return call(api.deleteSubprofile(id));
   }
 }
 
 export class TauriModelCatalogGateway implements ModelCatalogGateway {
   list(): Promise<ModelDetails[]> {
     return call(api.listAvailableModels());
+  }
+}
+
+export class TauriContextsGateway implements ContextsGateway {
+  candidates(): Promise<ContextGcCandidate[]> {
+    return call(api.contextCandidates());
+  }
+
+  delete(hashes: string[]): Promise<ContextGcOutcome> {
+    return call(api.deleteContexts(hashes));
+  }
+
+  runtime(): Promise<ContextRuntimeInfo[]> {
+    return call(api.contextRuntimeStatus());
+  }
+
+  lease(input: {
+    contextHash: string;
+    leaseId: string;
+    reason: string;
+    active: boolean;
+  }): Promise<void> {
+    return call(api.contextLeaseSet(input));
   }
 }
 
@@ -227,6 +363,83 @@ export class TauriLibraryGateway implements LibraryGateway {
   }
 }
 
+export class TauriSkillCatalogGateway implements SkillCatalogGateway {
+  sources(): Promise<SkillCatalogSource[]> {
+    return call(api.skillCatalogSources());
+  }
+
+  save(sources: SkillCatalogSource[]): Promise<SkillCatalogSource[]> {
+    return call(api.saveSkillCatalogSources(sources));
+  }
+
+  restoreDefaults(): Promise<SkillCatalogSource[]> {
+    return call(api.restoreSkillCatalogSources());
+  }
+
+  scan(source: SkillCatalogSource): Promise<CatalogSkill[]> {
+    return call(api.skillCatalogScan(source));
+  }
+
+  install(
+    source: SkillCatalogSource,
+    subpaths: string[],
+    policy: CatalogInstallPolicy,
+  ): Promise<CatalogInstallResult[]> {
+    return call(api.skillCatalogInstall(source, subpaths, policy));
+  }
+}
+
+export class TauriMcpCatalogGateway implements McpCatalogGateway {
+  sources(): Promise<McpCatalogSource[]> {
+    return call(api.mcpCatalogSources());
+  }
+
+  save(sources: McpCatalogSource[]): Promise<McpCatalogSource[]> {
+    return call(api.saveMcpCatalogSources(sources));
+  }
+
+  restoreDefaults(): Promise<McpCatalogSource[]> {
+    return call(api.restoreMcpCatalogSources());
+  }
+
+  scan(source: McpCatalogSource): Promise<McpCatalogEntry[]> {
+    return call(api.mcpCatalogScan(source));
+  }
+
+  install(
+    entries: McpCatalogEntry[],
+    policy: McpInstallPolicy,
+    tokens: Record<string, string>,
+  ): Promise<McpCatalogInstallOutcome> {
+    return call(api.mcpCatalogInstall(entries, policy, tokens));
+  }
+}
+
+export class TauriPluginCatalogGateway implements PluginCatalogGateway {
+  sources(): Promise<PluginCatalogSource[]> {
+    return call(api.pluginCatalogSources());
+  }
+
+  save(sources: PluginCatalogSource[]): Promise<PluginCatalogSource[]> {
+    return call(api.savePluginCatalogSources(sources));
+  }
+
+  restoreDefaults(): Promise<PluginCatalogSource[]> {
+    return call(api.restorePluginCatalogSources());
+  }
+
+  scan(source: PluginCatalogSource): Promise<PluginCatalogEntry[]> {
+    return call(api.pluginCatalogScan(source));
+  }
+
+  install(
+    entries: PluginCatalogEntry[],
+    policy: PluginInstallPolicy,
+  ): Promise<PluginCatalogInstallOutcome> {
+    return call(api.pluginCatalogInstall(entries, policy));
+  }
+}
+
 export class TauriResourcesGateway implements ResourcesGateway {
   usage(pid?: number | null): Promise<ResourceUsage> {
     return call(api.resources(pid));
@@ -241,5 +454,92 @@ export class TauriPreviewGateway implements PreviewGateway {
 
   openExternal(url: string): Promise<void> {
     return call(api.openExternal(url));
+  }
+
+  startElementPicker(url: string, appOrigin: string): Promise<PreviewProxySession> {
+    return call(api.previewProxyStart(url, appOrigin));
+  }
+
+  stopElementPicker(token: string): Promise<void> {
+    return call(api.previewProxyStop(token));
+  }
+}
+
+export class TauriFeatureGateway implements FeatureGateway {
+  list(): Promise<Feature[]> {
+    return call(api.listFeatures());
+  }
+
+  bootstrapCandidates(repoId: string): Promise<BootstrapDetection> {
+    return call(api.detectBootstrapCandidates(repoId));
+  }
+
+  save(feature: Feature): Promise<Feature> {
+    return call(api.saveFeature(feature));
+  }
+
+  deletePreview(id: string): Promise<FeatureDeletePreview> {
+    return call(api.featureDeletePreview(id));
+  }
+
+  delete(id: string, forceDirty: boolean): Promise<FeatureDeleteOutcome> {
+    return call(api.deleteFeature(id, forceDirty));
+  }
+
+  provision(id: string): Promise<FeatureProvisionOutcome> {
+    return call(api.provisionFeature(id));
+  }
+
+  artifacts(id: string): Promise<FeatureArtifact[]> {
+    return call(api.featureArtifacts(id));
+  }
+
+  writeArtifact(id: string, name: string, content: string): Promise<FeatureArtifact> {
+    return call(api.writeFeatureArtifact(id, name, content));
+  }
+
+  startRunner(id: string, profileId: string | null): Promise<FeatureRunnerInfo> {
+    return call(api.startFeatureRunner(id, profileId));
+  }
+
+  startStepRunner(
+    id: string,
+    stepId: string,
+    profileId: string | null,
+  ): Promise<FeatureRunnerInfo> {
+    return call(api.startFeatureStepRunner(id, stepId, profileId));
+  }
+
+  runnerStatus(id: string): Promise<FeatureRunnerInfo | null> {
+    return call(api.featureRunnerStatus(id));
+  }
+
+  profileStatus(id: string): Promise<FeatureProfileStatus[]> {
+    return call(api.featureProfileStatus(id));
+  }
+
+  updateTargetProfile(id: string, targetId: string | null): Promise<FeatureProfileStatus> {
+    return call(api.updateFeatureTargetProfile(id, targetId));
+  }
+
+  stopRunner(id: string): Promise<void> {
+    return call(api.stopFeatureRunner(id));
+  }
+
+  instructions(id: string): Promise<string> {
+    return call(api.featureInstructions(id));
+  }
+
+  saveInstructions(id: string, content: string): Promise<Feature> {
+    return call(api.saveFeatureInstructions(id, content));
+  }
+
+  saveAgentsLayer(
+    id: string,
+    scope: FeatureAgentsScope,
+    targetId: string | null,
+    content: string,
+  ): Promise<Feature> {
+    return call(api.saveFeatureAgentsLayer(id, scope, targetId, content));
   }
 }

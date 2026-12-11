@@ -1,5 +1,5 @@
 // oxlint-disable jsx-a11y/prefer-tag-over-role -- El textarea del composer es un combobox con aria-activedescendant.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import type { Workspace } from "../../types";
 import type { ChatServer } from "../../domain/repositories/ChatGateway";
@@ -10,29 +10,40 @@ import {
   stripSlashTrigger,
   type ChatMenuItem,
 } from "../../domain/chat/commands";
-import type { ToolActivity } from "../../domain/chat/messages";
+import type { ChatMessage, ToolActivity } from "../../domain/chat/messages";
+import type { SessionProfile } from "../../domain/chat/sessions";
 import { useChat } from "../hooks/useChat";
 import { useCommandAction } from "../context/CommandActions";
 import { Markdown } from "./Markdown";
 import { ModelInfoCard } from "./ModelInfoCard";
 import { RequestDock } from "./RequestDock";
-import { SessionsPanel } from "./SessionsPanel";
 import { GoalChip } from "./GoalChip";
 import { GoalDialog } from "./GoalDialog";
+import { TodoPill } from "./TodoPill";
 import { SLASH_MENU_ID, SlashMenu, slashOptionId } from "./SlashMenu";
 import { AsyncSearchableSelect, Select } from "./ui";
 
 type Props = {
   client: ChatServer;
   workspace: Workspace;
+  /** Nombre del repo; el chip de proyecto no debe mostrar la carpeta del worktree. */
+  projectName?: string;
+  /** Ámbito de sesiones (huella del contexto/perfil). */
+  scope?: string;
+  /** Perfil activo que se guarda en la metadata de las sesiones nuevas. */
+  profile?: SessionProfile | null;
+  /** Agente elegido en la cabecera; fuerza la selección del chat al cambiar. */
+  agentForce?: { id: string; nonce: number } | null;
   onSessionChange?: (sessionId: string | null) => void;
-  sessionsOpen?: boolean;
-  onCloseSessions?: () => void;
   /** Actividad terminada sin foco, para marcarla en el sidebar. */
   onWorkspaceActivity?: (workspaceId: string) => void;
   /** Sesión que debe abrirse (p. ej. una corrida de la carrera). */
   openSessionId?: string | null;
   onSessionOpened?: () => void;
+  /** Sesión ya creada por la app (coordinador); evita crear otra al montar. */
+  initialSessionId?: string | null;
+  /** Huella del contexto activo, para leases de actividad. */
+  contextHash?: string | null;
 };
 
 const EFFORT_LABELS: Record<string, string> = {
@@ -52,19 +63,21 @@ function effortLabel(id: string) {
 export function Chat({
   client,
   workspace,
+  projectName,
+  scope,
+  profile,
+  agentForce,
   onSessionChange,
-  sessionsOpen,
-  onCloseSessions,
   onWorkspaceActivity,
   openSessionId,
   onSessionOpened,
+  initialSessionId,
+  contextHash,
 }: Props) {
   const {
     sessionId,
     messages,
-    sessions,
-    sessionsError,
-    sessionsNotice,
+    todos,
     permissions,
     forms,
     requestError,
@@ -72,10 +85,10 @@ export function Chat({
     goal,
     goalError,
     decisionModel,
-    goalSessionIds,
     input,
     setInput,
     models,
+    catalogLoading,
     agents,
     commands,
     skills,
@@ -104,11 +117,7 @@ export function Chat({
     send,
     stop,
     newConversation,
-    selectSession,
-    renameSession,
-    deleteSession,
     exportSession,
-    importSession,
     forkSession,
     replyPermission,
     replyForm,
@@ -120,10 +129,15 @@ export function Chat({
   } = useChat({
     client,
     workspace,
+    scope,
+    profile,
+    agentForce,
     onSessionChange,
     onWorkspaceActivity,
     openSessionId,
     onSessionOpened,
+    initialSessionId,
+    contextHash,
   });
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -160,7 +174,9 @@ export function Chat({
     element.focus();
     element.setSelectionRange(pendingCaret, pendingCaret);
     setPendingCaret(null);
-  }, [pendingCaret, input]);
+    // `input` y `pendingCaret` se actualizan juntos al elegir del menú: el
+    // efecto se dispara con `pendingCaret`, que es lo único que lee.
+  }, [pendingCaret]);
 
   const chooseMenuItem = useCallback(
     (item: ChatMenuItem) => {
@@ -218,7 +234,10 @@ export function Chat({
   }
 
   useEffect(() => {
+    // Sincroniza el scroll con el DOM; las dependencias son los disparadores
+    // (mensajes nuevos y cambios de streaming), no valores que el efecto lea.
     bottomRef.current?.scrollIntoView({ block: "end" });
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- disparadores de scroll
   }, [messages, streaming, busy]);
 
   useEffect(() => {
@@ -226,9 +245,12 @@ export function Chat({
     if (!element) return;
     element.style.height = "auto";
     element.style.height = `${Math.min(element.scrollHeight, 180)}px`;
+    // Redimensiona el textarea cuando cambia el texto; `input` es el disparador
+    // y el alto se mide en el DOM, no en estado de React.
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- disparador de resize
   }, [input]);
 
-  const folder = folderName(workspace.projectPath);
+  const folder = projectName ?? folderName(workspace.projectPath);
   const variants = selectedModel?.variants ?? [];
   const modelSelectOptions = useMemo(
     () =>
@@ -272,24 +294,6 @@ export function Chat({
 
   return (
     <div className="chat-shell">
-      {sessionsOpen && (
-        <SessionsPanel
-          sessions={sessions}
-          activeId={sessionId}
-          busy={busy}
-          error={sessionsError}
-          notice={sessionsNotice}
-          onSelect={selectSession}
-          onRename={renameSession}
-          onDelete={deleteSession}
-          onExport={exportSession}
-          onImport={importSession}
-          onFork={forkSession}
-          onNew={newConversation}
-          onClose={() => onCloseSessions?.()}
-          goalSessionIds={goalSessionIds}
-        />
-      )}
       <section className="chat">
         <div className="messages">
           {messages.length === 0 && streaming.length === 0 && (
@@ -303,40 +307,16 @@ export function Chat({
           )}
 
           {messages.map((message) => (
-            <article key={message.id} className={`msg ${message.role}`}>
-              {message.role === "user" ? (
-                <div className="user-bubble">
-                  <Markdown text={message.text} />
-                </div>
-              ) : (
-                <>
-                  {message.tools.length > 0 && <Activity tools={message.tools} />}
-                  {message.reasoning && (
-                    <details className="reasoning">
-                      <summary>Razonamiento</summary>
-                      <Markdown text={message.reasoning} />
-                    </details>
-                  )}
-                  {message.text && <Markdown text={message.text} />}
-                  <MessageMeta
-                    model={modelName(message.model)}
-                    agent={agentName(message.agent)}
-                    duration={formatDuration((message.completed ?? 0) - message.created)}
-                  />
-                </>
-              )}
-              <button
-                type="button"
-                className="msg-fork"
-                title="Bifurca la sesión con el historial anterior a este mensaje"
-                disabled={busy || !sessionId}
-                onClick={() => {
-                  if (sessionId) void forkSession(sessionId, message.id);
-                }}
-              >
-                Continuar desde aquí
-              </button>
-            </article>
+            <MessageRow
+              key={message.id}
+              message={message}
+              model={modelName(message.model)}
+              agent={agentName(message.agent)}
+              canFork={!busy && Boolean(sessionId)}
+              onFork={(id) => {
+                if (sessionId) void forkSession(sessionId, id);
+              }}
+            />
           ))}
 
           {streaming.map((part) => (
@@ -495,6 +475,9 @@ export function Chat({
                 >
                   <PlusIcon />
                 </button>
+                {workspace.experimentalTodo && todos && todos.length > 0 && (
+                  <TodoPill todos={todos} />
+                )}
                 {goal ? (
                   <GoalChip goal={goal} onOpen={() => setGoalOpen(true)} />
                 ) : (
@@ -517,7 +500,13 @@ export function Chat({
                   <AsyncSearchableSelect
                     aria-label="Modelo"
                     value={modelChoice}
-                    placeholder={models.length === 0 ? "Cargando modelos…" : "Buscar modelo…"}
+                    placeholder={
+                      models.length === 0
+                        ? catalogLoading
+                          ? "Cargando modelos…"
+                          : "Sin modelos disponibles"
+                        : "Buscar modelo…"
+                    }
                     disabled={models.length === 0 || busy}
                     options={modelSelectOptions}
                     variant="chip"
@@ -598,6 +587,55 @@ export function Chat({
   );
 }
 
+const MessageRow = memo(function MessageRow({
+  message,
+  model,
+  agent,
+  canFork,
+  onFork,
+}: {
+  message: ChatMessage;
+  model: string;
+  agent: string;
+  canFork: boolean;
+  onFork: (id: string) => void;
+}) {
+  return (
+    <article className={`msg ${message.role}`}>
+      {message.role === "user" ? (
+        <div className="user-bubble">
+          <Markdown text={message.text} />
+        </div>
+      ) : (
+        <>
+          {message.tools.length > 0 && <Activity tools={message.tools} />}
+          {message.reasoning && (
+            <details className="reasoning">
+              <summary>Razonamiento</summary>
+              <Markdown text={message.reasoning} />
+            </details>
+          )}
+          {message.text && <Markdown text={message.text} />}
+          <MessageMeta
+            model={model}
+            agent={agent}
+            duration={formatDuration((message.completed ?? 0) - message.created)}
+          />
+        </>
+      )}
+      <button
+        type="button"
+        className="msg-fork"
+        title="Bifurca la sesión con el historial anterior a este mensaje"
+        disabled={!canFork}
+        onClick={() => onFork(message.id)}
+      >
+        Continuar desde aquí
+      </button>
+    </article>
+  );
+});
+
 function Activity({ tools }: { tools: ToolActivity[] }) {
   const count = tools.length;
   return (
@@ -613,14 +651,66 @@ function Activity({ tools }: { tools: ToolActivity[] }) {
       </summary>
       <ul>
         {tools.map((tool) => (
-          <li key={tool.id}>
-            <span className={`tool-status ${tool.status}`} aria-hidden="true" />
-            <span className="tool-name">{tool.name}</span>
-            {tool.detail && <code>{tool.detail}</code>}
+          <li key={tool.id} className={hasCodeDetails(tool) ? "activity-execute" : undefined}>
+            <span className="tool-row">
+              <span className={`tool-status ${tool.status}`} aria-hidden="true" />
+              <span className="tool-name">{tool.name}</span>
+              {tool.detail && <code>{tool.detail}</code>}
+              {tool.calls && tool.calls.length > 0 && (
+                <span className="muted">
+                  · {tool.calls.length} llamada{tool.calls.length === 1 ? "" : "s"}
+                </span>
+              )}
+            </span>
+            {tool.calls && tool.calls.length > 0 && (
+              <details className="tool-calls">
+                <summary>Llamadas</summary>
+                <ul>
+                  {tool.calls.map((call) => (
+                    <li key={call.id}>
+                      <span className={`tool-status ${call.status}`} aria-hidden="true" />
+                      <span className="tool-name">{call.name}</span>
+                      {call.detail && <code>{call.detail}</code>}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+            {tool.code && (
+              <details className="tool-code">
+                <summary>Código</summary>
+                <CodeBlock text={tool.code} />
+              </details>
+            )}
+            {tool.result && (
+              <details className="tool-result">
+                <summary>Resultado{tool.truncated ? " (recortado)" : ""}</summary>
+                <CodeBlock text={tool.result} />
+              </details>
+            )}
           </li>
         ))}
       </ul>
     </details>
+  );
+}
+
+function hasCodeDetails(tool: ToolActivity): boolean {
+  return Boolean(tool.code || tool.result || (tool.calls && tool.calls.length > 0));
+}
+
+/** Tope de texto en el DOM para un script o un resultado de Code Mode. */
+const CODE_PREVIEW_LIMIT = 12_000;
+
+function CodeBlock({ text }: { text: string }) {
+  const clipped = text.length > CODE_PREVIEW_LIMIT;
+  return (
+    <>
+      <pre>
+        <code>{clipped ? `${text.slice(0, CODE_PREVIEW_LIMIT)}\n…` : text}</code>
+      </pre>
+      {clipped && <p className="muted small-text">Recortado para la vista.</p>}
+    </>
   );
 }
 

@@ -1,41 +1,26 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useAppContext } from "../context/AppContext";
-import { errorText } from "../../domain/shared";
-import { notificationsEnabled } from "../../domain/chat/notifications";
-import {
-  mcpAction,
-  mcpStateLabel,
-  readableMcpError,
-  type McpServerStatus,
-} from "../../domain/chat/mcp";
+import { useBudgetAlerts } from "../hooks/useBudgetAlerts";
+import { useInspectorData } from "../hooks/useInspectorData";
+import { errorText, formatBytes, formatPercent } from "../../domain/shared";
+import { mcpAction, mcpStateLabel, readableMcpError } from "../../domain/chat/mcp";
 import {
   activityBars,
-  budgetAlertMessage,
-  budgetDay,
   budgetLevel,
   budgetRatio,
   cacheRatio as computeCacheRatio,
   contextRatio as computeContextRatio,
-  crossedBudgetThresholds,
   formatActivityDay,
   formatCost,
   formatCount,
   formatTokens,
-  parseBudgetUsd,
   sortModelUsage,
   totalTokens,
-  toSessionUsage,
   usageModelKey,
-  usageStatsInput,
-  type SessionUsage,
-  type UsageLimits,
   type UsageRange,
-  type WorkspaceStats,
 } from "../../domain/chat/usage";
-import type { CatalogModel } from "../../domain/chat/selection";
-import { prefKeys } from "../../domain/repositories/Preferences";
 import type { ChatServer } from "../../domain/repositories/ChatGateway";
-import type { ResourceUsage, ServerInfo, SkillRef, Workspace } from "../../types";
+import type { AgentFilter, ServerInfo, SkillRef, Workspace } from "../../types";
 import { ChangesPanel } from "./ChangesPanel";
 import { FilesPanel } from "./FilesPanel";
 
@@ -47,35 +32,8 @@ type Props = {
   server: ServerInfo;
   sessionId: string | null;
   onUpdated: (workspace: Workspace, warnings: string[]) => void;
-  onClose: () => void;
   tab?: InspectorTab;
-  onTabChange?: (tab: InspectorTab) => void;
 };
-
-type ProjectSummary = {
-  branch: string | null;
-  files: number;
-  additions: number;
-  deletions: number;
-};
-
-function safe<T>(call: () => Promise<T>): Promise<T> {
-  try {
-    return call();
-  } catch (error) {
-    return Promise.reject(error);
-  }
-}
-
-function percent(value: number) {
-  return `${value.toFixed(1)}%`;
-}
-
-function bytes(value: number) {
-  if (value >= 1024 ** 3) return `${(value / 1024 ** 3).toFixed(1)} GB`;
-  if (value >= 1024 ** 2) return `${Math.round(value / 1024 ** 2)} MB`;
-  return `${Math.round(value / 1024)} KB`;
-}
 
 function resetText(at: number) {
   const delta = at - Date.now();
@@ -112,194 +70,73 @@ export function Inspector({
   server,
   sessionId,
   onUpdated,
-  onClose,
   tab = "resumen",
-  onTabChange,
 }: Props) {
   const root = useAppContext();
-  const [project, setProject] = useState<ProjectSummary | null>(null);
-  const [session, setSession] = useState<SessionUsage | null>(null);
-  const [usage, setUsage] = useState<UsageLimits | null>(null);
-  const [models, setModels] = useState<CatalogModel[]>([]);
-  const [statuses, setStatuses] = useState<Record<string, McpServerStatus>>({});
-  const [resources, setResources] = useState<ResourceUsage | null>(null);
   const [savingMcp, setSavingMcp] = useState<string | null>(null);
   const [savingSkill, setSavingSkill] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [usageRange, setUsageRange] = useState<UsageRange>("30d");
-  const [stats, setStats] = useState<WorkspaceStats | null>(null);
-  const [statsError, setStatsError] = useState<string | null>(null);
-  const [monthlyBudget, setMonthlyBudget] = useState<number | null>(() =>
-    parseBudgetUsd(root.preferences.get(prefKeys.budget(workspace.id))),
-  );
 
-  const location = useMemo(() => ({ directory: workspace.projectPath }), [workspace.projectPath]);
-  const timeZone = useMemo(() => {
-    try {
-      return new Intl.DateTimeFormat().resolvedOptions().timeZone;
-    } catch {
-      return undefined;
-    }
-  }, []);
+  const {
+    project,
+    session,
+    identity,
+    usage,
+    models,
+    statuses,
+    resources,
+    stats,
+    statsError,
+    monthlyBudget,
+    location,
+    timeZone,
+    refresh,
+    refreshMcp,
+  } = useInspectorData({
+    client,
+    root,
+    workspace,
+    server,
+    sessionId,
+    usageRange,
+    active: tab === "resumen",
+  });
 
-  useEffect(() => {
-    setStats(null);
-    setStatsError(null);
-    setMonthlyBudget(parseBudgetUsd(root.preferences.get(prefKeys.budget(workspace.id))));
-  }, [root, workspace.id]);
+  const [agentFilter, setAgentFilter] = useState<AgentFilter | null>(null);
+  const activeAgent = identity?.agent ?? null;
+  const activeProfileId = identity?.profileId ?? workspace.profileId ?? null;
 
   useEffect(() => {
     let alive = true;
-    safe(() => client.model.list({ location, types: ["chat"] }))
-      .then((result) => {
-        if (alive) setModels(result.data);
-        return undefined;
-      })
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [client, location]);
-
-  const refresh = useCallback(async () => {
-    const [vcs, vcsInfo, limits, mcpList, resourcesNow] = await Promise.allSettled([
-      safe(() => client.vcs.status({ location })),
-      safe(() => client.vcs.get({ location })),
-      safe(() => client.usage.limits()),
-      safe(() => client.mcp.list({ location })),
-      root.resources.usage(server.pid),
-    ]);
-
-    if (vcs.status === "fulfilled") {
-      const files = vcs.value.data;
-      setProject((prev) => ({
-        branch:
-          vcsInfo.status === "fulfilled"
-            ? (vcsInfo.value.data.branch.current ?? null)
-            : (prev?.branch ?? null),
-        files: files.length,
-        additions: files.reduce((total, file) => total + file.additions, 0),
-        deletions: files.reduce((total, file) => total + file.deletions, 0),
-      }));
-    } else if (vcsInfo.status === "fulfilled") {
-      setProject((prev) => ({
-        branch: vcsInfo.value.data.branch.current ?? null,
-        files: prev?.files ?? 0,
-        additions: prev?.additions ?? 0,
-        deletions: prev?.deletions ?? 0,
-      }));
-    }
-
-    if (limits.status === "fulfilled") {
-      setUsage(limits.value.data ?? null);
-    }
-
-    if (mcpList.status === "fulfilled") {
-      setStatuses(Object.fromEntries(mcpList.value.data.map((item) => [item.name, item])));
-    }
-
-    setResources(resourcesNow.status === "fulfilled" ? resourcesNow.value : null);
-  }, [client, location, server.pid, root]);
-  const refreshMcp = useCallback(async () => {
-    try {
-      const result = await client.mcp.list({ location });
-      setStatuses(Object.fromEntries(result.data.map((item) => [item.name, item])));
-    } catch {
-      // El servidor puede estar parando; el siguiente ciclo reintenta.
-    }
-  }, [client, location]);
-  // `mcp.status.changed` avisa cuando un servidor se conecta, falla o cierra:
-  // se relee el estado sin esperar al sondeo de 5 s.
-  useEffect(() => {
-    const abort = new AbortController();
-    (async () => {
-      try {
-        for await (const event of client.event.subscribe({ signal: abort.signal })) {
-          if (event.type !== "mcp.status.changed") continue;
-          await refreshMcp();
-        }
-      } catch {
-        // El cierre de la suscripción no es un error de la vista.
-      }
-    })();
-    return () => abort.abort();
-  }, [client, refreshMcp]);
-
-  const refreshSession = useCallback(async () => {
-    if (!sessionId) {
-      setSession(null);
+    if (!activeAgent || !activeProfileId) {
+      // oxlint-disable-next-line react/set-state-in-effect -- sin agente no hay recorte que mostrar
+      setAgentFilter(null);
       return;
     }
-    try {
-      const [messages, info] = await Promise.all([
-        client.message.list({
-          sessionID: sessionId,
-          limit: 10,
-          order: "desc",
-        }),
-        client.session.get({ sessionID: sessionId }).catch(() => null),
-      ]);
-      setSession(toSessionUsage(messages.data, info));
-    } catch {
-      setSession(null);
-    }
-  }, [client, sessionId]);
-
-  const refreshStats = useCallback(async () => {
-    setMonthlyBudget(parseBudgetUsd(root.preferences.get(prefKeys.budget(workspace.id))));
-    try {
-      const result = await client.session.stats(usageStatsInput(usageRange, Date.now(), timeZone));
-      setStats(result.data);
-      setStatsError(null);
-    } catch (err) {
-      setStats(null);
-      setStatsError(errorText(err));
-    }
-  }, [client, root, timeZone, usageRange, workspace.id]);
-
-  useEffect(() => {
-    let alive = true;
-    const tick = () => {
-      if (!alive || tab !== "resumen") return;
-      void refresh();
-      void refreshSession();
-      void refreshStats();
-    };
-    tick();
-    const timer = window.setInterval(tick, 5000);
+    void root.profiles
+      .list()
+      .then((items) => {
+        const profile = items.find((item) => item.id === activeProfileId);
+        if (alive) setAgentFilter(profile?.agentFilters?.[activeAgent] ?? null);
+        return undefined;
+      })
+      .catch(() => {
+        if (alive) setAgentFilter(null);
+      });
     return () => {
       alive = false;
-      window.clearInterval(timer);
     };
-  }, [refresh, refreshSession, refreshStats, tab]);
+  }, [root, activeAgent, activeProfileId]);
 
-  // Un aviso nativo por umbral y día: la marca vive en preferencias para que
-  // no se repita aunque el inspector se vuelva a montar o la app se reinicie.
-  useEffect(() => {
-    if (!stats || monthlyBudget === null) return;
-    const thresholds = crossedBudgetThresholds(stats.cost, monthlyBudget);
-    if (thresholds.length === 0) return;
-    if (!notificationsEnabled(root.preferences.get(prefKeys.notifications))) return;
-    if (typeof document !== "undefined" && document.hasFocus()) return;
-    const day = budgetDay(Date.now(), timeZone);
-    const pending = thresholds.filter(
-      (threshold) => root.preferences.get(prefKeys.budgetAlert(workspace.id, threshold)) !== day,
-    );
-    // Si el coste salta varios umbrales a la vez, se avisa solo del mayor y se
-    // marcan todos: un único aviso por evaluación y umbral, sin repetir ese día.
-    const threshold = pending[pending.length - 1];
-    if (threshold === undefined) return;
-    for (const reached of pending) {
-      root.preferences.set(prefKeys.budgetAlert(workspace.id, reached), day);
-    }
-    const message = budgetAlertMessage({
-      workspaceName: workspace.name,
-      threshold,
-      cost: stats.cost,
-      budget: monthlyBudget,
-    });
-    void root.notifications.notify({ ...message, workspaceId: workspace.id });
-  }, [monthlyBudget, root, stats, timeZone, workspace.id, workspace.name]);
+  useBudgetAlerts({
+    root,
+    workspaceId: workspace.id,
+    workspaceName: workspace.name,
+    cost: stats?.cost ?? null,
+    budget: monthlyBudget,
+    timeZone,
+  });
 
   const modelEntry = session?.model
     ? (models.find(
@@ -342,6 +179,12 @@ export function Inspector({
   const enabledSkills = activeSkills.filter(
     (skill) => !workspace.disabledSkills.includes(skill.id),
   );
+  // El recorte del perfil es por agente; el panel enseña lo que ve el agente de
+  // la sesión abierta, no solo la base del worktree.
+  const skillAllowed = (id: string) => !agentFilter?.skills || agentFilter.skills.includes(id);
+  const mcpAllowed = (name: string) => !agentFilter?.mcps || agentFilter.mcps.includes(name);
+  const visibleMcps = enabledMcps.filter(mcpAllowed);
+  const visibleSkills = enabledSkills.filter((skill) => skillAllowed(skill.id));
 
   async function saveDisabled(disabledMcps: string[], disabledSkills: string[]) {
     const outcome = await root.workspaces.setDisabled({
@@ -398,28 +241,92 @@ export function Inspector({
     }
   }
 
+  /** Guarda el recorte del agente en su perfil y lo aplica al worktree abierto. */
+  async function saveAgentFilter(next: AgentFilter | null) {
+    const agent = activeAgent;
+    const profileId = activeProfileId;
+    if (!agent || !profileId) return;
+    setError(null);
+    try {
+      const profiles = await root.profiles.list();
+      const profile = profiles.find((item) => item.id === profileId);
+      if (!profile) throw new Error(`El perfil '${profileId}' ya no existe.`);
+      const filters = { ...(profile.agentFilters ?? {}) };
+      if (next === null || (next.skills === undefined && next.mcps === undefined)) {
+        delete filters[agent];
+      } else {
+        filters[agent] = next;
+      }
+      await root.profiles.save({ ...profile, agentFilters: filters });
+      await root.workspaces.startProfile(workspace.id, profileId);
+      setAgentFilter(next);
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+
+  async function setSkillVisible(skill: SkillRef, visible: boolean) {
+    const base = activeSkills.map((item) => item.id);
+    const current = agentFilter?.skills ?? base;
+    const next = visible
+      ? [...new Set([...current, skill.id])]
+      : current.filter((id) => id !== skill.id);
+    const skills =
+      next.length === base.length && base.every((id) => next.includes(id)) ? undefined : next;
+    await saveAgentFilter({ ...(agentFilter ?? {}), skills });
+  }
+
+  async function setMcpVisible(name: string, visible: boolean) {
+    const base = mcpNames;
+    const current = agentFilter?.mcps ?? base;
+    const next = visible
+      ? [...new Set([...current, name])]
+      : current.filter((item) => item !== name);
+    const mcps =
+      next.length === base.length && base.every((item) => next.includes(item)) ? undefined : next;
+    await saveAgentFilter({ ...(agentFilter ?? {}), mcps });
+  }
+
   const folder = workspace.projectPath.split("/").filter(Boolean).pop() ?? workspace.projectPath;
   const system = resources?.system;
   const budgets = usage?.budgets ?? [];
   const hasUsage = Boolean(usage?.go || budgets.length > 0);
 
   function mcpRow(name: string) {
-    const enabled = !workspace.disabledMcps.includes(name);
+    const baseEnabled = !workspace.disabledMcps.includes(name);
+    const allowed = mcpAllowed(name);
+    const visible = baseEnabled && allowed;
+    const canToggleAgent = Boolean(activeAgent);
     const status = statuses[name];
     const state = status?.state ?? "unknown";
     const action = mcpAction(state);
     const mcpError = readableMcpError(status?.error);
+
+    async function onToggle() {
+      if (!canToggleAgent) {
+        await toggleMcp(name, !baseEnabled);
+        return;
+      }
+      if (!baseEnabled) await toggleMcp(name, true);
+      if (!allowed) await setMcpVisible(name, true);
+      else if (baseEnabled) await setMcpVisible(name, false);
+    }
+
     return (
       <div className="inspector-mcp-row" key={name}>
         <div className="inspector-switch-row">
           <button
             type="button"
             role="switch"
-            aria-checked={enabled}
-            aria-label={`${enabled ? "Desactivar" : "Activar"} ${name}`}
-            className={`switch ${enabled ? "on" : ""}`}
+            aria-checked={visible}
+            aria-label={
+              canToggleAgent
+                ? `${visible ? "Ocultar" : "Mostrar"} ${name} a ${activeAgent}`
+                : `${visible ? "Desactivar" : "Activar"} ${name}`
+            }
+            className={`switch ${visible ? "on" : ""}`}
             disabled={savingMcp !== null}
-            onClick={() => void toggleMcp(name, !enabled)}
+            onClick={() => void onToggle()}
           >
             <span />
           </button>
@@ -429,14 +336,17 @@ export function Inspector({
           <span className={`mcp-status ${state}`} title={mcpStateLabel(state)}>
             {mcpStateLabel(state)}
           </span>
-          {enabled && (
+          {canToggleAgent && !allowed && (
+            <span className="muted small-text">oculta para {activeAgent}</span>
+          )}
+          {baseEnabled && (
             <button
               type="button"
               className="ghost mcp-action"
               disabled={savingMcp !== null}
               title={
                 action === "connect"
-                  ? `Conectar ${name} sin reaplicar el template`
+                  ? `Conectar ${name} sin reaplicar el perfil`
                   : `Desconectar ${name} sin borrar su configuración`
               }
               onClick={() => void toggleMcpRuntime(name, action)}
@@ -463,55 +373,50 @@ export function Inspector({
   }
 
   function skillRow(skill: SkillRef) {
-    const enabled = !workspace.disabledSkills.includes(skill.id);
+    const baseEnabled = !workspace.disabledSkills.includes(skill.id);
+    const allowed = skillAllowed(skill.id);
+    const visible = baseEnabled && allowed;
+    const canToggleAgent = Boolean(activeAgent);
+
+    async function onToggle() {
+      if (!canToggleAgent) {
+        await toggleSkill(skill, !baseEnabled);
+        return;
+      }
+      if (!baseEnabled) await toggleSkill(skill, true);
+      if (!allowed) await setSkillVisible(skill, true);
+      else if (baseEnabled) await setSkillVisible(skill, false);
+    }
+
     return (
       <div className="inspector-switch-row" key={skill.id}>
         <button
           type="button"
           role="switch"
-          aria-checked={enabled}
-          aria-label={`${enabled ? "Desactivar" : "Activar"} ${skill.id}`}
-          className={`switch ${enabled ? "on" : ""}`}
+          aria-checked={visible}
+          aria-label={
+            canToggleAgent
+              ? `${visible ? "Ocultar" : "Mostrar"} ${skill.id} a ${activeAgent}`
+              : `${visible ? "Desactivar" : "Activar"} ${skill.id}`
+          }
+          className={`switch ${visible ? "on" : ""}`}
           disabled={savingSkill !== null}
-          onClick={() => void toggleSkill(skill, !enabled)}
+          onClick={() => void onToggle()}
         >
           <span />
         </button>
         <span className="inspector-switch-label" title={skill.path}>
           {skill.id}
         </span>
+        {canToggleAgent && !allowed && (
+          <span className="muted small-text">oculta para {activeAgent}</span>
+        )}
       </div>
     );
   }
 
   return (
-    <aside className={`inspector ${tab === "resumen" ? "" : "inspector-wide"}`}>
-      <header className="inspector-head">
-        <strong>Panel</strong>
-        <button className="icon-button" title="Ocultar panel" onClick={onClose}>
-          ×
-        </button>
-      </header>
-      <div className="inspector-tabs" role="tablist" aria-label="Secciones del panel">
-        {(
-          [
-            ["resumen", "Resumen"],
-            ["cambios", "Cambios"],
-            ["ficheros", "Ficheros"],
-          ] as const
-        ).map(([id, label]) => (
-          <button
-            type="button"
-            key={id}
-            role="tab"
-            aria-selected={tab === id}
-            className={tab === id ? "active" : ""}
-            onClick={() => onTabChange?.(id)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+    <div className="inspector">
       {tab === "cambios" ? (
         <ChangesPanel
           client={client}
@@ -534,13 +439,13 @@ export function Inspector({
                 <div className="inspector-line">
                   <span>Contexto</span>
                   <span className="inspector-value">
-                    {contextRatio === null ? "—" : percent(contextRatio * 100)}
+                    {contextRatio === null ? "—" : formatPercent(contextRatio * 100)}
                   </span>
                 </div>
                 <Bar ratio={contextRatio} />
                 <Line
                   label="Acierto de caché"
-                  value={cacheRatio === null ? "—" : percent(cacheRatio * 100)}
+                  value={cacheRatio === null ? "—" : formatPercent(cacheRatio * 100)}
                 />
                 <Line
                   label="Tokens"
@@ -733,7 +638,7 @@ export function Inspector({
                   <div className="inspector-line">
                     <span>5 h</span>
                     <span className="inspector-value">
-                      {percent(usage.go.rolling.percent)}{" "}
+                      {formatPercent(usage.go.rolling.percent)}{" "}
                       <span className="inspector-muted">
                         {resetText(usage.go.rolling.resetsAt)}
                       </span>
@@ -747,7 +652,7 @@ export function Inspector({
                   <div className="inspector-line">
                     <span>Semanal</span>
                     <span className="inspector-value">
-                      {percent(usage.go.weekly.percent)}{" "}
+                      {formatPercent(usage.go.weekly.percent)}{" "}
                       <span className="inspector-muted">{resetText(usage.go.weekly.resetsAt)}</span>
                     </span>
                   </div>
@@ -759,7 +664,7 @@ export function Inspector({
                   <div className="inspector-line">
                     <span>Mensual</span>
                     <span className="inspector-value">
-                      {percent(usage.go.monthly.percent)}{" "}
+                      {formatPercent(usage.go.monthly.percent)}{" "}
                       <span className="inspector-muted">
                         {resetText(usage.go.monthly.resetsAt)}
                       </span>
@@ -785,8 +690,8 @@ export function Inspector({
 
           <section className="inspector-section">
             <h3>Fuentes</h3>
-            <Line label="Habilidades" value={`${enabledSkills.length}/${activeSkills.length}`} />
-            <Line label="Servidores MCP" value={`${enabledMcps.length}/${mcpNames.length}`} />
+            <Line label="Habilidades" value={`${visibleSkills.length}/${activeSkills.length}`} />
+            <Line label="Servidores MCP" value={`${visibleMcps.length}/${mcpNames.length}`} />
             <Line label="Agentes" value={String(workspace.agents.length)} />
             <Line label="Plugins" value={String(workspace.plugins.length)} />
           </section>
@@ -795,12 +700,12 @@ export function Inspector({
             <h3>
               MCP
               <span className="inspector-count">
-                {enabledMcps.length}/{mcpNames.length}
+                {visibleMcps.length}/{mcpNames.length}
               </span>
             </h3>
             {mcpNames.length === 0 && (
               <p className="inspector-empty">
-                Ningún MCP en este workspace. Se añaden desde Ajustes o desde el template.
+                Ningún MCP en este workspace. Se añaden desde Ajustes o desde el perfil.
               </p>
             )}
             {mcpNames.map((name) => mcpRow(name))}
@@ -810,12 +715,12 @@ export function Inspector({
             <h3>
               Skills
               <span className="inspector-count">
-                {enabledSkills.length}/{activeSkills.length}
+                {visibleSkills.length}/{activeSkills.length}
               </span>
             </h3>
             {activeSkills.length === 0 && (
               <p className="inspector-empty">
-                Ninguna skill en este workspace. Se añaden desde Ajustes o desde el template.
+                Ninguna skill en este workspace. Se añaden desde Ajustes o desde el perfil.
               </p>
             )}
             {activeSkills.map((skill) => skillRow(skill))}
@@ -827,9 +732,9 @@ export function Inspector({
               {resources?.app && (
                 <Line
                   label="App"
-                  value={`${bytes(resources.app.memoryBytes)} · ${
+                  value={`${formatBytes(resources.app.memoryBytes)} · ${
                     system.memoryTotalBytes > 0
-                      ? percent((resources.app.memoryBytes / system.memoryTotalBytes) * 100)
+                      ? formatPercent((resources.app.memoryBytes / system.memoryTotalBytes) * 100)
                       : "—"
                   }`}
                 />
@@ -837,19 +742,19 @@ export function Inspector({
               {resources?.workspace && (
                 <Line
                   label="opencode"
-                  value={`${bytes(resources.workspace.memoryBytes)} · ${percent(
+                  value={`${formatBytes(resources.workspace.memoryBytes)} · ${formatPercent(
                     resources.workspace.cpuPercent,
                   )} CPU`}
                 />
               )}
               <div className="inspector-line">
                 <span>CPU</span>
-                <span className="inspector-value">{percent(system.cpuPercent)}</span>
+                <span className="inspector-value">{formatPercent(system.cpuPercent)}</span>
               </div>
               <Bar ratio={system.cpuPercent / 100} />
               <Line
                 label="Memoria"
-                value={`${bytes(system.memoryUsedBytes)} / ${bytes(system.memoryTotalBytes)}`}
+                value={`${formatBytes(system.memoryUsedBytes)} / ${formatBytes(system.memoryTotalBytes)}`}
               />
               <Bar
                 ratio={
@@ -862,6 +767,6 @@ export function Inspector({
           )}
         </div>
       )}
-    </aside>
+    </div>
   );
 }

@@ -15,6 +15,8 @@ export type IssueRef = {
   number: number;
   title: string;
   url?: string | null;
+  /** Cuerpo saneado y recortado al elegir el issue; opcional en registros antiguos. */
+  body?: string | null;
 };
 
 export type Workspace = {
@@ -25,8 +27,8 @@ export type Workspace = {
   mode: WorkspaceMode;
   branch?: string | null;
   worktreePath?: string | null;
-  templateId?: string | null;
-  templateVersion?: number | null;
+  profileId?: string | null;
+  profileVersion?: number | null;
   issue?: IssueRef | null;
   mcpNames: string[];
   disabledMcps: string[];
@@ -37,9 +39,45 @@ export type Workspace = {
   plugins: AssetRef[];
   model?: string | null;
   models: string[];
+  /** Base guardada con la que se creó el worktree; para reparar `missing`. */
+  baseBranch?: string | null;
+  /** Activa la herramienta experimental `todowrite` en este workspace. */
+  experimentalTodo?: boolean;
+  /** Mete read/edit/shell/... en el catálogo de Code Mode (`full_codemode`). */
+  experimentalFullCodemode?: boolean;
+  /** Huella del contexto materializado que sirve el workspace. */
+  contextHash?: string | null;
   createdAt: number;
   updatedAt: number;
   missing?: boolean;
+  /** El perfil del repo tiene una revisión más nueva que la base congelada. */
+  profilePending?: boolean;
+};
+
+/** Contexto de opencode que ya no usa ningún workspace; candidato a GC manual. */
+export type ContextGcCandidate = {
+  hash: string;
+  root: string | null;
+  sizeBytes: number;
+  updatedAt: number;
+  staleWorkspaces: string[];
+};
+
+export type ContextGcSkip = {
+  hash: string;
+  reason: string;
+};
+
+export type ContextGcError = {
+  hash: string;
+  message: string;
+};
+
+export type ContextGcOutcome = {
+  deleted: string[];
+  skipped: ContextGcSkip[];
+  errors: ContextGcError[];
+  freedBytes: number;
 };
 
 export type Repo = {
@@ -49,11 +87,45 @@ export type Repo = {
   remote?: string | null;
   provider: string;
   mainBranch: string;
+  /** Perfil del repo: catálogo, capa AGENTS.md y agentes disponibles. */
+  profileId?: string | null;
+  /** Ficheros/dirs ignorados que hay que traer al worktree de una feature. */
+  bootstrap?: BootstrapEntry[];
   createdAt: number;
   updatedAt: number;
 };
 
-export type TemplateManifest = {
+export type BootstrapMode = "auto" | "copy" | "link" | "clone";
+
+export type BootstrapEntry = {
+  /** Ruta relativa al repo; nunca `.`, `.git` ni con `..`. */
+  path: string;
+  mode: BootstrapMode;
+  /** Si falta y es obligatorio, la feature queda `blocked`. */
+  required?: boolean;
+};
+
+/** Tipo de configuración local detectada; solo nombre y ruta, nunca contenido. */
+export type BootstrapCandidateKind = "env" | "local" | "npm" | "tool" | "override";
+
+export type BootstrapCandidate = {
+  path: string;
+  kind: BootstrapCandidateKind;
+};
+
+export type BootstrapDetection = {
+  candidates: BootstrapCandidate[];
+  /** `true` si había más de los que se devuelven. */
+  truncated: boolean;
+};
+
+/** Recorte por agente de skills y MCPs; `null`/ausente hereda toda la base. */
+export type AgentFilter = {
+  skills?: string[] | null;
+  mcps?: string[] | null;
+};
+
+export type ProfileManifest = {
   id: string;
   name: string;
   description: string;
@@ -61,12 +133,26 @@ export type TemplateManifest = {
   agents: string[];
   skills: string[];
   mcps: string[];
+  /** MCPs cuyas tools se listan directamente en vez de pasar por Code Mode. */
+  directMcps?: string[];
   commands: string[];
   plugins: string[];
   models: string[];
   model?: string | null;
   tools?: unknown;
   permissions: unknown[];
+  agentFilters?: Record<string, AgentFilter>;
+  createdAt: number;
+  updatedAt: number;
+};
+
+/** Subperfil de un target: solo añade una capa de instrucciones AGENTS.md. */
+export type Subprofile = {
+  id: string;
+  repoId?: string | null;
+  name: string;
+  instructions: string;
+  version: number;
   createdAt: number;
   updatedAt: number;
 };
@@ -76,7 +162,6 @@ export type McpInfo = {
   config: Record<string, unknown>;
   source: string;
 };
-
 export type SkillInfo = {
   id: string;
   name: string;
@@ -104,15 +189,37 @@ export type Library = {
 export type AppSettings = {
   version: number;
   worktreesRoot?: string | null;
-  defaultTemplateId?: string | null;
+  defaultProfileId?: string | null;
+  suspendInactiveContexts?: boolean;
+  contextIdleMinutes?: number;
+};
+
+export type ContextRuntimeState = "active" | "starting" | "suspended";
+
+export type ContextRuntimeInfo = {
+  contextHash: string;
+  state: ContextRuntimeState;
+  workspaces: string[];
+  features: string[];
+  baseUrl?: string | null;
+  lastActivityAt: number;
+  suspendedAt?: number | null;
+  lastResumeMs?: number | null;
+  lastFreedBytes?: number | null;
 };
 
 export type ServerInfo = {
   workspaceId: string;
+  /** Huella del contexto que sirve el proceso (puede compartirse entre workspaces). */
+  contextHash?: string;
   baseUrl: string;
   password: string;
   port: number;
   pid: number;
+  /** Modelo por defecto del contexto. */
+  model?: string | null;
+  /** Modelos que ofrece el perfil del contexto. */
+  models?: string[];
 };
 
 export type WorktreeStatus = {
@@ -144,7 +251,8 @@ export type ResourceUsage = {
 export type Bootstrap = {
   workspaces: Workspace[];
   repos: Repo[];
-  templates: TemplateManifest[];
+  profiles: ProfileManifest[];
+  subprofiles?: Subprofile[];
   settings: AppSettings;
   worktreesRoot: string;
   running: ServerInfo[];
@@ -165,7 +273,7 @@ export type CreateWorkspaceInput = {
   name: string;
   repoId?: string | null;
   projectPath?: string | null;
-  templateId?: string | null;
+  profileId?: string | null;
   mode?: WorkspaceMode;
   branch?: string | null;
   base?: string | null;

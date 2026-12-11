@@ -3,8 +3,10 @@
  * reconexión con ticket nuevo y aviso de terminal terminada. Cerrar el dock no
  * borra los PTYs; solo el cierre de pestaña o parar el workspace lo hacen.
  */
+import { useEffect, useRef } from "react";
 import type { TerminalGateway } from "../../domain/repositories/TerminalGateway";
 import type { TerminalTab } from "../../domain/terminal/terminals";
+import { useContextLease } from "../hooks/useContextLease";
 import { useTerminal } from "../hooks/useTerminal";
 import { Button } from "./ui";
 import { TerminalPane } from "./TerminalPane";
@@ -12,6 +14,7 @@ import { TerminalPane } from "./TerminalPane";
 type Props = {
   gateway: TerminalGateway;
   directory: string;
+  contextHash?: string | null;
   onClose: () => void;
 };
 
@@ -23,9 +26,24 @@ const stateLabel: Record<TerminalTab["state"], string> = {
   exited: "terminada",
 };
 
-export function TerminalDock({ gateway, directory, onClose }: Props) {
+export function TerminalDock({ gateway, directory, contextHash, onClose }: Props) {
   const terminal = useTerminal({ gateway, directory });
-  const active = terminal.tabs.find((tab) => tab.id === terminal.activeId) ?? null;
+  const { loading, error, creating, newTerminal, tabs } = terminal;
+  const active = tabs.find((tab) => tab.id === terminal.activeId) ?? null;
+  /** El autoarranque ocurre una vez por apertura del dock, no al cerrar la última pestaña. */
+  const autoStarted = useRef(false);
+  const hasLiveTerminal = tabs.some((tab) => tab.state !== "exited");
+  useEffect(() => {
+    if (autoStarted.current || loading || error || creating) return;
+    autoStarted.current = true;
+    if (!hasLiveTerminal) void newTerminal();
+  }, [loading, error, creating, newTerminal, hasLiveTerminal]);
+  useContextLease(
+    contextHash,
+    `terminal:${directory}`,
+    "terminal",
+    tabs.some((tab) => tab.state !== "exited"),
+  );
 
   return (
     <section className="terminal-dock" aria-label="Terminal del workspace">

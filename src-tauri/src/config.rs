@@ -5,8 +5,8 @@ use serde_json::{Map, Value, json};
 use walkdir::WalkDir;
 
 use crate::library;
-use crate::model::{McpInfo, SkillRef, TemplateLock, Workspace};
-use crate::templates;
+use crate::model::{McpInfo, ProfileLock, SkillRef, Workspace};
+use crate::profiles;
 
 pub fn global_config_dir() -> PathBuf {
     dirs::config_dir()
@@ -83,14 +83,28 @@ pub fn list_mcps() -> Vec<McpInfo> {
             source: "global".into(),
         })
         .collect();
-    items.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    items.sort_by_key(|a| a.name.to_lowercase());
     items
+}
+
+/// Nombre normalizado que opencode da a las tools de un servidor MCP:
+/// `<server>_<tool>`, con todo lo que no sea letra, número, `_` o `-` como `_`.
+fn normalize_mcp_name(name: &str) -> String {
+    name.chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
 }
 
 /// Config aislada del workspace antes de escribirla a disco.
 pub fn render_config(
     workspace: &Workspace,
-    lock: Option<&TemplateLock>,
+    lock: Option<&ProfileLock>,
     global: &Value,
 ) -> (Value, Vec<String>) {
     let mut warnings = Vec::new();
@@ -109,11 +123,9 @@ pub fn render_config(
             "agent",
             "commands",
             "plugins",
+            "plugin",
         ] {
             obj.remove(key);
-        }
-        if lock.is_some() {
-            obj.remove("plugin");
         }
         obj.entry("$schema")
             .or_insert_with(|| json!("https://opencode.ai/config.json"));
@@ -153,6 +165,7 @@ pub fn render_config(
             }
         }
     }
+    let server_names: Vec<String> = servers.keys().cloned().collect();
     root["mcp"] = json!({ "servers": servers });
 
     let mut skill_refs: Vec<&SkillRef> = match lock {
@@ -196,7 +209,48 @@ pub fn render_config(
     }
     root["permissions"] = Value::Array(permissions);
 
-    // El modelo por defecto del template se escribe en la config para que lo hereden
+    // Recorte por agente: la base sigue cargada en el servidor y el agente
+    // deniega lo que no le toca. No entra en la huella (ver context.rs), así que
+    // cambiar un rol no levanta otro servidor.
+    let agent_filters = lock
+        .map(|lock| lock.agent_filters.clone())
+        .unwrap_or_default();
+    if !agent_filters.is_empty() {
+        let mut agents = Map::new();
+        for (agent_id, filter) in &agent_filters {
+            let mut rules: Vec<Value> = Vec::new();
+            if let Some(skills) = &filter.skills {
+                for skill in &skill_refs {
+                    if !skills.iter().any(|id| id == &skill.id) {
+                        rules.push(json!({
+                            "action": "skill",
+                            "resource": skill.id,
+                            "effect": "deny"
+                        }));
+                    }
+                }
+            }
+            if let Some(mcps) = &filter.mcps {
+                for name in &server_names {
+                    if !mcps.iter().any(|mcp| mcp == name) {
+                        rules.push(json!({
+                            "action": format!("{}_*", normalize_mcp_name(name)),
+                            "resource": "*",
+                            "effect": "deny"
+                        }));
+                    }
+                }
+            }
+            if !rules.is_empty() {
+                agents.insert(agent_id.clone(), json!({ "permissions": rules }));
+            }
+        }
+        if !agents.is_empty() {
+            root["agents"] = Value::Object(agents);
+        }
+    }
+
+    // El modelo por defecto del perfil se escribe en la config para que lo hereden
     // los agentes que no tengan uno asignado.
     let model = match lock {
         Some(lock) => lock.model.clone().or_else(|| lock.models.first().cloned()),
@@ -210,10 +264,33 @@ pub fn render_config(
     if let Some(tools) = lock.and_then(|lock| lock.tools.clone()) {
         root["tools"] = tools;
     }
+
+    // Los flags experimentales son por workspace y opt-in: solo se escriben
+    // cuando están activos. Así un workspace existente con los flags apagados
+    // conserva su config y su huella, y no se crea un contexto nuevo al
+    // actualizar la app.
+    let flags = [
+        (workspace.experimental_todo, "todo"),
+        (workspace.experimental_full_codemode, "full_codemode"),
+    ];
+    if flags.iter().any(|(enabled, _)| *enabled) {
+        let mut experimental = root
+            .get("experimental")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        for (enabled, key) in flags {
+            if enabled {
+                experimental.insert(key.into(), Value::Bool(true));
+            }
+        }
+        root["experimental"] = Value::Object(experimental);
+    }
+
     if let Some(lock) = lock {
         let paths: Vec<String> = lock.plugins.iter().map(|p| p.path.clone()).collect();
         if !paths.is_empty() {
-            root["plugin"] = json!(paths);
+            root["plugins"] = json!(paths);
         }
     }
 
@@ -346,33 +423,98 @@ fn repo_agents_files(root: &Path) -> Vec<(String, String)> {
         .collect()
 }
 
-pub fn build_agents_md(
-    template_md: Option<&str>,
-    global_md: Option<&str>,
-    repo_files: &[(String, String)],
-    issue: Option<&crate::model::IssueRef>,
-) -> String {
+/// Capas del AGENTS.md combinado. Las capas `feature_*` se suman después de la
+/// capa del perfil correspondiente, para que una feature pueda ajustar reglas
+/// sin tocar el perfil ni los AGENTS.md reales del checkout.
+#[derive(Default)]
+pub struct AgentsLayers<'a> {
+    pub worktree_md: Option<&'a str>,
+    pub global_md: Option<&'a str>,
+    pub profile_global_md: Option<&'a str>,
+    pub feature_global_md: Option<&'a str>,
+    pub repo_md: Option<&'a str>,
+    pub feature_repo_md: Option<&'a str>,
+    pub subprofile_md: Option<&'a str>,
+    pub feature_subprofile_md: Option<&'a str>,
+    pub repo_files: &'a [(String, String)],
+    pub issue: Option<&'a crate::model::IssueRef>,
+}
+
+impl<'a> AgentsLayers<'a> {
+    pub fn from_lock(
+        lock: Option<&'a ProfileLock>,
+        global_md: Option<&'a str>,
+        repo_files: &'a [(String, String)],
+        issue: Option<&'a crate::model::IssueRef>,
+    ) -> Self {
+        Self {
+            worktree_md: lock.and_then(|lock| lock.agents_md.as_deref()),
+            global_md,
+            profile_global_md: lock.and_then(|lock| lock.global_agents_md.as_deref()),
+            feature_global_md: lock.and_then(|lock| lock.feature_global_agents_md.as_deref()),
+            repo_md: lock.and_then(|lock| lock.repo_agents_md.as_deref()),
+            feature_repo_md: lock.and_then(|lock| lock.feature_repo_agents_md.as_deref()),
+            subprofile_md: lock.and_then(|lock| lock.subprofile_agents_md.as_deref()),
+            feature_subprofile_md: lock
+                .and_then(|lock| lock.feature_subprofile_agents_md.as_deref()),
+            repo_files,
+            issue,
+        }
+    }
+}
+
+fn push_layer(sections: &mut Vec<String>, title: &str, parts: &[Option<&str>]) {
+    let text = parts
+        .iter()
+        .filter_map(|part| *part)
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    if !text.is_empty() {
+        sections.push(format!("## {title}\n\n{text}"));
+    }
+}
+
+pub fn build_agents_md(layers: AgentsLayers<'_>) -> String {
     let mut sections: Vec<String> = Vec::new();
     sections.push(
-        "# AGENTS.md combinado\n\n<!-- Generado por OpenTemplates. No editar a mano: se regenera al arrancar o al reaplicar el template. -->".into(),
+        "# AGENTS.md combinado\n\n<!-- Generado por OpenTemplates. No editar a mano: se regenera al arrancar o al reaplicar la base del worktree. -->".into(),
     );
-    if let Some(global) = global_md.filter(|text| !text.trim().is_empty()) {
-        sections.push(format!("## Instrucciones globales\n\n{}", global.trim()));
-    }
-    if let Some(template) = template_md.filter(|text| !text.trim().is_empty()) {
-        sections.push(format!(
-            "## Instrucciones del template\n\n{}",
-            template.trim()
-        ));
-    }
-    if !repo_files.is_empty() {
-        let mut part = String::from("## Instrucciones del repositorio\n");
-        for (path, content) in repo_files {
+    push_layer(
+        &mut sections,
+        "Instrucciones globales",
+        &[
+            layers.global_md,
+            layers.profile_global_md,
+            layers.feature_global_md,
+        ],
+    );
+    push_layer(
+        &mut sections,
+        "Instrucciones del worktree",
+        &[layers.worktree_md],
+    );
+    if !layers.repo_files.is_empty() {
+        let mut part = String::from("## AGENTS.md del checkout\n");
+        for (path, content) in layers.repo_files {
             part.push_str(&format!("\n### `{path}`\n\n{}\n", content.trim()));
         }
         sections.push(part.trim_end().to_string());
     }
-    if let Some(issue) = issue {
+    // Las capas del perfil y de la feature van después del checkout para que
+    // puedan ajustar las reglas del repo sin escribir sus AGENTS.md.
+    push_layer(
+        &mut sections,
+        "Instrucciones del repositorio",
+        &[layers.repo_md, layers.feature_repo_md],
+    );
+    push_layer(
+        &mut sections,
+        "Instrucciones del subperfil",
+        &[layers.subprofile_md, layers.feature_subprofile_md],
+    );
+    if let Some(issue) = layers.issue {
         let mut part = format!(
             "## Issue #{}{}\n\nLos detalles están en `ISSUE.md`, en la carpeta del workspace.",
             issue.number,
@@ -402,32 +544,44 @@ fn write_replacing(path: &Path, content: &str) -> Result<(), String> {
     fs::write(path, content).map_err(|e| format!("No se pudo escribir {}: {e}", path.display()))
 }
 
-pub struct MaterializeInput<'a> {
-    pub workspace: &'a Workspace,
-    pub workspace_dir: &'a Path,
-    pub global_dir: &'a Path,
-    pub global_config: &'a Value,
-}
-
-#[derive(Debug)]
 pub struct Materialized {
     pub config_path: PathBuf,
     pub agents_path: PathBuf,
     pub warnings: Vec<String>,
 }
 
-/// Materializa la config del workspace a partir del lock congelado (si existe)
-/// o de los campos del propio workspace (workspaces ad-hoc de la v1).
-pub fn materialize(input: MaterializeInput<'_>) -> Result<Materialized, String> {
-    let MaterializeInput {
-        workspace,
-        workspace_dir,
-        global_dir,
-        global_config,
-    } = input;
+/// Config y AGENTS.md que produce un workspace, antes de escribir nada.
+/// Separar el cálculo de la escritura permite calcular la huella del contexto
+/// y reutilizar el mismo resultado para materializar.
+pub struct Plan {
+    pub config: Value,
+    pub agents_md: String,
+    pub warnings: Vec<String>,
+    pub lock: Option<ProfileLock>,
+    pub global_dir: PathBuf,
+}
 
-    let lock = templates::read_lock(workspace_dir);
-    let (mut root, mut warnings) = render_config(workspace, lock.as_ref(), global_config);
+/// Calcula la config del workspace a partir del lock congelado (si existe) o de
+/// los campos del propio workspace (workspaces ad-hoc de la v1).
+pub fn plan(
+    workspace: &Workspace,
+    workspace_dir: &Path,
+    global_dir: &Path,
+    global_config: &Value,
+) -> Plan {
+    let lock = profiles::read_lock(workspace_dir);
+    plan_with_lock(workspace, lock, global_dir, global_config)
+}
+
+/// Igual que `plan`, pero con una selección de perfil explícita. Permite
+/// materializar un perfil concreto sin tocar el lock por defecto del workspace.
+pub fn plan_with_lock(
+    workspace: &Workspace,
+    lock: Option<ProfileLock>,
+    global_dir: &Path,
+    global_config: &Value,
+) -> Plan {
+    let (mut root, warnings) = render_config(workspace, lock.as_ref(), global_config);
 
     let allowed: Vec<String> = match &lock {
         Some(lock) => lock.skills.iter().map(|skill| skill.id.clone()).collect(),
@@ -453,11 +607,37 @@ pub fn materialize(input: MaterializeInput<'_>) -> Result<Materialized, String> 
         }
     }
 
-    let config_dir = workspace_dir.join("xdg/opencode");
+    let global_md = fs::read_to_string(global_dir.join("AGENTS.md")).ok();
+    let repo_files = repo_agents_files(Path::new(&workspace.project_path));
+    let agents_md = build_agents_md(AgentsLayers::from_lock(
+        lock.as_ref(),
+        global_md.as_deref(),
+        &repo_files,
+        workspace.issue.as_ref(),
+    ));
+
+    Plan {
+        config: root,
+        agents_md,
+        warnings,
+        lock,
+        global_dir: global_dir.to_path_buf(),
+    }
+}
+
+/// Escribe un plan ya calculado en el directorio de contexto indicado.
+pub fn write_plan(
+    workspace: &Workspace,
+    workspace_dir: &Path,
+    context_dir: &Path,
+    plan: &Plan,
+) -> Result<Materialized, String> {
+    let mut warnings = plan.warnings.clone();
+    let config_dir = context_dir.join("xdg/opencode");
     fs::create_dir_all(&config_dir)
         .map_err(|e| format!("No se pudo crear {}: {e}", config_dir.display()))?;
 
-    match &lock {
+    match &plan.lock {
         Some(lock) => {
             sync_asset_dir(&config_dir, "agents", &lock.agents, true, &mut warnings)?;
             sync_asset_dir(&config_dir, "commands", &lock.commands, true, &mut warnings)?;
@@ -465,38 +645,31 @@ pub fn materialize(input: MaterializeInput<'_>) -> Result<Materialized, String> 
         }
         None => {
             // Workspace v1/ad-hoc: conserva el comportamiento anterior.
-            ensure_symlink(&global_dir.join("agents"), &config_dir.join("agents"));
-            ensure_symlink(&global_dir.join("commands"), &config_dir.join("commands"));
-            ensure_symlink(&global_dir.join("plugins"), &config_dir.join("plugins"));
+            ensure_symlink(&plan.global_dir.join("agents"), &config_dir.join("agents"));
+            ensure_symlink(
+                &plan.global_dir.join("commands"),
+                &config_dir.join("commands"),
+            );
+            ensure_symlink(
+                &plan.global_dir.join("plugins"),
+                &config_dir.join("plugins"),
+            );
         }
     }
 
     if let Some(issue) = &workspace.issue {
-        let mut text = format!("# Issue #{}", issue.number);
-        if !issue.title.is_empty() {
-            text.push_str(&format!(" — {}", issue.title));
-        }
-        if let Some(url) = issue.url.as_deref().filter(|url| !url.is_empty()) {
-            text.push_str(&format!("\n\n{url}"));
-        }
-        text.push('\n');
-        fs::write(workspace_dir.join("ISSUE.md"), text)
-            .map_err(|e| format!("No se pudo escribir ISSUE.md: {e}"))?;
+        fs::write(
+            workspace_dir.join("ISSUE.md"),
+            crate::issue::markdown(issue),
+        )
+        .map_err(|e| format!("No se pudo escribir ISSUE.md: {e}"))?;
     }
 
-    let global_md = fs::read_to_string(global_dir.join("AGENTS.md")).ok();
-    let repo_files = repo_agents_files(Path::new(&workspace.project_path));
-    let combined = build_agents_md(
-        lock.as_ref().and_then(|lock| lock.agents_md.as_deref()),
-        global_md.as_deref(),
-        &repo_files,
-        workspace.issue.as_ref(),
-    );
     let agents_path = config_dir.join("AGENTS.md");
-    write_replacing(&agents_path, &combined)?;
+    write_replacing(&agents_path, &plan.agents_md)?;
 
     let config_path = config_dir.join("opencode.json");
-    let pretty = serde_json::to_string_pretty(&root)
+    let pretty = serde_json::to_string_pretty(&plan.config)
         .map_err(|e| format!("No se pudo serializar la config: {e}"))?;
     let tmp = config_dir.join(".opencode.json.tmp");
     fs::write(&tmp, pretty).map_err(|e| format!("No se pudo escribir {}: {e}", tmp.display()))?;
@@ -512,7 +685,7 @@ pub fn materialize(input: MaterializeInput<'_>) -> Result<Materialized, String> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{AssetRef, IssueRef, SkillRef, WorkspaceMode};
+    use crate::model::{AgentFilter, AssetRef, IssueRef, SkillRef, WorkspaceMode};
     use std::collections::BTreeMap;
 
     fn temp_dir(label: &str) -> PathBuf {
@@ -587,6 +760,47 @@ mod tests {
     }
 
     #[test]
+    fn writes_the_experimental_todo_flag_per_workspace() {
+        let global = json!({
+            "experimental": {
+                "artifacts": true
+            }
+        });
+
+        let (config, _) = render_config(&workspace(), None, &global);
+        assert!(config["experimental"].get("todo").is_none());
+        assert_eq!(config["experimental"]["artifacts"], true);
+
+        // Apagado con una global sin `experimental` no añade la clave: la
+        // huella de un workspace existente no cambia.
+        let (without_experimental, _) = render_config(&workspace(), None, &json!({}));
+        assert!(without_experimental.get("experimental").is_none());
+
+        let mut enabled = workspace();
+        enabled.experimental_todo = true;
+        let (config, _) = render_config(&enabled, None, &global);
+        assert_eq!(config["experimental"]["todo"], true);
+        assert_eq!(config["experimental"]["artifacts"], true);
+    }
+
+    #[test]
+    fn writes_the_full_codemode_flag_per_workspace() {
+        let (config, _) = render_config(&workspace(), None, &json!({}));
+        assert!(config.get("experimental").is_none());
+
+        let mut enabled = workspace();
+        enabled.experimental_full_codemode = true;
+        let (config, _) = render_config(
+            &enabled,
+            None,
+            &json!({ "experimental": { "artifacts": true } }),
+        );
+        assert_eq!(config["experimental"]["full_codemode"], true);
+        assert_eq!(config["experimental"]["artifacts"], true);
+        assert!(config["experimental"].get("todo").is_none());
+    }
+
+    #[test]
     fn disables_items_without_removing_them() {
         let global = json!({
             "mcp": {
@@ -627,20 +841,25 @@ mod tests {
 
     #[test]
     fn uses_the_frozen_lock_for_mcps_skills_and_assets() {
-        let lock = TemplateLock {
-            template_id: Some("backend".into()),
-            template_version: Some(4),
+        let lock = ProfileLock {
+            profile_id: Some("backend".into()),
+            profile_version: Some(4),
+            repo_profile_revision: Some(4),
+            repo_agents_md: Some("repo template".into()),
+            subprofile_id: None,
+            subprofile_version: None,
+            subprofile_agents_md: None,
             frozen_at: 0,
             agents: vec![AssetRef {
                 id: "reviewer".into(),
                 path: "/tpl/agents/reviewer.md".into(),
-                source: "template".into(),
+                source: "profile".into(),
             }],
             commands: vec![],
             plugins: vec![AssetRef {
                 id: "guard".into(),
                 path: "/tpl/plugins/guard.ts".into(),
-                source: "template".into(),
+                source: "profile".into(),
             }],
             skills: vec![SkillRef {
                 id: "testing".into(),
@@ -648,13 +867,22 @@ mod tests {
             }],
             mcps: BTreeMap::from([(
                 "frozen".to_string(),
-                json!({ "type": "remote", "url": "https://frozen.example" }),
+                json!({
+                    "type": "remote",
+                    "url": "https://frozen.example",
+                    "codemode": false
+                }),
             )]),
             models: vec!["frozen/model".into()],
             model: Some("frozen/model".into()),
             tools: Some(json!({ "bash": false })),
-            permissions: vec![json!({ "action": "edit", "resource": "*", "effect": "deny" })],
+            permissions: vec![
+                json!({ "action": "edit", "resource": "*", "effect": "deny" }),
+                json!({ "action": "execute", "resource": "*", "effect": "deny" }),
+            ],
+            agent_filters: BTreeMap::new(),
             agents_md: Some("template".into()),
+            ..ProfileLock::default()
         };
         let global = json!({
             "mcp": { "servers": { "unused": { "type": "local", "command": ["x"] } } },
@@ -665,24 +893,110 @@ mod tests {
 
         assert!(warnings.is_empty());
         assert!(config["mcp"]["servers"].get("frozen").is_some());
+        assert_eq!(config["mcp"]["servers"]["frozen"]["codemode"], json!(false));
         assert!(config["mcp"]["servers"].get("unused").is_none());
         assert_eq!(config["model"], "frozen/model");
         assert_eq!(config["tools"]["bash"], false);
         assert_eq!(config["skills"], json!(["/tpl/skills"]));
-        assert_eq!(config["plugin"], json!(["/tpl/plugins/guard.ts"]));
+        assert_eq!(config["plugins"], json!(["/tpl/plugins/guard.ts"]));
         let permissions = config["permissions"].as_array().unwrap();
         assert!(
             permissions
                 .iter()
                 .any(|rule| rule["action"] == "edit" && rule["effect"] == "deny")
         );
+        assert!(permissions.iter().any(|rule| {
+            rule["action"] == "execute" && rule["resource"] == "*" && rule["effect"] == "deny"
+        }));
+    }
+
+    #[test]
+    fn agent_filters_deny_the_rest_without_changing_the_base() {
+        let mut lock = ProfileLock {
+            skills: vec![
+                SkillRef {
+                    id: "testing".into(),
+                    path: "/tpl/skills/testing".into(),
+                },
+                SkillRef {
+                    id: "clean-architecture".into(),
+                    path: "/tpl/skills/clean".into(),
+                },
+            ],
+            mcps: BTreeMap::from([
+                (
+                    "postgres".to_string(),
+                    json!({ "type": "local", "command": ["pg"] }),
+                ),
+                (
+                    "context-mode".to_string(),
+                    json!({ "type": "local", "command": ["cm"] }),
+                ),
+            ]),
+            ..ProfileLock::default()
+        };
+        lock.agent_filters = BTreeMap::from([
+            (
+                "backend".to_string(),
+                AgentFilter {
+                    skills: Some(vec!["testing".into()]),
+                    mcps: Some(vec!["postgres".into()]),
+                },
+            ),
+            (
+                "planner".to_string(),
+                AgentFilter {
+                    skills: Some(vec!["clean-architecture".into()]),
+                    mcps: Some(vec![]),
+                },
+            ),
+        ]);
+
+        let (config, _) = render_config(&workspace(), Some(&lock), &json!({}));
+
+        // La base sigue entera en el servidor: no se filtran servidores ni skills.
+        assert!(config["mcp"]["servers"].get("postgres").is_some());
+        assert!(config["mcp"]["servers"].get("context-mode").is_some());
+
+        let backend = config["agents"]["backend"]["permissions"]
+            .as_array()
+            .unwrap();
+        assert!(backend.iter().any(|rule| {
+            rule["action"] == "skill"
+                && rule["resource"] == "clean-architecture"
+                && rule["effect"] == "deny"
+        }));
+        assert!(
+            !backend
+                .iter()
+                .any(|rule| { rule["action"] == "skill" && rule["resource"] == "testing" })
+        );
+        assert!(backend.iter().any(|rule| {
+            rule["action"] == "context-mode_*"
+                && rule["resource"] == "*"
+                && rule["effect"] == "deny"
+        }));
+        assert!(!backend.iter().any(|rule| rule["action"] == "postgres_*"));
+
+        let planner = config["agents"]["planner"]["permissions"]
+            .as_array()
+            .unwrap();
+        assert!(planner.iter().any(|rule| {
+            rule["action"] == "skill" && rule["resource"] == "testing" && rule["effect"] == "deny"
+        }));
+        assert!(planner.iter().any(|rule| rule["action"] == "postgres_*"));
+        assert!(
+            planner
+                .iter()
+                .any(|rule| rule["action"] == "context-mode_*")
+        );
     }
 
     #[test]
     fn default_model_applies_when_the_agent_has_none() {
-        let lock = TemplateLock {
+        let lock = ProfileLock {
             models: vec!["first/model".into(), "second/model".into()],
-            ..TemplateLock::default()
+            ..ProfileLock::default()
         };
         let global = json!({});
 
@@ -690,7 +1004,7 @@ mod tests {
 
         assert_eq!(config["model"], "first/model");
 
-        let with_default = TemplateLock {
+        let with_default = ProfileLock {
             model: Some("second/model".into()),
             ..lock
         };
@@ -704,19 +1018,36 @@ mod tests {
             number: 12,
             title: "Login roto".into(),
             url: Some("https://github.com/acme/app/issues/12".into()),
+            body: None,
         };
-        let text = build_agents_md(
-            Some("TEMPLATE_MARK"),
-            Some("GLOBAL_MARK"),
-            &[("AGENTS.md".into(), "REPO_MARK".into())],
-            Some(&issue),
-        );
+        let text = build_agents_md(AgentsLayers {
+            worktree_md: Some("TEMPLATE_MARK"),
+            global_md: Some("GLOBAL_MARK"),
+            profile_global_md: Some("PROFILE_GLOBAL_MARK"),
+            feature_global_md: Some("FEATURE_GLOBAL_MARK"),
+            repo_md: Some("REPO_PROFILE_MARK"),
+            feature_repo_md: Some("FEATURE_REPO_MARK"),
+            subprofile_md: Some("SUBPROFILE_MARK"),
+            feature_subprofile_md: Some("FEATURE_SUBPROFILE_MARK"),
+            repo_files: &[("AGENTS.md".into(), "CHECKOUT_MARK".into())],
+            issue: Some(&issue),
+        });
 
         let global_at = text.find("GLOBAL_MARK").unwrap();
+        let profile_global_at = text.find("PROFILE_GLOBAL_MARK").unwrap();
+        let feature_global_at = text.find("FEATURE_GLOBAL_MARK").unwrap();
         let template_at = text.find("TEMPLATE_MARK").unwrap();
-        let repo_at = text.find("REPO_MARK").unwrap();
+        let repo_profile_at = text.find("REPO_PROFILE_MARK").unwrap();
+        let feature_repo_at = text.find("FEATURE_REPO_MARK").unwrap();
+        let subprofile_at = text.find("SUBPROFILE_MARK").unwrap();
+        let feature_subprofile_at = text.find("FEATURE_SUBPROFILE_MARK").unwrap();
+        let repo_at = text.find("CHECKOUT_MARK").unwrap();
         let issue_at = text.find("Issue #12").unwrap();
-        assert!(global_at < template_at && template_at < repo_at && repo_at < issue_at);
+        assert!(global_at < profile_global_at && profile_global_at < feature_global_at);
+        assert!(feature_global_at < template_at && template_at < repo_at);
+        assert!(repo_at < repo_profile_at && repo_profile_at < feature_repo_at);
+        assert!(feature_repo_at < subprofile_at && subprofile_at < feature_subprofile_at);
+        assert!(feature_subprofile_at < issue_at);
     }
 
     #[test]
@@ -724,7 +1055,7 @@ mod tests {
         let root = temp_dir("materialize");
         let global_dir = root.join("global");
         let workspace_dir = root.join("ws");
-        let templates_root = root.join("templates");
+        let profiles_root = root.join("profiles");
         let project = root.join("project");
         for dir in [&global_dir, &workspace_dir, &project] {
             fs::create_dir_all(dir).unwrap();
@@ -738,26 +1069,31 @@ mod tests {
         std::os::unix::fs::symlink(global_dir.join("AGENTS.md"), config_dir.join("AGENTS.md"))
             .unwrap();
 
-        let agent_file = templates_root.join("backend/agents/reviewer.md");
-        let plugin_file = templates_root.join("backend/plugins/guard.ts");
+        let agent_file = profiles_root.join("backend/agents/reviewer.md");
+        let plugin_file = profiles_root.join("backend/plugins/guard.ts");
         fs::create_dir_all(agent_file.parent().unwrap()).unwrap();
         fs::create_dir_all(plugin_file.parent().unwrap()).unwrap();
         fs::write(&agent_file, "# reviewer").unwrap();
         fs::write(&plugin_file, "export {}").unwrap();
-        let lock = TemplateLock {
-            template_id: Some("backend".into()),
-            template_version: Some(1),
+        let lock = ProfileLock {
+            profile_id: Some("backend".into()),
+            profile_version: Some(1),
+            repo_profile_revision: Some(1),
+            repo_agents_md: Some("instrucciones del perfil".into()),
+            subprofile_id: None,
+            subprofile_version: None,
+            subprofile_agents_md: None,
             frozen_at: 0,
             agents: vec![AssetRef {
                 id: "reviewer".into(),
                 path: agent_file.to_string_lossy().to_string(),
-                source: "template".into(),
+                source: "profile".into(),
             }],
             commands: vec![],
             plugins: vec![AssetRef {
                 id: "guard".into(),
                 path: plugin_file.to_string_lossy().to_string(),
-                source: "template".into(),
+                source: "profile".into(),
             }],
             skills: vec![],
             mcps: BTreeMap::new(),
@@ -765,9 +1101,11 @@ mod tests {
             model: None,
             tools: None,
             permissions: vec![],
-            agents_md: Some("instrucciones del template".into()),
+            agent_filters: BTreeMap::new(),
+            agents_md: None,
+            ..ProfileLock::default()
         };
-        templates::write_lock(&workspace_dir, &lock).unwrap();
+        profiles::write_lock(&workspace_dir, &lock).unwrap();
 
         let workspace = Workspace {
             project_path: project.to_string_lossy().to_string(),
@@ -775,13 +1113,8 @@ mod tests {
         };
         let global_config = json!({ "permissions": [] });
 
-        let materialized = materialize(MaterializeInput {
-            workspace: &workspace,
-            workspace_dir: &workspace_dir,
-            global_dir: &global_dir,
-            global_config: &global_config,
-        })
-        .unwrap();
+        let plan = plan(&workspace, &workspace_dir, &global_dir, &global_config);
+        let materialized = write_plan(&workspace, &workspace_dir, &workspace_dir, &plan).unwrap();
 
         // El AGENTS.md global no se toca, aunque antes fuera un symlink.
         assert_eq!(
@@ -792,7 +1125,7 @@ mod tests {
         assert!(!meta.file_type().is_symlink());
         let combined = fs::read_to_string(&materialized.agents_path).unwrap();
         assert!(combined.contains("global original"));
-        assert!(combined.contains("instrucciones del template"));
+        assert!(combined.contains("instrucciones del perfil"));
         assert!(combined.contains("instrucciones del repo"));
 
         assert!(config_dir.join("agents/reviewer.md").is_file());

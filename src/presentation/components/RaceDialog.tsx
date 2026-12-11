@@ -3,13 +3,14 @@
  * workspace, agente opcional y worktree por corrida. Muestra el coste estimado
  * cuando el catálogo trae precios.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import type { AgentOption, ModelOption } from "../../domain/chat/selection";
 import type { SelectOptionGroup } from "./ui/Select";
 import { estimateRaceCost, MAX_RACE_RUNS, MIN_RACE_RUNS } from "../../domain/race/races";
 import { formatCost } from "../../domain/chat/usage";
 import { ModelInfoCard } from "./ModelInfoCard";
 import { Button, Select } from "./ui";
+import { Modal } from "./ui/Modal";
 import { AsyncMultiSearchableSelect } from "./ui";
 
 export type RaceLaunchDraft = {
@@ -43,14 +44,12 @@ export function RaceDialog({
   const [prompt, setPrompt] = useState("");
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
   const [agent, setAgent] = useState("");
-  const [useWorktrees, setUseWorktrees] = useState(worktreesAvailable);
+  // El catálogo puede resolverse después de abrir el diálogo. Mientras el
+  // usuario no toque la casilla, el valor deriva de la disponibilidad; en cuanto
+  // la toca, su elección manda (sin un efecto que la sobrescriba).
+  const [useWorktreesOverride, setUseWorktreesOverride] = useState<boolean | null>(null);
+  const useWorktrees = useWorktreesOverride ?? worktreesAvailable;
   const [formError, setFormError] = useState<string | null>(null);
-
-  // El catálogo puede resolverse después de abrir el diálogo: activa el
-  // worktree por defecto en cuanto se sabe que está disponible.
-  useEffect(() => {
-    if (worktreesAvailable) setUseWorktrees(true);
-  }, [worktreesAvailable]);
 
   const selected = useMemo(
     () =>
@@ -97,7 +96,7 @@ export function RaceDialog({
   function selectModels(values: string[]) {
     if (values.length > MAX_RACE_RUNS) {
       setSelectedKeys(values.slice(0, MAX_RACE_RUNS));
-      setFormError(`Como mucho ${MAX_RACE_RUNS} modelos por carrera.`);
+      setFormError(`Como mucho ${MAX_RACE_RUNS} modelos por arena.`);
       return;
     }
     setFormError(null);
@@ -126,123 +125,15 @@ export function RaceDialog({
       : "Cada corrida se ejecuta en su propio árbol de trabajo, ramificado desde la rama actual.";
 
   return (
-    <div
-      className="modal-backdrop"
-      role="presentation"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <dialog open className="modal race-dialog" aria-labelledby="race-dialog-title">
-        <header className="modal-head">
-          <div>
-            <h2 id="race-dialog-title">Nueva carrera</h2>
-            <p className="muted small-text">
-              El mismo encargo a varios modelos a la vez. Después compara y quédate con uno.
-            </p>
-          </div>
-          <button type="button" className="ghost" aria-label="Cerrar" onClick={onClose}>
-            ×
-          </button>
-        </header>
-
-        <div className="modal-body race-body">
-          <label className="field" htmlFor="race-prompt">
-            <span>Encargo</span>
-            <textarea
-              id="race-prompt"
-              className="text-input race-prompt"
-              rows={4}
-              autoFocus
-              value={prompt}
-              placeholder="Por ejemplo: añade validación al formulario de alta y tests para los casos límite"
-              aria-label="Encargo"
-              onChange={(event) => setPrompt(event.target.value)}
-            />
-          </label>
-
-          <div className="field">
-            <span id="race-models-label">
-              Modelos ({MIN_RACE_RUNS}–{MAX_RACE_RUNS})
-            </span>
-            <AsyncMultiSearchableSelect
-              aria-label="Modelos de la carrera"
-              aria-labelledby="race-models-label"
-              value={selectedKeys}
-              options={modelGroups}
-              placeholder={
-                models.length === 0 ? "Cargando modelos…" : "Buscar modelos para la carrera…"
-              }
-              disabled={models.length === 0}
-              onValueChange={selectModels}
-            />
-            <span className="field-hint">
-              {selectedKeys.length === 0
-                ? `Elige al menos ${MIN_RACE_RUNS} modelos.`
-                : `${selectedKeys.length} de ${MAX_RACE_RUNS} seleccionados.`}
-            </span>
-          </div>
-
-          <div className="field">
-            <span id="race-agent-label">Agente</span>
-            <Select
-              aria-label="Agente de la carrera"
-              aria-labelledby="race-agent-label"
-              value={agent}
-              options={agentOptions}
-              placeholder="El del workspace"
-              onValueChange={setAgent}
-            />
-          </div>
-
-          <label className="check race-worktrees">
-            <input
-              type="checkbox"
-              checked={useWorktrees && worktreesAvailable}
-              disabled={!worktreesAvailable}
-              onChange={(event) => setUseWorktrees(event.target.checked)}
-            />
-            <span className="check-main">
-              <span className="check-title">Un worktree por corrida</span>
-              <span className="check-sub">{worktreeHint}</span>
-            </span>
-          </label>
-
-          {selected.length > 0 && (
-            <div className="race-estimate" aria-live="polite">
-              <span className="race-estimate-label">Coste estimado</span>
-              {estimate.total !== null ? (
-                <strong>{formatCost(estimate.total)}</strong>
-              ) : (
-                <strong className="muted">sin precios en el catálogo</strong>
-              )}
-              <span className="muted small-text">
-                {estimate.total !== null
-                  ? "estimación por prompt y 1.200 tokens de salida por corrida; el coste real puede variar"
-                  : "alguno de los modelos elegidos no publica precio"}
-              </span>
-              {estimate.total !== null && (
-                <span className="race-estimate-runs">
-                  {estimate.perRun
-                    .map(
-                      (value, index) =>
-                        `${selected[index]?.name ?? "modelo"}: ${formatCost(value ?? 0)}`,
-                    )
-                    .join(" · ")}
-                </span>
-              )}
-            </div>
-          )}
-
-          {catalogError && <p className="inline-error">Catálogo: {catalogError}</p>}
-          {(formError || error) && (
-            <p className="inline-error" role="alert">
-              {formError ?? error}
-            </p>
-          )}
-        </div>
-
-        <footer className="modal-foot">
+    <Modal
+      title="Nueva arena"
+      description="El mismo encargo a varios modelos a la vez. Después compara y quédate con uno."
+      titleId="race-dialog-title"
+      className="race-dialog"
+      bodyClassName="race-body"
+      onClose={onClose}
+      footer={
+        <>
           <span className="muted small-text">
             {tooFew && prompt.trim()
               ? `Faltan modelos: ${MIN_RACE_RUNS - selectedKeys.length}.`
@@ -251,11 +142,102 @@ export function RaceDialog({
           <span className="row">
             <Button onClick={onClose}>Cancelar</Button>
             <Button variant="primary" onClick={launch} disabled={!valid}>
-              Lanzar carrera
+              Lanzar arena
             </Button>
           </span>
-        </footer>
-      </dialog>
-    </div>
+        </>
+      }
+    >
+      <label className="field" htmlFor="race-prompt">
+        <span>Encargo</span>
+        <textarea
+          id="race-prompt"
+          className="text-input race-prompt"
+          rows={4}
+          autoFocus
+          value={prompt}
+          placeholder="Por ejemplo: añade validación al formulario de alta y tests para los casos límite"
+          aria-label="Encargo"
+          onChange={(event) => setPrompt(event.target.value)}
+        />
+      </label>
+
+      <div className="field">
+        <span>
+          Modelos ({MIN_RACE_RUNS}–{MAX_RACE_RUNS})
+        </span>
+        <AsyncMultiSearchableSelect
+          aria-label="Modelos de la arena"
+          value={selectedKeys}
+          options={modelGroups}
+          placeholder={models.length === 0 ? "Cargando modelos…" : "Buscar modelos para la arena…"}
+          disabled={models.length === 0}
+          onValueChange={selectModels}
+        />
+        <span className="field-hint">
+          {selectedKeys.length === 0
+            ? `Elige al menos ${MIN_RACE_RUNS} modelos.`
+            : `${selectedKeys.length} de ${MAX_RACE_RUNS} seleccionados.`}
+        </span>
+      </div>
+
+      <div className="field">
+        <span>Agente</span>
+        <Select
+          aria-label="Agente de la arena"
+          value={agent}
+          options={agentOptions}
+          placeholder="El del workspace"
+          onValueChange={setAgent}
+        />
+      </div>
+
+      <label className="check race-worktrees">
+        <input
+          type="checkbox"
+          checked={useWorktrees && worktreesAvailable}
+          disabled={!worktreesAvailable}
+          aria-label="Un worktree por corrida"
+          onChange={(event) => setUseWorktreesOverride(event.target.checked)}
+        />
+        <span className="check-main">
+          <span className="check-title">Un worktree por corrida</span>
+          <span className="check-sub">{worktreeHint}</span>
+        </span>
+      </label>
+
+      {selected.length > 0 && (
+        <div className="race-estimate" aria-live="polite">
+          <span className="race-estimate-label">Coste estimado</span>
+          {estimate.total !== null ? (
+            <strong>{formatCost(estimate.total)}</strong>
+          ) : (
+            <strong className="muted">sin precios en el catálogo</strong>
+          )}
+          <span className="muted small-text">
+            {estimate.total !== null
+              ? "estimación por prompt y 1.200 tokens de salida por corrida; el coste real puede variar"
+              : "alguno de los modelos elegidos no publica precio"}
+          </span>
+          {estimate.total !== null && (
+            <span className="race-estimate-runs">
+              {estimate.perRun
+                .map(
+                  (value, index) =>
+                    `${selected[index]?.name ?? "modelo"}: ${formatCost(value ?? 0)}`,
+                )
+                .join(" · ")}
+            </span>
+          )}
+        </div>
+      )}
+
+      {catalogError && <p className="inline-error">Catálogo: {catalogError}</p>}
+      {(formError || error) && (
+        <p className="inline-error" role="alert">
+          {formError ?? error}
+        </p>
+      )}
+    </Modal>
   );
 }

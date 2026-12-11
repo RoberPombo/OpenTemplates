@@ -37,7 +37,8 @@ export function createChatGateway(server: ServerInfo): ChatServer {
 
   return {
     session: {
-      create: (input) => sdk.session.create(input),
+      // La metadata es opaca para el dominio; el SDK la tipa como JSON.
+      create: (input) => sdk.session.create(input as Parameters<typeof sdk.session.create>[0]),
       get: async (input) => {
         const session = await sdk.session.get(input);
         return {
@@ -46,6 +47,8 @@ export function createChatGateway(server: ServerInfo): ChatServer {
           tokens: { input: session.tokens?.input ?? 0, output: session.tokens?.output ?? 0 },
           outcome: session.outcome ?? null,
           idle: session.time?.idle !== undefined,
+          agent: session.agent ?? null,
+          metadata: session.metadata ?? null,
         };
       },
       diff: async (input) => ({
@@ -85,9 +88,13 @@ export function createChatGateway(server: ServerInfo): ChatServer {
       }),
     },
     message: {
-      list: async (input) => ({
-        data: toSessionMessages((await sdk.message.list(input)).data),
-      }),
+      list: async (input) => {
+        const response = await sdk.message.list(input);
+        return {
+          data: toSessionMessages(response.data),
+          cursor: response.cursor,
+        };
+      },
     },
     project: {
       list: async () => ({

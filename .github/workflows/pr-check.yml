@@ -18,7 +18,9 @@ jobs:
     # base repo, so a guard there filters nothing. Fork PRs need maintainer
     # approval from GitHub and then run this job with a read-only token, no
     # secrets and SHA-pinned actions. Do not gate it on the head repo either.
-    runs-on: ubuntu-latest
+    # Fijar runner: `ubuntu-latest` migró a 26.04 donde no están
+    # libwebkit2gtk-4.1-dev/libappindicator3-dev/librsvg2-dev. 24.04 los trae.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - name: Checkout
@@ -27,14 +29,14 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.19.0
 
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
-          version: 10.24.0
+          version: 12.26.0
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # stable
@@ -54,11 +56,17 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Check architecture layers
+        run: pnpm run check:layers
+
       - name: Typecheck, lint, format and tests
         run: pnpm run check
 
       - name: Build frontend
         run: pnpm run build
+
+      - name: Check frontend bundle budget
+        run: pnpm run check:bundle
 
       - name: Rust tests
         working-directory: src-tauri
