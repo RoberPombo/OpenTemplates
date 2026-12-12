@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.3](https://github.com/RoberPombo/OpenTemplates/compare/v0.2.2...v0.2.3) (2026-12-11)
+
+
+### Chores
+
+* promote develop to main ([#144](https://github.com/RoberPombo/OpenTemplates/issues/144)) ([365b6b6](https://github.com/RoberPombo/OpenTemplates/commit/365b6b69d1d9fefaec7f3cfc249303bba08a506a))
+
 ## [0.2.2](https://github.com/RoberPombo/OpenTemplates/compare/v0.2.1...v0.2.2) (2026-11-24)
 
 
