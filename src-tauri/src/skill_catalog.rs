@@ -21,7 +21,10 @@ use crate::process::execute;
 use crate::state::AppState;
 
 const STORE_FILE: &str = "skill-catalogs.json";
-const STORE_VERSION: u32 = 1;
+/// v2 sustituye la fuente `openai/skills` (deprecada) por `openai/plugins`.
+const STORE_VERSION: u32 = 2;
+/// Subcarpeta de `openai/plugins` donde viven las skills: `plugins/<plugin>/skills/<skill>`.
+const PLUGINS_SUBPATH: &str = "plugins";
 const MAX_SOURCES: usize = 50;
 const MAX_SOURCE_NAME: usize = 120;
 const MAX_SCAN_DEPTH: usize = 4;
@@ -83,22 +86,78 @@ fn now_seconds() -> u64 {
         .as_secs()
 }
 
+/// Fuentes que se siembran en la primera lectura del store.
+///
+/// `openai/skills` está deprecado: sus skills viven ahora dentro de plugins
+/// (`plugins/<plugin>/skills/<skill>`), de ahí la subcarpeta. Escanear ese repo
+/// entero no encuentra nada porque las carpetas quedan a cinco niveles.
 fn default_sources() -> Vec<SkillCatalogSource> {
     let now = now_seconds();
     [
-        ("openai", "OpenAI Skills", "openai/skills"),
-        ("anthropics", "Anthropic Skills", "anthropics/skills"),
-        ("cloudflare", "Cloudflare Skills", "cloudflare/skills"),
+        (
+            "openai-plugins",
+            "OpenAI Plugins",
+            "openai/plugins",
+            Some(PLUGINS_SUBPATH),
+        ),
+        ("anthropics", "Anthropic Skills", "anthropics/skills", None),
+        ("cloudflare", "Cloudflare Skills", "cloudflare/skills", None),
     ]
     .into_iter()
-    .map(|(id, name, repo)| SkillCatalogSource {
+    .map(|(id, name, repo, subpath)| SkillCatalogSource {
         id: id.into(),
         name: name.into(),
         repo: repo.into(),
-        subpath: None,
+        subpath: subpath.map(str::to_string),
         added_at: now,
     })
     .collect()
+}
+
+/// Id de fuente libre a partir de una base (`openai-plugins`, `openai-plugins-2`…).
+fn free_source_id(base: &str, sources: &[SkillCatalogSource]) -> String {
+    let used: HashSet<&str> = sources.iter().map(|source| source.id.as_str()).collect();
+    if !used.contains(base) {
+        return base.to_string();
+    }
+    let mut suffix = 2;
+    loop {
+        let candidate = format!("{base}-{suffix}");
+        if !used.contains(candidate.as_str()) {
+            return candidate;
+        }
+        suffix += 1;
+    }
+}
+
+/// Cambia la fuente por defecto retirada (`openai/skills`) por la de plugins en
+/// el sitio que ocupaba, conservando el resto de fuentes tal cual.
+fn migrate_legacy_default_sources(sources: &mut Vec<SkillCatalogSource>) {
+    let Some(index) = sources.iter().position(|source| {
+        source.repo.eq_ignore_ascii_case("openai/skills") && source.subpath.is_none()
+    }) else {
+        return;
+    };
+    let added_at = sources[index].added_at;
+    sources.remove(index);
+    let duplicated = sources.iter().any(|source| {
+        source.repo.eq_ignore_ascii_case("openai/plugins")
+            && source.subpath.as_deref() == Some(PLUGINS_SUBPATH)
+    });
+    if duplicated {
+        return;
+    }
+    let id = free_source_id("openai-plugins", sources);
+    sources.insert(
+        index.min(sources.len()),
+        SkillCatalogSource {
+            id,
+            name: "OpenAI Plugins".into(),
+            repo: "openai/plugins".into(),
+            subpath: Some(PLUGINS_SUBPATH.into()),
+            added_at,
+        },
+    );
 }
 
 fn is_safe_id(id: &str) -> bool {
@@ -231,8 +290,14 @@ pub fn load_sources(data_dir: &Path) -> Result<Vec<SkillCatalogSource>, String> 
         .map_err(|error| format!("No se pudo leer {}: {error}", path.display()))?;
     let store: SourceStore = serde_json::from_str(&raw)
         .map_err(|error| format!("El catálogo de skills no es válido: {error}"))?;
-    validate_sources(&store.sources)?;
-    Ok(store.sources)
+    let mut sources = store.sources;
+    if store.version < STORE_VERSION {
+        migrate_legacy_default_sources(&mut sources);
+        write_sources(data_dir, &sources)?;
+        return Ok(sources);
+    }
+    validate_sources(&sources)?;
+    Ok(sources)
 }
 
 fn write_sources(data_dir: &Path, sources: &[SkillCatalogSource]) -> Result<(), String> {
@@ -736,7 +801,9 @@ mod tests {
         let dir = temp_root("fuentes");
         let sources = load_sources(&dir).unwrap();
         assert_eq!(sources.len(), 3);
-        assert_eq!(sources[0].repo, "openai/skills");
+        assert_eq!(sources[0].repo, "openai/plugins");
+        assert_eq!(sources[0].subpath.as_deref(), Some("plugins"));
+        assert!(sources.iter().all(|source| source.repo != "openai/skills"));
         assert!(dir.join(STORE_FILE).exists());
         // Segunda lectura: no duplica ni reescribe las añadidas.
         let mut custom = sources.clone();
@@ -749,6 +816,71 @@ mod tests {
         });
         save_sources(&dir, &custom).unwrap();
         assert_eq!(load_sources(&dir).unwrap().len(), 4);
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn migra_la_fuente_openai_deprecada_sin_tocar_el_resto() {
+        let dir = temp_root("migracion");
+        let legacy = SourceStore {
+            version: 1,
+            sources: vec![
+                SkillCatalogSource {
+                    id: "openai".into(),
+                    name: "OpenAI Skills".into(),
+                    repo: "openai/skills".into(),
+                    subpath: None,
+                    added_at: 1,
+                },
+                SkillCatalogSource {
+                    id: "anthropics".into(),
+                    name: "Anthropic Skills".into(),
+                    repo: "anthropics/skills".into(),
+                    subpath: None,
+                    added_at: 1,
+                },
+                SkillCatalogSource {
+                    id: "mia".into(),
+                    name: "Mía".into(),
+                    repo: "yo/skills".into(),
+                    subpath: None,
+                    added_at: 2,
+                },
+            ],
+        };
+        crate::store::write_json(&dir, STORE_FILE, &legacy).unwrap();
+
+        let sources = load_sources(&dir).unwrap();
+        assert_eq!(sources.len(), 3);
+        assert!(sources.iter().all(|source| source.repo != "openai/skills"));
+        assert_eq!(sources[0].repo, "openai/plugins");
+        assert_eq!(sources[0].subpath.as_deref(), Some("plugins"));
+        assert_eq!(sources[0].added_at, 1, "conserva la antigüedad del sitio");
+        assert_eq!(sources[1].id, "anthropics");
+        assert_eq!(sources[2].id, "mia");
+        // Ya migrado en disco: la segunda lectura no vuelve a añadir nada.
+        assert_eq!(load_sources(&dir).unwrap(), sources);
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn respeta_openai_si_el_usuario_le_puso_subcarpeta() {
+        // Si el usuario ya apuntó `openai/skills` a una subcarpeta, se respeta.
+        let dir = temp_root("migracion-subcarpeta");
+        let store = SourceStore {
+            version: 1,
+            sources: vec![SkillCatalogSource {
+                id: "openai".into(),
+                name: "OpenAI Skills".into(),
+                repo: "openai/skills".into(),
+                subpath: Some("skills/.curated".into()),
+                added_at: 1,
+            }],
+        };
+        crate::store::write_json(&dir, STORE_FILE, &store).unwrap();
+        let sources = load_sources(&dir).unwrap();
+        assert_eq!(sources.len(), 1);
+        assert_eq!(sources[0].repo, "openai/skills");
         fs::remove_dir_all(&dir).ok();
     }
 
