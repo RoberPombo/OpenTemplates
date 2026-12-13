@@ -1493,3 +1493,26 @@ Rama `feature/catalogo-skills-plugins` desde `develop` `7f8ae6d`. Sin release.
 Gate: `pnpm check` 1022 tests en 112 ficheros; `pnpm build` con chunk inicial
 **414,96 kB (121,98 kB gzip) / 515**; `cargo test --locked` 185 pasan + 3
 ignorados; `clippy -D warnings` limpio.
+
+## MCPs de openai/plugins en el catálogo integrado (2026-12-13)
+
+Rama `feature/catalogo-mcp-plugins` desde `develop`. Sin release.
+
+- **19 servidores remotos nuevos** en `mcp_catalog_default.json`, que pasa de 3
+  a 22 entradas: Atlassian Rovo, Canva, ClickUp, Cloudflare, Consensus, Datadog,
+  Dropbox, Figma, Granola, Higgsfield, Linear, monday.com, Notion, PostHog,
+  Sentry, Stack Overflow for Agents, Stripe, Supabase y Vercel. Salen de los
+  `.mcp.json` de `openai/plugins`, donde 27 de los 33 servidores son `http` y se
+  traducen a `type: "remote"` tal cual.
+- **Fuera**: los 6 locales (`command` con `./mcp/*` dentro de la carpeta del
+  plugin, que no existe si no se instala el plugin entero) y los que en el repo
+  traen un cliente OAuth de Codex ya registrado (GitHub/Copilot, Gmail,
+  Calendar, Drive, Slack, Airtable, Shopify y Zoom). Los añadidos van con
+  `auth: none`: la OAuth la resuelve opencode al conectar.
+- Descripciones y categorías en español, homepage del manifiesto del plugin
+  cuando existe, y orden por `id`. El test de la fuente integrada valida las 22
+  entradas y su unicidad.
+
+Gate: `pnpm check` 1022 tests en 112 ficheros; `pnpm build` con chunk inicial
+**414,96 kB (121,98 kB gzip) / 515**; `cargo test --locked` 185 pasan + 3
+ignorados; `clippy -D warnings` limpio.

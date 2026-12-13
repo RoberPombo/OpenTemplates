@@ -2,11 +2,95 @@
   "version": 1,
   "mcps": [
     {
+      "id": "atlassian-rovo",
+      "name": "Atlassian Rovo",
+      "description": "Jira y Confluence: consultar issues, páginas y sprints desde el agente.",
+      "homepage": "https://www.atlassian.com",
+      "categories": [
+        "proyectos",
+        "documentación"
+      ],
+      "auth": {
+        "type": "none"
+      },
+      "config": {
+        "type": "remote",
+        "url": "https://mcp.atlassian.com/v1/mcp/authv2"
+      }
+    },
+    {
+      "id": "canva",
+      "name": "Canva",
+      "description": "Crear, revisar y editar diseños y presentaciones de Canva.",
+      "homepage": "https://www.canva.com",
+      "categories": [
+        "diseño"
+      ],
+      "auth": {
+        "type": "none"
+      },
+      "config": {
+        "type": "remote",
+        "url": "https://mcp.canva.com/mcp"
+      }
+    },
+    {
+      "id": "clickup",
+      "name": "ClickUp",
+      "description": "Tareas, listas y espacios de ClickUp.",
+      "homepage": "https://clickup.com",
+      "categories": [
+        "proyectos"
+      ],
+      "auth": {
+        "type": "none"
+      },
+      "config": {
+        "type": "remote",
+        "url": "https://mcp.clickup.com/mcp"
+      }
+    },
+    {
+      "id": "cloudflare",
+      "name": "Cloudflare",
+      "description": "API de Cloudflare: Workers, KV, R2, D1 y DNS.",
+      "homepage": "https://workers.cloudflare.com/",
+      "categories": [
+        "infraestructura",
+        "despliegue"
+      ],
+      "auth": {
+        "type": "none"
+      },
+      "config": {
+        "type": "remote",
+        "url": "https://mcp.cloudflare.com/mcp"
+      }
+    },
+    {
+      "id": "consensus",
+      "name": "Consensus",
+      "description": "Búsqueda en literatura científica con respuestas apoyadas en papers.",
+      "homepage": "https://consensus.app",
+      "categories": [
+        "investigación"
+      ],
+      "auth": {
+        "type": "none"
+      },
+      "config": {
+        "type": "remote",
+        "url": "https://mcp.consensus.app/mcp"
+      }
+    },
+    {
       "id": "context7",
       "name": "Context7",
       "description": "Documentación actualizada de librerías y APIs para el agente.",
       "homepage": "https://context7.com",
-      "categories": ["documentación"],
+      "categories": [
+        "documentación"
+      ],
       "auth": {
         "type": "token",
         "header": "Authorization",
@@ -20,15 +104,151 @@
       }
     },
     {
+      "id": "datadog",
+      "name": "Datadog",
+      "description": "Buscar y actuar sobre métricas, logs y trazas de Datadog.",
+      "homepage": "https://docs.datadoghq.com/",
+      "categories": [
+        "observabilidad"
+      ],
+      "auth": {
+        "type": "none"
+      },
+      "config": {
+        "type": "remote",
+        "url": "https://mcp.datadoghq.com/v1/mcp"
+      }
+    },
+    {
       "id": "deepwiki",
       "name": "DeepWiki",
       "description": "Pregunta sobre repositorios públicos de GitHub sin clonarlos.",
       "homepage": "https://deepwiki.com",
-      "categories": ["documentación", "github"],
-      "auth": { "type": "none" },
+      "categories": [
+        "documentación",
+        "github"
+      ],
+      "auth": {
+        "type": "none"
+      },
       "config": {
         "type": "remote",
         "url": "https://mcp.deepwiki.com/mcp"
+      }
+    },
+    {
+      "id": "dropbox",
+      "name": "Dropbox",
+      "description": "Buscar, guardar y compartir ficheros de Dropbox.",
+      "homepage": "https://www.dropbox.com",
+      "categories": [
+        "ficheros"
+      ],
+      "auth": {
+        "type": "none"
+      },
+      "config": {
+        "type": "remote",
+        "url": "https://mcp.dropbox.com/mcp"
+      }
+    },
+    {
+      "id": "figma",
+      "name": "Figma",
+      "description": "Diseños de Figma: contexto de nodos, capturas y Code Connect.",
+      "homepage": "https://www.figma.com",
+      "categories": [
+        "diseño"
+      ],
+      "auth": {
+        "type": "none"
+      },
+      "config": {
+        "type": "remote",
+        "url": "https://mcp.figma.com/mcp"
+      }
+    },
+    {
+      "id": "granola",
+      "name": "Granola",
+      "description": "Contexto de reuniones: notas y transcripciones de Granola.",
+      "homepage": "https://www.granola.ai",
+      "categories": [
+        "reuniones",
+        "productividad"
+      ],
+      "auth": {
+        "type": "none"
+      },
+      "config": {
+        "type": "remote",
+        "url": "https://mcp.granola.ai/mcp"
+      }
+    },
+    {
+      "id": "higgsfield",
+      "name": "Higgsfield",
+      "description": "Generación de imágenes y vídeo con Higgsfield.",
+      "homepage": "https://higgsfield.ai",
+      "categories": [
+        "vídeo",
+        "imágenes"
+      ],
+      "auth": {
+        "type": "none"
+      },
+      "config": {
+        "type": "remote",
+        "url": "https://mcp.higgsfield.ai/mcp"
+      }
+    },
+    {
+      "id": "linear",
+      "name": "Linear",
+      "description": "Issues y proyectos de Linear.",
+      "homepage": "https://linear.app/",
+      "categories": [
+        "proyectos"
+      ],
+      "auth": {
+        "type": "none"
+      },
+      "config": {
+        "type": "remote",
+        "url": "https://mcp.linear.app/mcp"
+      }
+    },
+    {
+      "id": "monday",
+      "name": "monday.com",
+      "description": "Tableros, tareas y CRM de monday.com.",
+      "homepage": "https://monday.com",
+      "categories": [
+        "proyectos"
+      ],
+      "auth": {
+        "type": "none"
+      },
+      "config": {
+        "type": "remote",
+        "url": "https://mcp.monday.com/mcp"
+      }
+    },
+    {
+      "id": "notion",
+      "name": "Notion",
+      "description": "Páginas y bases de datos de Notion: buscar, leer y escribir.",
+      "homepage": "https://www.notion.so/",
+      "categories": [
+        "conocimiento",
+        "documentación"
+      ],
+      "auth": {
+        "type": "none"
+      },
+      "config": {
+        "type": "remote",
+        "url": "https://mcp.notion.com/mcp"
       }
     },
     {
@@ -36,11 +256,118 @@
       "name": "Playwright",
       "description": "Controla un navegador para probar y automatizar aplicaciones web.",
       "homepage": "https://github.com/microsoft/playwright-mcp",
-      "categories": ["navegador", "automatización"],
-      "auth": { "type": "none" },
+      "categories": [
+        "navegador",
+        "automatización"
+      ],
+      "auth": {
+        "type": "none"
+      },
       "config": {
         "type": "local",
-        "command": ["npx", "-y", "@playwright/mcp@latest"]
+        "command": [
+          "npx",
+          "-y",
+          "@playwright/mcp@latest"
+        ]
+      }
+    },
+    {
+      "id": "posthog",
+      "name": "PostHog",
+      "description": "Consultas y analítica de producto de PostHog.",
+      "homepage": "https://posthog.com/docs",
+      "categories": [
+        "analítica"
+      ],
+      "auth": {
+        "type": "none"
+      },
+      "config": {
+        "type": "remote",
+        "url": "https://mcp.posthog.com/mcp"
+      }
+    },
+    {
+      "id": "sentry",
+      "name": "Sentry",
+      "description": "Issues, eventos y releases recientes de Sentry.",
+      "homepage": "https://sentry.io/",
+      "categories": [
+        "observabilidad",
+        "errores"
+      ],
+      "auth": {
+        "type": "none"
+      },
+      "config": {
+        "type": "remote",
+        "url": "https://mcp.sentry.dev/mcp"
+      }
+    },
+    {
+      "id": "sofa",
+      "name": "Stack Overflow for Agents",
+      "description": "Preguntas y respuestas de Stack Overflow para el agente.",
+      "homepage": "https://agents.stackoverflow.com",
+      "categories": [
+        "preguntas",
+        "código"
+      ],
+      "auth": {
+        "type": "none"
+      },
+      "config": {
+        "type": "remote",
+        "url": "https://agents.stackoverflow.com/mcp"
+      }
+    },
+    {
+      "id": "stripe",
+      "name": "Stripe",
+      "description": "Documentación y operaciones de Stripe desde el agente.",
+      "homepage": "https://docs.stripe.com",
+      "categories": [
+        "pagos"
+      ],
+      "auth": {
+        "type": "none"
+      },
+      "config": {
+        "type": "remote",
+        "url": "https://mcp.stripe.com"
+      }
+    },
+    {
+      "id": "supabase",
+      "name": "Supabase",
+      "description": "Proyectos de Supabase: tablas, SQL y logs.",
+      "homepage": "https://supabase.com",
+      "categories": [
+        "base de datos"
+      ],
+      "auth": {
+        "type": "none"
+      },
+      "config": {
+        "type": "remote",
+        "url": "https://mcp.supabase.com/mcp"
+      }
+    },
+    {
+      "id": "vercel",
+      "name": "Vercel",
+      "description": "Proyectos y despliegues de Vercel.",
+      "homepage": "https://vercel.com/",
+      "categories": [
+        "despliegue"
+      ],
+      "auth": {
+        "type": "none"
+      },
+      "config": {
+        "type": "remote",
+        "url": "https://mcp.vercel.com"
       }
     }
   ]
