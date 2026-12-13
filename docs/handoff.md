@@ -241,10 +241,21 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
 ### Catálogo de MCPs
 
 - Ajustes → Biblioteca → «Catálogo de MCPs». La fuente integrada viene
-  empaquetada en Rust (`context7`, `deepwiki`, `playwright`); las fuentes
-  añadidas son URLs a un JSON `{ version: 1, mcps: [...] }` con nombre opcional.
-  «Restaurar» vuelve a la fuente integrada y «Quitar» elimina una fuente sin
-  tocar los MCPs ya instalados.
+  empaquetada en Rust (`mcp_catalog_default.json`): `context7`, `deepwiki` y
+  `playwright` más 19 servidores remotos de `openai/plugins` (Atlassian Rovo,
+  Canva, ClickUp, Cloudflare, Consensus, Datadog, Dropbox, Figma, Granola,
+  Higgsfield, Linear, monday.com, Notion, PostHog, Sentry, Stack Overflow,
+  Stripe, Supabase y Vercel). Las fuentes añadidas son URLs a un JSON
+  `{ version: 1, mcps: [...] }` con nombre opcional. «Restaurar» vuelve a la
+  fuente integrada y «Quitar» elimina una fuente sin tocar los MCPs ya
+  instalados.
+- De `openai/plugins` se copian solo los servidores `http`, traducidos a
+  `type: "remote"`; los locales (`command` apuntando a `./mcp/*` dentro del
+  plugin) no sobreviven sin la carpeta del plugin. Quedan fuera GitHub (su URL
+  es la de Copilot y su cliente OAuth es el de Codex), Google (Gmail, Calendar y
+  Drive piden un cliente OAuth propio), Slack, Airtable, Shopify y Zoom, que en
+  el repo llevan un `client_id` ya registrado por Codex y sin él no conectan.
+  Los añadidos van sin token: la OAuth la resuelve opencode al conectar.
 - El escaneo se pide explícitamente. La fuente integrada no toca la red; una URL
   se descarga con timeout de 15 s y límite de 1 MB, y el JSON se valida sin
   duplicados. Cada entrada declara `id` de servidor, nombre, descripción,
