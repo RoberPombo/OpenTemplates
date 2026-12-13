@@ -1466,3 +1466,30 @@ ignorados; `clippy -D warnings` limpio.
 Gate: `pnpm check` 1022 tests en 112 ficheros; `pnpm build` con chunk inicial
 **414,96 kB (120,79 kB gzip) / 515**; `cargo test --locked` 183 pasan + 3
 ignorados; `clippy -D warnings` limpio.
+
+## Catálogo de skills: OpenAI Plugins en vez de openai/skills (2026-12-13)
+
+Rama `feature/catalogo-skills-plugins` desde `develop` `7f8ae6d`. Sin release.
+
+- **Fuente por defecto nueva**: `openai/plugins` con subcarpeta `plugins` en vez
+  de `openai/skills`, que está deprecado a favor de ese repo. Las skills de los
+  plugins son `SKILL.md` del estándar agentskills.io, así que el catálogo las
+  instala igual; el envoltorio de plugin de Codex (`.codex-plugin/plugin.json`,
+  `.mcp.json`, `commands/`, `hooks.json`) no entra aquí.
+- **Sin repetidos**: escanear el repo entero no devuelve nada (las skills quedan
+  a cinco niveles), pero con la subcarpeta `plugins` salen **511 con id único**;
+  los cinco nombres que aparecen en dos plugins se quedan una vez. Se pierden 32
+  por el límite de 4 niveles (subskills de `build-report`, variantes por
+  plataforma de `zoom` y los fixtures de `plugin-eval`).
+- **Migración del store**: `skill-catalogs.json` pasa a `version: 2`; la fuente
+  `openai/skills` sin subcarpeta se sustituye por la de plugins en el mismo sitio
+  y conserva su antigüedad. Las fuentes propias y las que el usuario apuntó a una
+  subcarpeta concreta no se tocan.
+- `cloudflare/skills` se queda junto a `plugins/cloudflare` aunque compartan 6
+  nombres: el repo del fabricante trae 25 skills frente a las 9 del paquete.
+- Tests de Rust para la siembra, la migración, el respeto a una subcarpeta propia
+  y la idempotencia de la segunda lectura.
+
+Gate: `pnpm check` 1022 tests en 112 ficheros; `pnpm build` con chunk inicial
+**414,96 kB (121,98 kB gzip) / 515**; `cargo test --locked` 185 pasan + 3
+ignorados; `clippy -D warnings` limpio.

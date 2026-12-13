@@ -213,10 +213,16 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
 ### Catálogo de skills
 
 - Ajustes → Biblioteca → «Catálogo de skills». Lista las fuentes Git de por
-  defecto (`openai/skills`, `anthropics/skills`, `cloudflare/skills`) y las que
-  añade el usuario con nombre, repo y subcarpeta opcional. «Restaurar» vuelve a
-  las de por defecto y «Quitar» elimina una fuente sin tocar las skills ya
-  instaladas.
+  defecto (`openai/plugins` con subcarpeta `plugins`, `anthropics/skills` y
+  `cloudflare/skills`) y las que añade el usuario con nombre, repo y subcarpeta
+  opcional. «Restaurar» vuelve a las de por defecto y «Quitar» elimina una fuente
+  sin tocar las skills ya instaladas.
+- `openai/skills` salió de las fuentes por defecto porque está deprecado: sus
+  skills viven ahora dentro de plugins (`plugins/<plugin>/skills/<skill>`, 511
+  con ids únicos). Al abrir el catálogo, un store v1 cambia esa fuente por la de
+  plugins en el mismo sitio; las fuentes propias no se tocan. `cloudflare/skills`
+  se queda aunque `plugins/cloudflare` repita 6 nombres: el repo del fabricante
+  trae 25 skills frente a las 9 del paquete.
 - El escaneo se pide explícitamente y clona en superficial
   (`--depth 1 --single-branch --no-tags --recurse-submodules=no`, timeout 120 s)
   a un temporal; busca `SKILL.md` hasta 4 niveles y lee `name`/`description` del
