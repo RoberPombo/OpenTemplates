@@ -1068,8 +1068,9 @@ verificar a mano.)
 **Referencia.** `docs/handoff.md` §«Contextos y perfiles»;
 `docs/historial-entregas.md` §«Estado tras renombrar templates a perfiles (fase 2)»,
 §«perfil por sesión (fase 5)», §«alta rápida de perfiles y perfil de sesión»;
-`profiles.rs`, `NewProfileDialog`, `SettingsLibrarySections`, `duplicate_profile`,
-`start_profile`, `prefKeys`. Plan local de la sesión (no versionado).
+`profiles.rs`, `NewProfileDialog`, `ProfilesSection`, `ProfileEditorDialog`,
+`ProfileCatalogPickers`, `duplicate_profile`, `start_profile`, `prefKeys`. Plan
+local de la sesión (no versionado).
 
 **Precondiciones.** App real; `opencode` real; al menos un perfil; permiso para
 crear perfil desechable; verificar ficheros en appdata; poder reiniciar workspace.

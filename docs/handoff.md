@@ -6,9 +6,9 @@ agrupa la configuración que opencode carga al arrancar (MCPs, skills, plugins e
 instrucciones) y sirve a todos los workspaces que producen la misma huella; los
 perfiles definen esa configuración por sesión.
 
-Última actualización: 2026-12-08, rama `feature/catalogo-plugins` desde
-`develop` en `2cc28cf` (PR #141): catálogo de plugins con fuentes JSON ([PR
-#142](https://github.com/RoberPombo/OpenTemplates/pull/142)). La verificación manual
+Última actualización: 2026-12-14, rama `develop`: editor de perfiles con pestañas
+y catálogo integrado. La entrega anterior fue el catálogo de plugins con fuentes
+JSON ([PR #142](https://github.com/RoberPombo/OpenTemplates/pull/142)). La verificación manual
 anterior está en **PASS** (V-WAY, V-SEL, V-ARCH, V-PROF, V-KEY, V-TODO,
 V-GH-01, V-FEAT-01, V-GH-02, V-GC-01 y V-RACE-01); V-SUSP-01 queda como
 escenario manual nuevo. Versión `0.2.2`.
@@ -40,6 +40,15 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
   migración lee `templates.json`, `templates/` y `template.lock.json` como fallback
   y reescribe el formato nuevo; también migra el directorio legado
   `com.alukard.openconf` y las preferencias `openconf:`.
+- **Editor de perfiles**: Ajustes → Perfiles lista tarjetas con el resumen del
+  perfil; crear o editar abre un modal con pestañas Base (nombre, descripción,
+  revisión calculada solo de lectura y Code Mode), AGENTS.md, Modelos, Skills,
+  Plugins, MCPs y Agentes (al final). El id interno no se muestra. La pestaña
+  AGENTS.md muestra y edita el fichero global real de la máquina y el del repo
+  asignado (selector si hay varios); las capas propias del perfil quedan en un
+  desplegable. Cada pestaña de catálogo escanea sus fuentes e instala
+  skills/MCPs al marcarlos; los plugins del catálogo viajan como
+  `pluginPackages` en el perfil sin tocar la config global.
 - **Perfiles por repo y subperfiles**: `Repo.profileId` elige el perfil que fija
   la base de todos sus worktrees (catálogo + AGENTS.md + agentes). Cada
   `FeatureTarget` lleva `subprofileId`: un subperfil solo añade su capa AGENTS.md.

@@ -1516,3 +1516,35 @@ Rama `feature/catalogo-mcp-plugins` desde `develop`. Sin release.
 Gate: `pnpm check` 1022 tests en 112 ficheros; `pnpm build` con chunk inicial
 **414,96 kB (121,98 kB gzip) / 515**; `cargo test --locked` 185 pasan + 3
 ignorados; `clippy -D warnings` limpio.
+
+## Editor de perfiles con pestañas y catálogo integrado (2026-12-14)
+
+Sobre `develop`. Sin release.
+
+- **Ajustes → Perfiles solo lista**: cada perfil es una tarjeta con descripción,
+  id, revisión, modelo por defecto, número de agentes/skills/MCPs/comandos/plugins
+  y si Code Mode está activo. Crear y editar abren el mismo modal; desaparece el
+  formulario incrustado en la lista.
+- **Modal con pestañas**: Base (nombre, descripción, revisión calculada solo de
+  lectura y Code Mode), AGENTS.md, Modelos, Skills, Plugins, MCPs y Agentes; el
+  id interno no se muestra y Agentes queda al final, después de las skills y los
+  MCPs. Cada pestaña de catálogo escanea sus fuentes y permite instalar.
+- **AGENTS.md reales**: la pestaña muestra y edita el `AGENTS.md` global de la
+  máquina y, si el perfil está asignado a un repo, el `AGENTS.md` real de ese
+  repo (con selector cuando hay varios). Las antiguas capas propias del perfil
+  quedan en un desplegable, sin perder el aislamiento entre workspaces.
+- **Catálogo dentro del perfil**: además de la biblioteca instalada, cada pestaña
+  escanea sus fuentes y permite instalar skills y MCPs al marcarlos. Los plugins
+  del catálogo se guardan como package specs del perfil (`pluginPackages`) y se
+  cargan al materializar el contexto sin tocar la config global; los MCPs que
+  exigen token remiten al catálogo de Biblioteca.
+- **Backend**: `ProfileManifest.pluginPackages` y `ProfileLock.pluginPackages`;
+  `render_config` une los package specs a los paths de plugins congelados. Nuevos
+  comandos `machine_agents_md`/`save_machine_agents_md` y
+  `repo_agents_md`/`save_repo_agents_md` para leer y reescribir los ficheros
+  reales.
+- Tests de UI para el listado, las pestañas, AGENTS.md, modelos y el guardado; test
+  de Rust para la unión de package specs.
+
+Gate: `pnpm check` 1023 tests en 112 ficheros; `pnpm build` con chunk inicial
+**415,44 kB (122,08 kB gzip)**; `cargo test` 186 pasan + 3 ignorados.
