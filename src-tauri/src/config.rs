@@ -288,9 +288,10 @@ pub fn render_config(
     }
 
     if let Some(lock) = lock {
-        let paths: Vec<String> = lock.plugins.iter().map(|p| p.path.clone()).collect();
-        if !paths.is_empty() {
-            root["plugins"] = json!(paths);
+        let mut plugins: Vec<String> = lock.plugins.iter().map(|p| p.path.clone()).collect();
+        plugins.extend(lock.plugin_packages.iter().cloned());
+        if !plugins.is_empty() {
+            root["plugins"] = json!(plugins);
         }
     }
 
@@ -908,6 +909,30 @@ mod tests {
         assert!(permissions.iter().any(|rule| {
             rule["action"] == "execute" && rule["resource"] == "*" && rule["effect"] == "deny"
         }));
+    }
+
+    #[test]
+    fn plugin_packages_join_the_frozen_plugin_paths() {
+        let lock = ProfileLock {
+            plugins: vec![AssetRef {
+                id: "guard".into(),
+                path: "/tpl/plugins/guard.ts".into(),
+                source: "profile".into(),
+            }],
+            plugin_packages: vec!["opencode-notify".into(), "@scope/pkg@1.2.3".into()],
+            ..ProfileLock::default()
+        };
+        let (config, warnings) = render_config(&workspace(), Some(&lock), &json!({}));
+
+        assert!(warnings.is_empty());
+        assert_eq!(
+            config["plugins"],
+            json!([
+                "/tpl/plugins/guard.ts",
+                "opencode-notify",
+                "@scope/pkg@1.2.3"
+            ])
+        );
     }
 
     #[test]

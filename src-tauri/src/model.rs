@@ -215,6 +215,10 @@ pub struct ProfileManifest {
     pub commands: Vec<String>,
     #[serde(default)]
     pub plugins: Vec<String>,
+    /// Package specs del catálogo de plugins; se cargan con el perfil sin
+    /// instalarlos en la config global.
+    #[serde(default)]
+    pub plugin_packages: Vec<String>,
     /// Modelos que aparecen en el selector del chat, en el orden dado.
     #[serde(default)]
     pub models: Vec<String>,
@@ -280,6 +284,8 @@ pub struct ProfileLock {
     pub commands: Vec<AssetRef>,
     #[serde(default)]
     pub plugins: Vec<AssetRef>,
+    #[serde(default)]
+    pub plugin_packages: Vec<String>,
     #[serde(default)]
     pub skills: Vec<SkillRef>,
     #[serde(default)]

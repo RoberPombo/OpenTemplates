@@ -137,6 +137,8 @@ export type ProfileManifest = {
   directMcps?: string[];
   commands: string[];
   plugins: string[];
+  /** Package specs del catálogo de plugins que se cargan con el perfil. */
+  pluginPackages?: string[];
   models: string[];
   model?: string | null;
   tools?: unknown;

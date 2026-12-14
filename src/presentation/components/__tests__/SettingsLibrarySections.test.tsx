@@ -67,6 +67,10 @@ function setup(
   const agentsMd = vi.fn(async () => "# AGENTS");
   const globalAgentsMd = vi.fn(async () => "# GLOBAL");
   const saveGlobalAgentsMd = vi.fn(async () => "");
+  const machineAgentsMd = vi.fn(async () => "# GLOBAL REAL");
+  const saveMachineAgentsMd = vi.fn(async () => undefined);
+  const repoAgentsMd = vi.fn(async () => "# REPO REAL");
+  const saveRepoAgentsMd = vi.fn(async () => undefined);
   const getSettings = vi.fn(async () => ({
     version: 2,
     worktreesRoot: "/wt",
@@ -133,6 +137,10 @@ function setup(
       delete: deleteProfile,
       agentsMd,
       globalAgentsMd,
+      machineAgentsMd,
+      saveMachineAgentsMd,
+      repoAgentsMd,
+      saveRepoAgentsMd,
     } as never,
     settings: { get: getSettings, save: saveSettings } as never,
     modelCatalog: { list: listModels } as never,
@@ -148,6 +156,9 @@ function setup(
       mcps: async () => library.mcps,
       skills: async () => library.skills,
     } as never,
+    skillCatalog: { sources: async () => [] } as never,
+    mcpCatalog: { sources: async () => [] } as never,
+    pluginCatalog: { sources: async () => [] } as never,
   });
 
   const onReposChanged = vi.fn();
@@ -186,6 +197,10 @@ function setup(
     deleteProfile,
     agentsMd,
     globalAgentsMd,
+    machineAgentsMd,
+    saveMachineAgentsMd,
+    repoAgentsMd,
+    saveRepoAgentsMd,
     getSettings,
     saveSettings,
     confirm,
@@ -226,12 +241,26 @@ describe("SettingsDialog — repos", () => {
 });
 
 describe("SettingsDialog — perfiles", () => {
+  test("la lista resume la configuración y abre el editor al editar", async () => {
+    const user = userEvent.setup();
+    setup([profile], "profiles");
+
+    expect(screen.getByText("Plantilla")).toBeInTheDocument();
+    expect(screen.getByText("0 agentes")).toBeInTheDocument();
+    expect(screen.getByText("Code Mode")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Editar perfil Plantilla" }));
+
+    expect(await screen.findByRole("dialog", { name: /Editar «Plantilla»/ })).toBeInTheDocument();
+  });
+
   test("crea un perfil nuevo con id derivado del nombre y modelos normalizados", async () => {
     const user = userEvent.setup();
-    const { save, saveAgentsMd, onProfilesChanged } = setup([profile], "profiles");
+    const { save, saveAgentsMd, list, onProfilesChanged } = setup([profile], "profiles");
 
     await user.click(screen.getByRole("button", { name: /Nuevo perfil/ }));
     await user.type(screen.getByLabelText("Nombre"), "Backend review");
+    await user.click(screen.getByRole("tab", { name: "Modelos" }));
     const models = await screen.findByRole("combobox", { name: "Modelos del perfil" });
     await user.click(models);
     await user.type(models, "claude");
@@ -247,16 +276,18 @@ describe("SettingsDialog — perfiles", () => {
       }),
     );
     expect(saveAgentsMd).toHaveBeenCalledWith("backend-review", "");
+    await waitFor(() => expect(list).toHaveBeenCalled());
     expect(onProfilesChanged).toHaveBeenCalledWith([
       expect.objectContaining({ id: "backend-review", name: "Backend review" }),
     ]);
-    expect(await screen.findByText(/Perfil guardado/)).toBeInTheDocument();
   });
 
   test("el selector de suscripción filtra los modelos disponibles", async () => {
     const user = userEvent.setup();
     setup([profile], "profiles");
 
+    await user.click(screen.getByRole("button", { name: "Editar perfil Plantilla" }));
+    await user.click(screen.getByRole("tab", { name: "Modelos" }));
     const subscription = await screen.findByRole("combobox", { name: "Suscripción" });
     await user.click(subscription);
     await user.click(await screen.findByRole("option", { name: "openai" }));
@@ -279,11 +310,21 @@ describe("SettingsDialog — perfiles", () => {
     expect(save).not.toHaveBeenCalled();
   });
 
-  test("seleccionar un perfil carga su AGENTS.md", async () => {
-    setup([profile], "profiles");
+  test("editar un perfil muestra el AGENTS.md global real y guarda sus cambios", async () => {
+    const user = userEvent.setup();
+    const { saveMachineAgentsMd } = setup([profile], "profiles");
 
-    expect(await screen.findByDisplayValue("# AGENTS")).toBeInTheDocument();
-    expect(screen.getByLabelText("Nombre")).toHaveValue("Plantilla");
+    await user.click(screen.getByRole("button", { name: "Editar perfil Plantilla" }));
+    expect(await screen.findByLabelText("Nombre")).toHaveValue("Plantilla");
+    await user.click(screen.getByRole("tab", { name: "AGENTS.md" }));
+
+    const global = await screen.findByLabelText("AGENTS.md global de la máquina");
+    expect(global).toHaveValue("# GLOBAL REAL");
+    await user.clear(global);
+    await user.type(global, "# GLOBAL NUEVO");
+    await user.click(screen.getByRole("button", { name: "Guardar perfil" }));
+
+    expect(saveMachineAgentsMd).toHaveBeenCalledWith("# GLOBAL NUEVO");
   });
 
   test("guardar guarda el recorte de skills por agente", async () => {
@@ -298,6 +339,8 @@ describe("SettingsDialog — perfiles", () => {
     };
     const { save } = setup([conRoles], "profiles");
 
+    await user.click(screen.getByRole("button", { name: "Editar perfil Roles" }));
+    await user.click(screen.getByRole("tab", { name: "Agentes" }));
     expect(await screen.findByText("Qué ve cada agente")).toBeInTheDocument();
     await user.click(screen.getByLabelText("skills s1"));
     await user.click(screen.getByRole("button", { name: "Guardar perfil" }));
@@ -319,7 +362,9 @@ describe("SettingsDialog — perfiles", () => {
     };
     const { save } = setup([conMcp], "profiles");
 
+    await user.click(screen.getByRole("button", { name: "Editar perfil Con MCP" }));
     await user.click(await screen.findByLabelText("Code Mode (execute)"));
+    await user.click(screen.getByRole("tab", { name: "MCPs" }));
     await user.click(screen.getByRole("button", { name: "Code Mode de mcp-a" }));
     await user.click(screen.getByRole("button", { name: "Guardar perfil" }));
 
@@ -336,13 +381,18 @@ describe("SettingsDialog — perfiles", () => {
   });
 
   test("los campos del editor de perfiles tienen nombre accesible", async () => {
+    const user = userEvent.setup();
     setup([profile], "profiles");
 
+    await user.click(screen.getByRole("button", { name: "Editar perfil Plantilla" }));
     expect(await screen.findByLabelText("Nombre")).toHaveValue("Plantilla");
-    expect(screen.getByLabelText("Id")).toHaveValue("plantilla");
     expect(screen.getByLabelText("Descripción")).toBeInTheDocument();
-    expect(screen.getByLabelText("Revisión")).toBeInTheDocument();
-    expect(screen.getByLabelText("AGENTS.md del perfil de repo")).toBeInTheDocument();
+    expect(screen.getByLabelText("Revisión")).toHaveTextContent("v1");
+
+    await user.click(screen.getByRole("tab", { name: "AGENTS.md" }));
+    expect(screen.getByLabelText("AGENTS.md global de la máquina")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: "Modelos" }));
     expect(screen.getByRole("combobox", { name: "Modelos del perfil" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Modelo por defecto" })).toBeInTheDocument();
   });
