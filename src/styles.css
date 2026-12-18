@@ -3829,6 +3829,155 @@ p {
   min-width: 0;
 }
 
+.modal.profile-editor-dialog {
+  width: min(1040px, calc(100vw - 56px));
+}
+
+.profile-editor-dialog .modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.profile-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 16px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--line);
+  scrollbar-width: thin;
+}
+
+.profile-tabs [role="tab"] {
+  flex: none;
+  padding: 8px 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.7812rem;
+  cursor: pointer;
+}
+
+.profile-tabs [role="tab"]:hover {
+  color: var(--text);
+}
+
+.profile-tabs [role="tab"][data-active] {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+}
+
+.profile-tab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.profile-tab-panel .field:last-child {
+  margin-bottom: 0;
+}
+
+.profile-list-pane {
+  gap: 16px;
+}
+
+.profile-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 12px;
+}
+
+.profile-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.profile-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.profile-card h4 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 3px;
+  font-size: 0.875rem;
+}
+
+.profile-revision-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.75rem;
+}
+
+.profile-revision {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.profile-layer-editors {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.profile-layer-editors > summary {
+  margin-bottom: 10px;
+  color: var(--muted);
+  font-size: 0.7812rem;
+  cursor: pointer;
+}
+
+.profile-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.catalog-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.catalog-picker-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.catalog-picker-bar .text-input {
+  flex: 1 1 160px;
+  width: auto;
+  padding: 7px 9px;
+  font-size: 0.75rem;
+}
+
+.catalog-picker-list {
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.catalog-entry {
+  align-items: flex-start;
+}
+
+.catalog-entry .ghost.small {
+  margin-left: auto;
+}
+
 .profile-assets {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));

@@ -724,6 +724,43 @@ pub fn save_profile_global_agents_md(
     Ok(content)
 }
 
+/// AGENTS.md real que opencode carga para todos los contextos de esta máquina.
+#[tauri::command]
+pub fn machine_agents_md() -> String {
+    fs::read_to_string(config::global_config_dir().join("AGENTS.md")).unwrap_or_default()
+}
+
+#[tauri::command]
+pub fn save_machine_agents_md(content: String) -> Result<(), String> {
+    let dir = config::global_config_dir();
+    fs::create_dir_all(&dir)
+        .map_err(|error| format!("No se pudo crear {}: {error}", dir.display()))?;
+    let path = dir.join("AGENTS.md");
+    fs::write(&path, content)
+        .map_err(|error| format!("No se pudo escribir {}: {error}", path.display()))
+}
+
+/// AGENTS.md real del repo asignado al perfil.
+#[tauri::command]
+pub fn repo_agents_md(state: State<'_, AppState>, repo_id: String) -> String {
+    let Ok(repo) = repo_of(&state, &repo_id) else {
+        return String::new();
+    };
+    fs::read_to_string(Path::new(&repo.path).join("AGENTS.md")).unwrap_or_default()
+}
+
+#[tauri::command]
+pub fn save_repo_agents_md(
+    state: State<'_, AppState>,
+    repo_id: String,
+    content: String,
+) -> Result<(), String> {
+    let repo = repo_of(&state, &repo_id)?;
+    let path = Path::new(&repo.path).join("AGENTS.md");
+    fs::write(&path, content)
+        .map_err(|error| format!("No se pudo escribir {}: {error}", path.display()))
+}
+
 // ---------------------------------------------------------------------------
 // Subperfiles de target
 // ---------------------------------------------------------------------------

@@ -297,6 +297,22 @@ export class TauriProfileGateway implements ProfileGateway {
     return call(api.saveProfileGlobalAgentsMd(id, content));
   }
 
+  machineAgentsMd(): Promise<string> {
+    return call(api.machineAgentsMd());
+  }
+
+  saveMachineAgentsMd(content: string): Promise<void> {
+    return call(api.saveMachineAgentsMd(content));
+  }
+
+  repoAgentsMd(repoId: string): Promise<string> {
+    return call(api.repoAgentsMd(repoId));
+  }
+
+  saveRepoAgentsMd(repoId: string, content: string): Promise<void> {
+    return call(api.saveRepoAgentsMd(repoId, content));
+  }
+
   listSubprofiles(): Promise<Subprofile[]> {
     return call(api.listSubprofiles());
   }
