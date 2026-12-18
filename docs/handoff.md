@@ -316,7 +316,7 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
 ### Plataforma, release y seguridad
 
 - Tauri 2.13.0, Rust estable (1.100.1 en la auditoría), opencode v2 (probado
-  con v2.4.5), Node.js 20+ y pnpm 12.26.0 (`packageManager`). En Linux hacen falta
+  con v2.5.1), Node.js 26 LTS y pnpm 12.29.0 (`packageManager`). En Linux hacen falta
   `webkit2gtk-4.1` y, para los diálogos, `xdg-desktop-portal` con un backend
   GNOME/KDE.
 - Release con `release-please` + `tauri-action` y updater al arrancar; seguimos en
@@ -392,13 +392,17 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
    (`releases.md`). La versión actual es `0.2.2`.
 2. **Mantenimiento de dependencias**: repetir `cargo audit`/`pnpm audit` y revisar
    los 4 crates *unmaintained*. Los majors ya están cerrados: `@opencode/client`
-   2.4.5, `sha2` 0.11.2 + `rollup-plugin-visualizer` 7.3.0 y npm 100%
+   2.5.1, `sha2` 0.11.2 + `rollup-plugin-visualizer` 7.3.0 y npm 100%
    exact-pinned. Mantenimiento del 2026-12-07: pnpm 12.26.0 (lockfile con
    documento de entorno), `@tauri-apps/plugin-dialog` 2.9.0, parches de
    Vite/oxlint/oxfmt y `actions/setup-node` v7.2.0; `github/codeql-action`
    v4.39.7 ya entra (cooldown vencido). Se retienen 13 crates de Cargo con
-   menos de 3 días. Dependabot/GHAS y los tokens dependen de una persona
-   (`seguridad.md` §«Depende de una persona»).
+   menos de 3 días. Mantenimiento del 2026-12-18: Node 26.15.0 en CI, pnpm
+   12.29.0, `@opencode/client` 2.5.1 y parches de Vite, jsdom, oxlint, oxfmt,
+   `@tauri-apps/cli`, `@testing-library/user-event` y `@types/react`; se
+   retienen las versiones publicadas hace menos de 3 días. Dependabot/GHAS y
+   los tokens dependen de una persona (`seguridad.md` §«Depende de una
+   persona»).
 3. **Verificación manual de la suspensión** (V-SUSP-01) y, si se pide, GC
    automático. La suspensión está entregada; el GC sigue siendo manual.
 4. **Huecos de producto conscientes**: OAuth de MCPs remotos desde la UI, logs
