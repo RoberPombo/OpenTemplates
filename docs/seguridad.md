@@ -21,7 +21,10 @@ Revisión aplicada sobre el repo de OpenTemplates. Lo que depende de una persona
 | Acciones de terceros pinneadas por SHA | workflows |
 | CodeQL (JS/TS y Rust, `security-extended`) | `codeql.yml` |
 | CodeQL como check obligatorio y bloqueo de alertas (`Analyze (javascript-typescript)` y `Analyze (rust)`, CodeQL `errors_and_warnings` / `high_or_higher`) | ruleset `Checks en verde en main y develop` |
-| Auditoría semanal npm + cargo | `security-audit.yml` |
+| Auditoría semanal npm + cargo con `cargo-audit` fijado a `0.23.0` | `security-audit.yml` |
+| `cargo-deny` (advisories, licencias, bans, fuentes) y `pnpm audit` en cada PR | `src-tauri/deny.toml`, `pr-check.yml` |
+| Rust `clippy --all-targets -- -D warnings` en cada PR | `pr-check.yml` |
+| `gitleaks` en pre-commit local (si el binario está instalado) | `.githooks/pre-commit` |
 | Updater firmado con clave fuera del repo | `tauri.conf.json`, entorno `release` |
 | Secretos de firma solo legibles desde tags `v*.*.*` | entorno `release` + `tauri-release.yml` |
 | `Cargo.lock` sincronizado en el PR de release | `release-please.yml` |

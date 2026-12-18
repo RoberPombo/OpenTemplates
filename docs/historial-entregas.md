@@ -1586,3 +1586,22 @@ su cooldown de 7.
   inicial **415,03 kB (120,78 kB gzip) / 515**; `cargo test --locked` 186 pasan +
   3 ignorados; `clippy -D warnings` limpio; `pnpm audit --prod` sin
   vulnerabilidades.
+
+## Endurecer análisis estático y suministro (2026-12-18)
+
+Rama `ci/endurecer-analisis-seguridad` desde `origin/develop`.
+
+- **Clippy en PR**: `cargo clippy --all-targets -- -D warnings` en
+  `pr-check.yml`.
+- **Dependencias en PR**: `pnpm audit --prod --audit-level high` y
+  `cargo-deny` con `src-tauri/deny.toml` (advisories, licencias, bans, fuentes)
+  mediante `EmbarkStudios/cargo-deny-action` pinchado por SHA.
+- **Auditoría semanal reproducible**: `cargo-audit` fijado a `0.23.0` en
+  `security-audit.yml`.
+- **Secretos en local**: `.githooks/pre-commit` ejecuta `gitleaks` sobre lo
+  preparado si está instalado (activado con `pnpm hooks`).
+- **Cargo**: `license = "MIT"` en `src-tauri/Cargo.toml` y actualización de
+  `serde`/`serde_core`/`serde_derive` `1.0.229` (yanked) a `1.0.230`.
+- **Verificación**: `cargo clippy --all-targets -- -D warnings` limpio,
+  `cargo-deny check` ok en advisories/bans/licenses/sources, `pnpm audit --prod`
+  sin vulnerabilidades, `cargo test --locked` y `pnpm check` verdes.
