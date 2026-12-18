@@ -33,6 +33,7 @@ PR y su fecha; no se reescribe el pasado salvo que una afirmación sea falsa.
 | #138 | Mantenimiento de dependencias (2026-12-07) | [Mantenimiento](#mantenimiento-de-dependencias-2026-12-07) |
 | #141 | Catálogo de MCPs con fuentes JSON | [Catálogo de MCPs](#catálogo-de-mcps-2026-12-08) |
 | #142 | Catálogo de plugins con fuentes JSON | [Catálogo de plugins](#catálogo-de-plugins-2026-12-08) |
+| #155 | Mantenimiento de dependencias (2026-12-18) | [Mantenimiento](#mantenimiento-de-dependencias-2026-12-18) |
 
 ## Plan original (histórico)
 
@@ -1563,3 +1564,25 @@ Sobre `develop`.
   `security_alerts_threshold: high_or_higher`).
 - **Dependabot**: ecosistema `github-actions` con grupo `codeql-action*` y
   cooldown de 7 días.
+
+## Mantenimiento de dependencias (2026-12-18)
+
+Rama `chore/mantenimiento-dependencias-2026-12-18` desde `origin/develop`
+`b75cea0`. [PR
+#155](https://github.com/RoberPombo/OpenTemplates/pull/155). Sin release.
+Criterio: solo versiones publicadas hace **más de 3 días**; Dependabot mantiene
+su cooldown de 7.
+
+- **Node 24.19.0 → 26.15.0** (LTS Lithium) en `pr-check.yml` y
+  `tauri-release.yml`. 26.15.1 (2026-12-17) queda retenida por el cooldown.
+- **pnpm 12.26.0 → 12.29.0**: `packageManager` y el `version` de
+  `pnpm/action-setup` en los tres workflows; lockfile regenerado con pnpm 12.29.0.
+  12.30.0 y 12.30.1 quedan retenidas por el cooldown.
+- **npm**: `@opencode/client` 2.5.1, `@tauri-apps/cli` 2.13.1,
+  `@testing-library/user-event` 14.6.15, `@types/react` 19.3.4, `jsdom` 31.3.0,
+  `oxfmt` 0.83.0, `oxlint` 1.98.0 y `vite` 8.4.4. Retenidas por menos de 3 días:
+  `@base-ui/react` 1.10.0, `@opencode/client` 2.6.x y `typescript` 7.1.2.
+- **Gate**: `pnpm check` 1023 tests en 112 ficheros; `pnpm build` con chunk
+  inicial **415,03 kB (120,78 kB gzip) / 515**; `cargo test --locked` 186 pasan +
+  3 ignorados; `clippy -D warnings` limpio; `pnpm audit --prod` sin
+  vulnerabilidades.
