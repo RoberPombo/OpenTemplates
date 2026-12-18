@@ -20,7 +20,7 @@ Revisión aplicada sobre el repo de OpenTemplates. Lo que depende de una persona
 | `permissions:` mínimos por workflow | workflows |
 | Acciones de terceros pinneadas por SHA | workflows |
 | CodeQL (JS/TS y Rust, `security-extended`) | `codeql.yml` |
-| CodeQL como check obligatorio en `main` y `develop` (`Analyze javascript-typescript` y `Analyze rust`) | ruleset `Checks en verde en main y develop` |
+| CodeQL como check obligatorio y bloqueo de alertas (`Analyze (javascript-typescript)` y `Analyze (rust)`, CodeQL `errors_and_warnings` / `high_or_higher`) | ruleset `Checks en verde en main y develop` |
 | Auditoría semanal npm + cargo | `security-audit.yml` |
 | Updater firmado con clave fuera del repo | `tauri.conf.json`, entorno `release` |
 | Secretos de firma solo legibles desde tags `v*.*.*` | entorno `release` + `tauri-release.yml` |

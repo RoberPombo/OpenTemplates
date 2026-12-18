@@ -396,7 +396,7 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
    exact-pinned. Mantenimiento del 2026-12-07: pnpm 12.26.0 (lockfile con
    documento de entorno), `@tauri-apps/plugin-dialog` 2.9.0, parches de
    Vite/oxlint/oxfmt y `actions/setup-node` v7.2.0; `github/codeql-action`
-   v4.39.5 ya entra (cooldown vencido). Se retienen 13 crates de Cargo con
+   v4.39.7 ya entra (cooldown vencido). Se retienen 13 crates de Cargo con
    menos de 3 días. Dependabot/GHAS y los tokens dependen de una persona
    (`seguridad.md` §«Depende de una persona»).
 3. **Verificación manual de la suspensión** (V-SUSP-01) y, si se pide, GC
