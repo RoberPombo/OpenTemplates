@@ -1548,3 +1548,18 @@ Sobre `develop`. Sin release.
 
 Gate: `pnpm check` 1023 tests en 112 ficheros; `pnpm build` con chunk inicial
 **415,44 kB (122,08 kB gzip)**; `cargo test` 186 pasan + 3 ignorados.
+
+## CodeQL obligatorio como análisis de seguridad (2026-12-18)
+
+Sobre `develop`.
+
+- **Workflow `codeql.yml`**: jobs `Analyze (<lenguaje>)`, `github/codeql-action`
+  v4.39.7 pinneado por SHA en `init` y `analyze` (y `actions/checkout` v7.0.1),
+  `concurrency` por `github.workflow` y `github.ref`; análisis en `main`,
+  `develop`, PR contra ambas, semanal y manual.
+- **Ruleset `Checks en verde en main y develop`**: checks requeridos
+  `Analyze (javascript-typescript)` y `Analyze (rust)` junto a `PR Checks`, y
+  regla `code_scanning` con CodeQL (`alerts_threshold: errors_and_warnings`,
+  `security_alerts_threshold: high_or_higher`).
+- **Dependabot**: ecosistema `github-actions` con grupo `codeql-action*` y
+  cooldown de 7 días.
