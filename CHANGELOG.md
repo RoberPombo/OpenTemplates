@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.2.4](https://github.com/RoberPombo/OpenTemplates/compare/v0.2.3...v0.2.4) (2026-12-19)
+
+
+### Features
+
+* **biblioteca:** MCPs remotos de openai/plugins en el catálogo integrado ([#148](https://github.com/RoberPombo/OpenTemplates/issues/148)) ([5a55384](https://github.com/RoberPombo/OpenTemplates/commit/5a55384c6a23fae6264302405a368173397201a8))
+* **perfiles:** editor en modal con pestañas y catálogo integrado ([#152](https://github.com/RoberPombo/OpenTemplates/issues/152)) ([a0bb5aa](https://github.com/RoberPombo/OpenTemplates/commit/a0bb5aa999e577c96234e30c37afba69cc6064fb))
+
+
+### Bug Fixes
+
+* **biblioteca:** catálogo de skills usa openai/plugins ([#147](https://github.com/RoberPombo/OpenTemplates/issues/147)) ([170690c](https://github.com/RoberPombo/OpenTemplates/commit/170690cdef7624056c928ecc3bba87b74700af78))
+* **ui:** selector de modelos y coordinador de features ([#157](https://github.com/RoberPombo/OpenTemplates/issues/157)) ([229e129](https://github.com/RoberPombo/OpenTemplates/commit/229e129b58e0669ea734b6ffcc5cddc322509b20))
+
+
+### Continuous Integration
+
+* add mandatory CodeQL security analysis ([#154](https://github.com/RoberPombo/OpenTemplates/issues/154)) ([b75cea0](https://github.com/RoberPombo/OpenTemplates/commit/b75cea015ae07a073253f54d2a85d4583de2d543))
+* bump dtolnay/rust-toolchain ([#150](https://github.com/RoberPombo/OpenTemplates/issues/150)) ([6c85390](https://github.com/RoberPombo/OpenTemplates/commit/6c853904e770270b58e0a0ebac2b642852afa124))
+* **security:** add clippy, dependency policy and secret hooks ([#156](https://github.com/RoberPombo/OpenTemplates/issues/156)) ([a2d9f77](https://github.com/RoberPombo/OpenTemplates/commit/a2d9f7793c3e30601965c588e7a1937987bf7bac))
+* **security:** exige CodeQL en main y develop y lo ejecuta en push a develop ([#153](https://github.com/RoberPombo/OpenTemplates/issues/153)) ([8b086f4](https://github.com/RoberPombo/OpenTemplates/commit/8b086f49563d6705a635d0bb1bafd41b819cbff4))
+
+
+### Chores
+
+* **deps:** actualizar Node, pnpm y dependencias npm ([#155](https://github.com/RoberPombo/OpenTemplates/issues/155)) ([5fbc16f](https://github.com/RoberPombo/OpenTemplates/commit/5fbc16f2ee508d7b9e0f3c24d57c330c424053f7))
+* **deps:** bump serde_json from 1.0.154 to 1.0.157 in /src-tauri ([#149](https://github.com/RoberPombo/OpenTemplates/issues/149)) ([962e3ad](https://github.com/RoberPombo/OpenTemplates/commit/962e3adb0eb5dac4df84a55d73ae64f2e04f9a9e))
+* **deps:** bump which from 8.0.6 to 8.0.7 in /src-tauri ([#151](https://github.com/RoberPombo/OpenTemplates/issues/151)) ([8cfb813](https://github.com/RoberPombo/OpenTemplates/commit/8cfb813d44362a941721d92e721b563e1f49f2cc))
+* promote develop to main ([1b48bb1](https://github.com/RoberPombo/OpenTemplates/commit/1b48bb1d70d1b24da7cc2475f53e49dfaa4cd6ea))
+* sync main into develop after release ([0b4e81d](https://github.com/RoberPombo/OpenTemplates/commit/0b4e81d21ecb9b03588b0cc8fdc3b9a087576425))
+
 ## [0.2.3](https://github.com/RoberPombo/OpenTemplates/compare/v0.2.2...v0.2.3) (2026-12-11)
 
 
