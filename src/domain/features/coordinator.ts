@@ -83,7 +83,7 @@ function targetLine(feature: Feature): string[] {
   }
   for (const target of feature.targets) {
     lines.push(
-      `- ${target.name}: ${feature.directory}/${target.relativePath}` +
+      `- ${target.name} (targetId: ${target.id}): ${feature.directory}/${target.relativePath}` +
         ` · scopes ${target.scopes.map((scope) => scope.path).join(", ")}` +
         ` · rama ${target.branch} · base ${target.baseBranch}`,
     );
@@ -100,6 +100,9 @@ export function coordinatorPrompt(feature: Feature): string | null {
     "",
     "No editas código, no haces commit ni push y no creas sesiones.",
     "Solo decides contenido: alcance, orden y riesgos. La app ejecuta los pasos.",
+    "No ejecutes comandos shell, tests ni herramientas de navegación: no leas ni explores",
+    "el código del worktree. Esa investigación es del paso recon. Tu única acción es",
+    "escribir o editar DECOMPOSITION.md en la ruta indicada y terminar.",
     "",
     "## Objetivo",
     feature.brief.trim() || "(sin brief)",
@@ -117,29 +120,19 @@ export function coordinatorPrompt(feature: Feature): string | null {
   lines.push(
     "",
     `## Entregable: ${DECOMPOSITION_FILE}`,
-    `Escribe el artefacto en la carpeta de la feature: ${feature.directory}/${DECOMPOSITION_FILE}`,
-    "Incluye estas secciones:",
-    "- Targets y scopes confirmados, o petición de añadir uno.",
-    "- Brief por scope: qué investigar y criterios de aceptación.",
-    "- Orden y dependencias entre scopes.",
-    "- Riesgos.",
-    "- Estrategia de verificación por scope.",
+    `Escribe el artefacto con la herramienta de escritura en: ${feature.directory}/${DECOMPOSITION_FILE}`,
+    "Usa esta plantilla tal cual y rellena solo las secciones; la propuesta final",
+    "ya incluye los targetId y scopes actuales:",
     "",
-    `Además, deja un bloque \`\`\`${DECOMPOSITION_BLOCK} con la propuesta que la app`,
-    "puede validar y ejecutar. Es tu forma de pedir targets y de proponer los",
-    "scopes de los pasos:",
-    "```" + DECOMPOSITION_BLOCK,
-    "{",
-    '  "requestTargets": [{ "name": "...", "repoPath": "...", "baseBranch": "...", "scopes": ["."] }],',
-    '  "proposeSteps": [{ "targetId": "target-...", "scopes": ["front"] }]',
-    "}",
-    "```",
+    decompositionTemplate(feature),
     "",
     "`requestTargets` crea el worktree de un repo que faltaba; `proposeSteps` fija",
     "los scopes de cada target. La app expande recon, plan, implementación y",
     "verificación, y el usuario aprueba la descomposición en la UI.",
-    "No inventes un grafo de pasos distinto ni llames a herramientas que no existan:",
-    "la app ejecuta `feature.propose_steps` y `feature.request_target` al aprobar.",
+    "Si el alcance actual es correcto, conserva el bloque",
+    `\`\`\`${DECOMPOSITION_BLOCK} de la plantilla sin inventar ids ni herramientas.`,
+    "No llames a herramientas que no existan: al aprobar, la app ejecuta",
+    "`feature.propose_steps` y `feature.request_target` con esa propuesta.",
   );
   return lines.join("\n");
 }
@@ -176,11 +169,12 @@ export function decompositionTemplate(feature: Feature): string {
     '  "requestTargets": [],',
     '  "proposeSteps": [',
   );
-  for (const target of feature.targets) {
+  for (const [index, target] of feature.targets.entries()) {
+    const comma = index < feature.targets.length - 1 ? "," : "";
     lines.push(
       `    { "targetId": "${target.id}", "scopes": ${JSON.stringify(
         target.scopes.map((scope) => scope.path),
-      )} },`,
+      )} }${comma}`,
     );
   }
   lines.push("  ]", "}", "```", "");
