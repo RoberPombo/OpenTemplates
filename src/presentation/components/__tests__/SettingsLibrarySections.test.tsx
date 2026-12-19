@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SettingsDialog, type SettingsSectionId } from "../SettingsDialog";
 import { AppProvider } from "../../context/AppContext";
@@ -50,6 +50,7 @@ const library: Library = {
 function setup(
   profiles: ProfileManifest[] = [profile],
   initialSection: SettingsSectionId = "repos",
+  models?: () => Promise<Array<Record<string, unknown>>>,
 ) {
   let stored = [...profiles];
   const reposList = vi.fn(async () => [repo]);
@@ -108,24 +109,27 @@ function setup(
     errors: [],
     freedBytes: 2048,
   }));
-  const listModels = vi.fn(async () => [
-    {
-      key: "anthropic/claude",
-      providerID: "anthropic",
-      id: "claude",
-      name: "Claude",
-      inputModalities: ["text"],
-      outputModalities: ["text"],
-    },
-    {
-      key: "openai/gpt",
-      providerID: "openai",
-      id: "gpt",
-      name: "GPT",
-      inputModalities: ["text", "image"],
-      outputModalities: ["text"],
-    },
-  ]);
+  const listModels = vi.fn(
+    models ??
+      (async () => [
+        {
+          key: "anthropic/claude",
+          providerID: "anthropic",
+          id: "claude",
+          name: "Claude",
+          inputModalities: ["text"],
+          outputModalities: ["text"],
+        },
+        {
+          key: "openai/gpt",
+          providerID: "openai",
+          id: "gpt",
+          name: "GPT",
+          inputModalities: ["text", "image"],
+          outputModalities: ["text"],
+        },
+      ]),
+  );
 
   const root = new CompositionRoot({
     repos: { list: reposList, add, refresh, remove } as never,
@@ -280,6 +284,40 @@ describe("SettingsDialog — perfiles", () => {
     expect(onProfilesChanged).toHaveBeenCalledWith([
       expect.objectContaining({ id: "backend-review", name: "Backend review" }),
     ]);
+  });
+
+  test("mientras carga el catálogo el selector sigue disponible y muestra las opciones al llegar", async () => {
+    const user = userEvent.setup();
+    let resolveModels: (models: Array<Record<string, unknown>>) => void = () => {};
+    const pending = new Promise<Array<Record<string, unknown>>>((resolve) => {
+      resolveModels = resolve;
+    });
+    setup([profile], "profiles", () => pending);
+
+    await user.click(screen.getByRole("button", { name: /Nuevo perfil/ }));
+    await user.click(screen.getByRole("tab", { name: "Modelos" }));
+    const models = await screen.findByRole("combobox", { name: "Modelos del perfil" });
+    expect(models).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Mostrar opciones" }));
+    expect(await screen.findByText("Cargando modelos…")).toBeInTheDocument();
+
+    await act(async () => {
+      resolveModels([
+        {
+          key: "opencode-go/muse-ember-1.1",
+          providerID: "opencode-go",
+          id: "muse-ember-1.1",
+          name: "Muse Ember",
+          inputModalities: ["text"],
+          outputModalities: ["text"],
+        },
+      ]);
+      await pending;
+    });
+
+    expect(
+      await screen.findByRole("option", { name: /muse-ember-1.1 \(opencode-go\)/ }),
+    ).toBeInTheDocument();
   });
 
   test("el selector de suscripción filtra los modelos disponibles", async () => {

@@ -722,13 +722,14 @@ export function ProfileEditorDialog({
                 value={draft.models}
                 options={modelOptions}
                 placeholder={catalogStatus === "loading" ? "Cargando modelos…" : "Buscar modelo…"}
-                disabled={catalogStatus === "loading"}
                 variant="field"
                 className="model-picker-models"
                 emptyText={
-                  catalogStatus === "error"
-                    ? "No se pudo cargar el catálogo de modelos"
-                    : "No hay modelos que coincidan"
+                  catalogStatus === "loading"
+                    ? "Cargando modelos…"
+                    : catalogStatus === "error"
+                      ? "No se pudo cargar el catálogo de modelos"
+                      : "No hay modelos que coincidan"
                 }
                 onValueChange={(models) => {
                   setDraft((prev) => ({
