@@ -1,13 +1,14 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createInterface } from "node:readline";
 import { createServer } from "node:net";
-import { closeSync, existsSync, mkdirSync, openSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const runtime = "/tmp/opencode/openconf-ui-native";
+const runtime = mkdtempSync(path.join(tmpdir(), "openconf-ui-native-"));
 const app = path.join(root, "src-tauri/target/debug/opentemplates");
 const webdriverPort = 4444;
 const elementKey = "element-6066-11e4-a52e-4f735466cecf";

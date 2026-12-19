@@ -31,7 +31,7 @@ WebDriver. Mantén ese terminal abierto y usa el prompt `ui>`:
 | `press Enter` / `press Escape e7` | Tecla sobre foco actual o ref |
 | `wait Notificaciones` / `wait 500ms` | Espera texto o duración |
 | `logs` | Avisos, errores de consola y errores JS desde la carga de página |
-| `screenshot` | Guarda PNG bajo `/tmp/opencode/openconf-ui-native/captures/` |
+| `screenshot` | Guarda PNG en `captures/` del directorio temporal `openconf-ui-native-*` que se imprime al iniciar |
 | `quit` o `Ctrl+C` | Cierra la ventana, WebDriver y Vite |
 
 Las refs se renuevan con cada `snapshot`. También se pueden pasar rutas de captura:
@@ -48,7 +48,7 @@ type "Raíz de worktrees" /tmp/opencode/openconf-ui-native/worktrees-prueba
 click "Guardar ajustes"
 wait Ajustes guardados.
 logs
-screenshot /tmp/opencode/openconf-ui-native/captures/prueba.png
+screenshot /tmp/opencode/prueba.png
 quit
 ```
 
@@ -57,7 +57,7 @@ quit
 - Tauri, Rust, IPC y WebKitGTK son reales; Vite sirve el frontend actual en modo
   desarrollo, por lo que también aparece «Medir rendimiento».
 - `HOME`, XDG (configuración, datos, caché y estado), configuración de Git y `gh`
-  se aíslan bajo `/tmp/opencode/openconf-ui-native`. `OPENCODE_BIN` apunta a un
+  se aíslan en un directorio temporal `openconf-ui-native-*` creado con `mkdtemp`. `OPENCODE_BIN` apunta a un
   ejecutable inocuo que falla: no usa la instalación ni los datos reales de
   opencode. Los ajustes escritos desde la app quedan en ese perfil temporal.
 - Los comandos Git y las operaciones de archivos que el usuario inicie pueden
