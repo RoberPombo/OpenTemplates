@@ -12,6 +12,12 @@ export interface ProfileGateway {
   /** Capa global de la plantilla: se pinta tras el AGENTS.md global real. */
   globalAgentsMd(id: string): Promise<string>;
   saveGlobalAgentsMd(id: string, content: string): Promise<string>;
+  /** AGENTS.md real de la máquina (~/.config/opencode/AGENTS.md). */
+  machineAgentsMd(): Promise<string>;
+  saveMachineAgentsMd(content: string): Promise<void>;
+  /** AGENTS.md real del repo asignado al perfil. */
+  repoAgentsMd(repoId: string): Promise<string>;
+  saveRepoAgentsMd(repoId: string, content: string): Promise<void>;
   /** Subperfiles de target: solo capa AGENTS.md. */
   listSubprofiles(): Promise<Subprofile[]>;
   saveSubprofile(subprofile: Subprofile): Promise<Subprofile>;

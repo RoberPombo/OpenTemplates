@@ -159,6 +159,11 @@ export const api = {
   profileGlobalAgentsMd: (id: string) => invoke<string>("profile_global_agents_md", { id }),
   saveProfileGlobalAgentsMd: (id: string, content: string) =>
     invoke<string>("save_profile_global_agents_md", { id, content }),
+  machineAgentsMd: () => invoke<string>("machine_agents_md"),
+  saveMachineAgentsMd: (content: string) => invoke<void>("save_machine_agents_md", { content }),
+  repoAgentsMd: (repoId: string) => invoke<string>("repo_agents_md", { repoId }),
+  saveRepoAgentsMd: (repoId: string, content: string) =>
+    invoke<void>("save_repo_agents_md", { repoId, content }),
   listSubprofiles: () => invoke<Subprofile[]>("list_subprofiles"),
   saveSubprofile: (subprofile: Subprofile) => invoke<Subprofile>("save_subprofile", { subprofile }),
   deleteSubprofile: (id: string) => invoke<void>("delete_subprofile", { id }),

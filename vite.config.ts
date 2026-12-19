@@ -6,8 +6,33 @@ import process from "node:process";
 const host = process.env.TAURI_DEV_HOST;
 
 // https://vite.dev/config/
-export default defineConfig(async ({ mode }) => {
+export default defineConfig(async ({ mode, command }) => {
   const analyze = mode === "analyze";
+  const uiSandbox =
+    command === "serve" && mode === "ui-sandbox"
+      ? {
+          name: "ui-sandbox-tauri-bridge",
+          enforce: "pre" as const,
+          resolveId(source: string) {
+            if (source === "@tauri-apps/api/core") {
+              return new URL("./scripts/ui-sandbox/tauri-core.ts", import.meta.url).pathname;
+            }
+            return undefined;
+          },
+        }
+      : null;
+  const uiNativeLogs =
+    command === "serve" && mode === "ui-native"
+      ? {
+          name: "ui-native-console-capture",
+          transformIndexHtml(html: string) {
+            return html.replace(
+              "<head>",
+              '<head><script src="/scripts/ui-native/log-capture.js"></script>',
+            );
+          },
+        }
+      : null;
   const analyzePlugins = analyze
     ? [
         (await import("rollup-plugin-visualizer")).visualizer({
@@ -20,7 +45,7 @@ export default defineConfig(async ({ mode }) => {
     : [];
 
   return {
-    plugins: [react(), tailwindcss(), ...analyzePlugins],
+    plugins: [uiSandbox, uiNativeLogs, react(), tailwindcss(), ...analyzePlugins].filter(Boolean),
 
     build: {
       // The budget check resolves the entry and its static imports from the

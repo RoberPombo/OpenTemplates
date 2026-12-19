@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { Feature } from "../features/model";
 import { coordinatorPrompt, decompositionTemplate } from "../features/coordinator";
+import { parseDecomposition } from "../features/decomposition";
 import { makeFeature } from "../../tests/fixtures";
 
 function draft(overrides: Parameters<typeof makeFeature>[0] = {}): Feature {
@@ -32,6 +33,25 @@ describe("coordinatorPrompt", () => {
     expect(prompt).toContain("DECOMPOSITION.md");
     expect(prompt).toContain("feature.propose_steps");
     expect(prompt).toContain("no creas sesiones");
+  });
+
+  test("incluye los targetId reales, la plantilla y prohíbe shell/tests", () => {
+    const feature = draft();
+    const prompt = coordinatorPrompt(feature)!;
+    const targetId = feature.targets[0]!.id;
+
+    expect(prompt).toContain(`targetId: ${targetId}`);
+    expect(prompt).toContain("# Descomposición — Checkout con Stripe");
+    expect(prompt).toContain(`"targetId": "${targetId}"`);
+    expect(prompt).toContain("No ejecutes comandos shell");
+    expect(prompt).toContain("Tu única acción es");
+    expect(prompt).toContain("Escribe el artefacto con la herramienta de escritura");
+
+    const parsed = parseDecomposition(decompositionTemplate(feature));
+    expect("proposal" in parsed).toBe(true);
+    if ("proposal" in parsed) {
+      expect(parsed.proposal.proposeSteps).toEqual([{ targetId, scopes: ["front"] }]);
+    }
   });
 });
 

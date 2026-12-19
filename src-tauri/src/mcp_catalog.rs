@@ -736,11 +736,15 @@ mod tests {
     }
 
     #[test]
-    fn la_fuente_integrada_es_valida_y_trae_los_tres_mcps() {
+    fn la_fuente_integrada_es_valida_y_trae_los_mcps_empaquetados() {
         let entries =
             parse_catalog(include_str!("mcp_catalog_default.json")).expect("fuente por defecto");
         let ids: Vec<&str> = entries.iter().map(|entry| entry.id.as_str()).collect();
-        assert_eq!(ids, ["context7", "deepwiki", "playwright"]);
+        assert_eq!(ids.len(), 22);
+        assert_eq!(ids[0], "atlassian-rovo");
+        assert!(ids.contains(&"context7"));
+        assert!(ids.contains(&"figma"));
+        assert!(ids.contains(&"vercel"));
         assert!(entries.iter().all(|entry| !entry.installed));
     }
 

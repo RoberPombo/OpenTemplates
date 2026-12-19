@@ -33,6 +33,7 @@ PR y su fecha; no se reescribe el pasado salvo que una afirmación sea falsa.
 | #138 | Mantenimiento de dependencias (2026-12-07) | [Mantenimiento](#mantenimiento-de-dependencias-2026-12-07) |
 | #141 | Catálogo de MCPs con fuentes JSON | [Catálogo de MCPs](#catálogo-de-mcps-2026-12-08) |
 | #142 | Catálogo de plugins con fuentes JSON | [Catálogo de plugins](#catálogo-de-plugins-2026-12-08) |
+| #155 | Mantenimiento de dependencias (2026-12-18) | [Mantenimiento](#mantenimiento-de-dependencias-2026-12-18) |
 
 ## Plan original (histórico)
 
@@ -1466,3 +1467,141 @@ ignorados; `clippy -D warnings` limpio.
 Gate: `pnpm check` 1022 tests en 112 ficheros; `pnpm build` con chunk inicial
 **414,96 kB (120,79 kB gzip) / 515**; `cargo test --locked` 183 pasan + 3
 ignorados; `clippy -D warnings` limpio.
+
+## Catálogo de skills: OpenAI Plugins en vez de openai/skills (2026-12-13)
+
+Rama `feature/catalogo-skills-plugins` desde `develop` `7f8ae6d`. Sin release.
+
+- **Fuente por defecto nueva**: `openai/plugins` con subcarpeta `plugins` en vez
+  de `openai/skills`, que está deprecado a favor de ese repo. Las skills de los
+  plugins son `SKILL.md` del estándar agentskills.io, así que el catálogo las
+  instala igual; el envoltorio de plugin de Codex (`.codex-plugin/plugin.json`,
+  `.mcp.json`, `commands/`, `hooks.json`) no entra aquí.
+- **Sin repetidos**: escanear el repo entero no devuelve nada (las skills quedan
+  a cinco niveles), pero con la subcarpeta `plugins` salen **511 con id único**;
+  los cinco nombres que aparecen en dos plugins se quedan una vez. Se pierden 32
+  por el límite de 4 niveles (subskills de `build-report`, variantes por
+  plataforma de `zoom` y los fixtures de `plugin-eval`).
+- **Migración del store**: `skill-catalogs.json` pasa a `version: 2`; la fuente
+  `openai/skills` sin subcarpeta se sustituye por la de plugins en el mismo sitio
+  y conserva su antigüedad. Las fuentes propias y las que el usuario apuntó a una
+  subcarpeta concreta no se tocan.
+- `cloudflare/skills` se queda junto a `plugins/cloudflare` aunque compartan 6
+  nombres: el repo del fabricante trae 25 skills frente a las 9 del paquete.
+- Tests de Rust para la siembra, la migración, el respeto a una subcarpeta propia
+  y la idempotencia de la segunda lectura.
+
+Gate: `pnpm check` 1022 tests en 112 ficheros; `pnpm build` con chunk inicial
+**414,96 kB (121,98 kB gzip) / 515**; `cargo test --locked` 185 pasan + 3
+ignorados; `clippy -D warnings` limpio.
+
+## MCPs de openai/plugins en el catálogo integrado (2026-12-13)
+
+Rama `feature/catalogo-mcp-plugins` desde `develop`. Sin release.
+
+- **19 servidores remotos nuevos** en `mcp_catalog_default.json`, que pasa de 3
+  a 22 entradas: Atlassian Rovo, Canva, ClickUp, Cloudflare, Consensus, Datadog,
+  Dropbox, Figma, Granola, Higgsfield, Linear, monday.com, Notion, PostHog,
+  Sentry, Stack Overflow for Agents, Stripe, Supabase y Vercel. Salen de los
+  `.mcp.json` de `openai/plugins`, donde 27 de los 33 servidores son `http` y se
+  traducen a `type: "remote"` tal cual.
+- **Fuera**: los 6 locales (`command` con `./mcp/*` dentro de la carpeta del
+  plugin, que no existe si no se instala el plugin entero) y los que en el repo
+  traen un cliente OAuth de Codex ya registrado (GitHub/Copilot, Gmail,
+  Calendar, Drive, Slack, Airtable, Shopify y Zoom). Los añadidos van con
+  `auth: none`: la OAuth la resuelve opencode al conectar.
+- Descripciones y categorías en español, homepage del manifiesto del plugin
+  cuando existe, y orden por `id`. El test de la fuente integrada valida las 22
+  entradas y su unicidad.
+
+Gate: `pnpm check` 1022 tests en 112 ficheros; `pnpm build` con chunk inicial
+**414,96 kB (121,98 kB gzip) / 515**; `cargo test --locked` 185 pasan + 3
+ignorados; `clippy -D warnings` limpio.
+
+## Editor de perfiles con pestañas y catálogo integrado (2026-12-14)
+
+Sobre `develop`. Sin release.
+
+- **Ajustes → Perfiles solo lista**: cada perfil es una tarjeta con descripción,
+  id, revisión, modelo por defecto, número de agentes/skills/MCPs/comandos/plugins
+  y si Code Mode está activo. Crear y editar abren el mismo modal; desaparece el
+  formulario incrustado en la lista.
+- **Modal con pestañas**: Base (nombre, descripción, revisión calculada solo de
+  lectura y Code Mode), AGENTS.md, Modelos, Skills, Plugins, MCPs y Agentes; el
+  id interno no se muestra y Agentes queda al final, después de las skills y los
+  MCPs. Cada pestaña de catálogo escanea sus fuentes y permite instalar.
+- **AGENTS.md reales**: la pestaña muestra y edita el `AGENTS.md` global de la
+  máquina y, si el perfil está asignado a un repo, el `AGENTS.md` real de ese
+  repo (con selector cuando hay varios). Las antiguas capas propias del perfil
+  quedan en un desplegable, sin perder el aislamiento entre workspaces.
+- **Catálogo dentro del perfil**: además de la biblioteca instalada, cada pestaña
+  escanea sus fuentes y permite instalar skills y MCPs al marcarlos. Los plugins
+  del catálogo se guardan como package specs del perfil (`pluginPackages`) y se
+  cargan al materializar el contexto sin tocar la config global; los MCPs que
+  exigen token remiten al catálogo de Biblioteca.
+- **Backend**: `ProfileManifest.pluginPackages` y `ProfileLock.pluginPackages`;
+  `render_config` une los package specs a los paths de plugins congelados. Nuevos
+  comandos `machine_agents_md`/`save_machine_agents_md` y
+  `repo_agents_md`/`save_repo_agents_md` para leer y reescribir los ficheros
+  reales.
+- Tests de UI para el listado, las pestañas, AGENTS.md, modelos y el guardado; test
+  de Rust para la unión de package specs.
+
+Gate: `pnpm check` 1023 tests en 112 ficheros; `pnpm build` con chunk inicial
+**415,44 kB (122,08 kB gzip)**; `cargo test` 186 pasan + 3 ignorados.
+
+## CodeQL obligatorio como análisis de seguridad (2026-12-18)
+
+Sobre `develop`.
+
+- **Workflow `codeql.yml`**: jobs `Analyze (<lenguaje>)`, `github/codeql-action`
+  v4.39.7 pinneado por SHA en `init` y `analyze` (y `actions/checkout` v7.0.1),
+  `concurrency` por `github.workflow` y `github.ref`; análisis en `main`,
+  `develop`, PR contra ambas, semanal y manual.
+- **Ruleset `Checks en verde en main y develop`**: checks requeridos
+  `Analyze (javascript-typescript)` y `Analyze (rust)` junto a `PR Checks`, y
+  regla `code_scanning` con CodeQL (`alerts_threshold: errors_and_warnings`,
+  `security_alerts_threshold: high_or_higher`).
+- **Dependabot**: ecosistema `github-actions` con grupo `codeql-action*` y
+  cooldown de 7 días.
+
+## Mantenimiento de dependencias (2026-12-18)
+
+Rama `chore/mantenimiento-dependencias-2026-12-18` desde `origin/develop`
+`b75cea0`. [PR
+#155](https://github.com/RoberPombo/OpenTemplates/pull/155). Sin release.
+Criterio: solo versiones publicadas hace **más de 3 días**; Dependabot mantiene
+su cooldown de 7.
+
+- **Node 24.19.0 → 26.15.0** (LTS Lithium) en `pr-check.yml` y
+  `tauri-release.yml`. 26.15.1 (2026-12-17) queda retenida por el cooldown.
+- **pnpm 12.26.0 → 12.29.0**: `packageManager` y el `version` de
+  `pnpm/action-setup` en los tres workflows; lockfile regenerado con pnpm 12.29.0.
+  12.30.0 y 12.30.1 quedan retenidas por el cooldown.
+- **npm**: `@opencode/client` 2.5.1, `@tauri-apps/cli` 2.13.1,
+  `@testing-library/user-event` 14.6.15, `@types/react` 19.3.4, `jsdom` 31.3.0,
+  `oxfmt` 0.83.0, `oxlint` 1.98.0 y `vite` 8.4.4. Retenidas por menos de 3 días:
+  `@base-ui/react` 1.10.0, `@opencode/client` 2.6.x y `typescript` 7.1.2.
+- **Gate**: `pnpm check` 1023 tests en 112 ficheros; `pnpm build` con chunk
+  inicial **415,03 kB (120,78 kB gzip) / 515**; `cargo test --locked` 186 pasan +
+  3 ignorados; `clippy -D warnings` limpio; `pnpm audit --prod` sin
+  vulnerabilidades.
+
+## Endurecer análisis estático y suministro (2026-12-18)
+
+Rama `ci/endurecer-analisis-seguridad` desde `origin/develop`.
+
+- **Clippy en PR**: `cargo clippy --all-targets -- -D warnings` en
+  `pr-check.yml`.
+- **Dependencias en PR**: `pnpm audit --prod --audit-level high` y
+  `cargo-deny` con `src-tauri/deny.toml` (advisories, licencias, bans, fuentes)
+  mediante `EmbarkStudios/cargo-deny-action` pinchado por SHA.
+- **Auditoría semanal reproducible**: `cargo-audit` fijado a `0.23.0` en
+  `security-audit.yml`.
+- **Secretos en local**: `.githooks/pre-commit` ejecuta `gitleaks` sobre lo
+  preparado si está instalado (activado con `pnpm hooks`).
+- **Cargo**: `license = "MIT"` en `src-tauri/Cargo.toml` y actualización de
+  `serde`/`serde_core`/`serde_derive` `1.0.229` (yanked) a `1.0.230`.
+- **Verificación**: `cargo clippy --all-targets -- -D warnings` limpio,
+  `cargo-deny check` ok en advisories/bans/licenses/sources, `pnpm audit --prod`
+  sin vulnerabilidades, `cargo test --locked` y `pnpm check` verdes.

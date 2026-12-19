@@ -6,9 +6,9 @@ agrupa la configuración que opencode carga al arrancar (MCPs, skills, plugins e
 instrucciones) y sirve a todos los workspaces que producen la misma huella; los
 perfiles definen esa configuración por sesión.
 
-Última actualización: 2026-12-08, rama `feature/catalogo-plugins` desde
-`develop` en `2cc28cf` (PR #141): catálogo de plugins con fuentes JSON ([PR
-#142](https://github.com/RoberPombo/OpenTemplates/pull/142)). La verificación manual
+Última actualización: 2026-12-14, rama `develop`: editor de perfiles con pestañas
+y catálogo integrado. La entrega anterior fue el catálogo de plugins con fuentes
+JSON ([PR #142](https://github.com/RoberPombo/OpenTemplates/pull/142)). La verificación manual
 anterior está en **PASS** (V-WAY, V-SEL, V-ARCH, V-PROF, V-KEY, V-TODO,
 V-GH-01, V-FEAT-01, V-GH-02, V-GC-01 y V-RACE-01); V-SUSP-01 queda como
 escenario manual nuevo. Versión `0.2.2`.
@@ -40,6 +40,15 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
   migración lee `templates.json`, `templates/` y `template.lock.json` como fallback
   y reescribe el formato nuevo; también migra el directorio legado
   `com.alukard.openconf` y las preferencias `openconf:`.
+- **Editor de perfiles**: Ajustes → Perfiles lista tarjetas con el resumen del
+  perfil; crear o editar abre un modal con pestañas Base (nombre, descripción,
+  revisión calculada solo de lectura y Code Mode), AGENTS.md, Modelos, Skills,
+  Plugins, MCPs y Agentes (al final). El id interno no se muestra. La pestaña
+  AGENTS.md muestra y edita el fichero global real de la máquina y el del repo
+  asignado (selector si hay varios); las capas propias del perfil quedan en un
+  desplegable. Cada pestaña de catálogo escanea sus fuentes e instala
+  skills/MCPs al marcarlos; los plugins del catálogo viajan como
+  `pluginPackages` en el perfil sin tocar la config global.
 - **Perfiles por repo y subperfiles**: `Repo.profileId` elige el perfil que fija
   la base de todos sus worktrees (catálogo + AGENTS.md + agentes). Cada
   `FeatureTarget` lleva `subprofileId`: un subperfil solo añade su capa AGENTS.md.
@@ -213,10 +222,16 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
 ### Catálogo de skills
 
 - Ajustes → Biblioteca → «Catálogo de skills». Lista las fuentes Git de por
-  defecto (`openai/skills`, `anthropics/skills`, `cloudflare/skills`) y las que
-  añade el usuario con nombre, repo y subcarpeta opcional. «Restaurar» vuelve a
-  las de por defecto y «Quitar» elimina una fuente sin tocar las skills ya
-  instaladas.
+  defecto (`openai/plugins` con subcarpeta `plugins`, `anthropics/skills` y
+  `cloudflare/skills`) y las que añade el usuario con nombre, repo y subcarpeta
+  opcional. «Restaurar» vuelve a las de por defecto y «Quitar» elimina una fuente
+  sin tocar las skills ya instaladas.
+- `openai/skills` salió de las fuentes por defecto porque está deprecado: sus
+  skills viven ahora dentro de plugins (`plugins/<plugin>/skills/<skill>`, 511
+  con ids únicos). Al abrir el catálogo, un store v1 cambia esa fuente por la de
+  plugins en el mismo sitio; las fuentes propias no se tocan. `cloudflare/skills`
+  se queda aunque `plugins/cloudflare` repita 6 nombres: el repo del fabricante
+  trae 25 skills frente a las 9 del paquete.
 - El escaneo se pide explícitamente y clona en superficial
   (`--depth 1 --single-branch --no-tags --recurse-submodules=no`, timeout 120 s)
   a un temporal; busca `SKILL.md` hasta 4 niveles y lee `name`/`description` del
@@ -235,10 +250,21 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
 ### Catálogo de MCPs
 
 - Ajustes → Biblioteca → «Catálogo de MCPs». La fuente integrada viene
-  empaquetada en Rust (`context7`, `deepwiki`, `playwright`); las fuentes
-  añadidas son URLs a un JSON `{ version: 1, mcps: [...] }` con nombre opcional.
-  «Restaurar» vuelve a la fuente integrada y «Quitar» elimina una fuente sin
-  tocar los MCPs ya instalados.
+  empaquetada en Rust (`mcp_catalog_default.json`): `context7`, `deepwiki` y
+  `playwright` más 19 servidores remotos de `openai/plugins` (Atlassian Rovo,
+  Canva, ClickUp, Cloudflare, Consensus, Datadog, Dropbox, Figma, Granola,
+  Higgsfield, Linear, monday.com, Notion, PostHog, Sentry, Stack Overflow,
+  Stripe, Supabase y Vercel). Las fuentes añadidas son URLs a un JSON
+  `{ version: 1, mcps: [...] }` con nombre opcional. «Restaurar» vuelve a la
+  fuente integrada y «Quitar» elimina una fuente sin tocar los MCPs ya
+  instalados.
+- De `openai/plugins` se copian solo los servidores `http`, traducidos a
+  `type: "remote"`; los locales (`command` apuntando a `./mcp/*` dentro del
+  plugin) no sobreviven sin la carpeta del plugin. Quedan fuera GitHub (su URL
+  es la de Copilot y su cliente OAuth es el de Codex), Google (Gmail, Calendar y
+  Drive piden un cliente OAuth propio), Slack, Airtable, Shopify y Zoom, que en
+  el repo llevan un `client_id` ya registrado por Codex y sin él no conectan.
+  Los añadidos van sin token: la OAuth la resuelve opencode al conectar.
 - El escaneo se pide explícitamente. La fuente integrada no toca la red; una URL
   se descarga con timeout de 15 s y límite de 1 MB, y el JSON se valida sin
   duplicados. Cada entrada declara `id` de servidor, nombre, descripción,
@@ -290,7 +316,7 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
 ### Plataforma, release y seguridad
 
 - Tauri 2.13.0, Rust estable (1.100.1 en la auditoría), opencode v2 (probado
-  con v2.4.5), Node.js 20+ y pnpm 12.26.0 (`packageManager`). En Linux hacen falta
+  con v2.5.1), Node.js 26 LTS y pnpm 12.29.0 (`packageManager`). En Linux hacen falta
   `webkit2gtk-4.1` y, para los diálogos, `xdg-desktop-portal` con un backend
   GNOME/KDE.
 - Release con `release-please` + `tauri-action` y updater al arrancar; seguimos en
@@ -366,13 +392,17 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
    (`releases.md`). La versión actual es `0.2.2`.
 2. **Mantenimiento de dependencias**: repetir `cargo audit`/`pnpm audit` y revisar
    los 4 crates *unmaintained*. Los majors ya están cerrados: `@opencode/client`
-   2.4.5, `sha2` 0.11.2 + `rollup-plugin-visualizer` 7.3.0 y npm 100%
+   2.5.1, `sha2` 0.11.2 + `rollup-plugin-visualizer` 7.3.0 y npm 100%
    exact-pinned. Mantenimiento del 2026-12-07: pnpm 12.26.0 (lockfile con
    documento de entorno), `@tauri-apps/plugin-dialog` 2.9.0, parches de
    Vite/oxlint/oxfmt y `actions/setup-node` v7.2.0; `github/codeql-action`
-   v4.39.5 ya entra (cooldown vencido). Se retienen 13 crates de Cargo con
-   menos de 3 días. Dependabot/GHAS y los tokens dependen de una persona
-   (`seguridad.md` §«Depende de una persona»).
+   v4.39.7 ya entra (cooldown vencido). Se retienen 13 crates de Cargo con
+   menos de 3 días. Mantenimiento del 2026-12-18: Node 26.15.0 en CI, pnpm
+   12.29.0, `@opencode/client` 2.5.1 y parches de Vite, jsdom, oxlint, oxfmt,
+   `@tauri-apps/cli`, `@testing-library/user-event` y `@types/react`; se
+   retienen las versiones publicadas hace menos de 3 días. Dependabot/GHAS y
+   los tokens dependen de una persona (`seguridad.md` §«Depende de una
+   persona»).
 3. **Verificación manual de la suspensión** (V-SUSP-01) y, si se pide, GC
    automático. La suspensión está entregada; el GC sigue siendo manual.
 4. **Huecos de producto conscientes**: OAuth de MCPs remotos desde la UI, logs

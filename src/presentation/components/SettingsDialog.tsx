@@ -3,7 +3,8 @@ import { useAppContext } from "../context/AppContext";
 import { AppearanceSettings } from "./AppearanceSettings";
 import { CommandsSettings } from "./CommandsSettings";
 import { ShortcutsSettings } from "./ShortcutsSettings";
-import { ProfilesSection, ReposSection, SystemSection } from "./SettingsLibrarySections";
+import { ReposSection, SystemSection } from "./SettingsLibrarySections";
+import { ProfilesSection } from "./settings/ProfilesSection";
 import { ContextsSection } from "./settings/ContextsSection";
 import { McpsSection } from "./settings/McpsSection";
 import { SkillsSection } from "./settings/SkillsSection";
@@ -442,6 +443,7 @@ export function SettingsDialog({
               workspaces={workspaces}
               onProfilesChanged={onProfilesChanged}
               onUpdateWorkspaceProfile={onUpdateWorkspaceProfile}
+              onLibraryChanged={libraryChanged}
             />
           ) : activeSection === "catalog" ? (
             <SkillCatalogSection onLibraryChanged={libraryChanged} />
