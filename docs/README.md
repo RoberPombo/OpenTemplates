@@ -16,6 +16,7 @@
 
 | Documento | Para qué |
 |---|---|
+| [`pruebas-manuales-ui.md`](pruebas-manuales-ui.md) | Controlar la app Tauri real con WebDriver y usar el sandbox de frontend como fallback |
 | [`seguridad.md`](seguridad.md) | Modelo de confianza, CSP del preview, proxy del selector y pendientes que dependen de una persona |
 | [`auditoria-seguridad-2026-11-29.md`](auditoria-seguridad-2026-11-29.md) | Auditoría de dependencias y seguridad de 2026-11-29 (Tauri 2.13, `cargo audit`, `pnpm audit`) |
 | [`auditoria-clean-architecture-y-tests-2026-11-26.md`](auditoria-clean-architecture-y-tests-2026-11-26.md) | Auditoría de arquitectura, tests, seguridad y rendimiento del frontend |
