@@ -7,6 +7,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invoke(
 import {
   TauriBootstrapGateway,
   TauriLibraryGateway,
+  TauriModelCatalogGateway,
   TauriRepoGateway,
   TauriResourcesGateway,
   TauriSettingsGateway,
@@ -32,6 +33,31 @@ beforeEach(() => {
 // y de normalización de errores porque son comportamiento propio del adaptador, no una
 // delegación 1:1. Los tests de simple reenvío (p. ej. un adaptador que solo llama
 // a window.confirm) se retiraron: se rompen con cualquier refactor sin detectar un fallo real.
+describe("TauriModelCatalogGateway", () => {
+  test("comparte la carga del catálogo y permite reintentar si falla", async () => {
+    const gateway = new TauriModelCatalogGateway();
+    invoke.mockRejectedValueOnce(new Error("sin binario"));
+    await expect(gateway.list()).rejects.toThrow("sin binario");
+
+    const models = [
+      {
+        key: "opencode-go/muse-ember-1.1",
+        providerID: "opencode-go",
+        id: "muse-ember-1.1",
+        name: "Muse Ember",
+        inputModalities: ["text"],
+        outputModalities: ["text"],
+      },
+    ];
+    invoke.mockResolvedValue(models);
+    const [first, second] = await Promise.all([gateway.list(), gateway.list()]);
+    expect(first).toEqual(models);
+    expect(second).toEqual(models);
+    expect(await gateway.list()).toEqual(models);
+    expect(invoke).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("TauriGateways — mapeo de comandos y argumentos", () => {
   test("mapea llamadas del workspace a los comandos con args camelCase", async () => {
     invoke.mockResolvedValue(undefined);

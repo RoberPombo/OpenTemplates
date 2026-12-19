@@ -327,8 +327,16 @@ export class TauriProfileGateway implements ProfileGateway {
 }
 
 export class TauriModelCatalogGateway implements ModelCatalogGateway {
+  private cached: Promise<ModelDetails[]> | null = null;
+
   list(): Promise<ModelDetails[]> {
-    return call(api.listAvailableModels());
+    if (!this.cached) {
+      this.cached = call(api.listAvailableModels()).catch((error: unknown) => {
+        this.cached = null;
+        throw error;
+      });
+    }
+    return this.cached;
   }
 }
 
