@@ -1,4 +1,6 @@
-/** Ficheros de sesión: diálogo nativo y lectura/escritura del JSON. */
+import type { SessionExportFormat } from "../chat/transfer";
+
+/** Ficheros de sesión: diálogo nativo y lectura/escritura del JSON o Markdown. */
 export type SaveSessionFileResult =
   | { status: "saved"; path: string }
   | { status: "cancelled" }
@@ -10,6 +12,7 @@ export interface SessionFiles {
   save(input: {
     suggestedName: string;
     contents: string;
+    format?: SessionExportFormat;
     overwrite?: boolean;
   }): Promise<SaveSessionFileResult>;
   /** Abre el diálogo de abrir y devuelve el texto, o `null` si se cancela. */

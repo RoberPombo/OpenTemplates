@@ -156,7 +156,9 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
   `OPENCODE_DB` del contexto.
 - Chat con streaming, dock de permisos y preguntas sobre el composer, comandos
   `/` y skills invocables, notificaciones nativas (solo sin foco y con throttle) y
-  export/import/fork de sesión con comandos Tauri para leer y escribir el JSON.
+  export/import/fork de sesión con comandos Tauri para leer y escribir el JSON;
+  la paleta añade «Exportar la sesión como Markdown» (`.md` saneado, con usuario,
+  agente, razonamiento y herramientas) y el diálogo nativo filtra por extensión.
 - **Objetivos de sesión** con `generate.decisions` (`continue`/`done`/`blocked`) y
   guardas duras de turnos y estado; no se usan heurísticas de texto.
 - **Pill de todos** del agente con el flag experimental `experimental.todo` por
@@ -315,8 +317,9 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
 
 ### Plataforma, release y seguridad
 
-- Tauri 2.13.0, Rust estable (1.100.1 en la auditoría), opencode v2 (probado
-  con v2.5.1), Node.js 26 LTS y pnpm 12.29.0 (`packageManager`). En Linux hacen falta
+- Tauri 2.13.0, Rust estable (1.100.1 en la auditoría), opencode v2 (servidor
+  probado con v2.5.1; cliente `@opencode/client` 2.6.7), Node.js 26 LTS y pnpm
+  12.29.0 (`packageManager`). En Linux hacen falta
   `webkit2gtk-4.1` y, para los diálogos, `xdg-desktop-portal` con un backend
   GNOME/KDE.
 - Release con `release-please` + `tauri-action` y updater al arrancar; seguimos en
@@ -392,7 +395,7 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
    (`releases.md`). La versión actual es `0.2.2`.
 2. **Mantenimiento de dependencias**: repetir `cargo audit`/`pnpm audit` y revisar
    los 4 crates *unmaintained*. Los majors ya están cerrados: `@opencode/client`
-   2.5.1, `sha2` 0.11.2 + `rollup-plugin-visualizer` 7.3.0 y npm 100%
+   2.6.7, `sha2` 0.11.2 + `rollup-plugin-visualizer` 7.3.0 y npm 100%
    exact-pinned. Mantenimiento del 2026-12-07: pnpm 12.26.0 (lockfile con
    documento de entorno), `@tauri-apps/plugin-dialog` 2.9.0, parches de
    Vite/oxlint/oxfmt y `actions/setup-node` v7.2.0; `github/codeql-action`

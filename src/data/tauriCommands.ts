@@ -260,8 +260,11 @@ export const api = {
    * Abre el diálogo nativo desde Rust y devuelve la ruta elegida junto a un
    * token de un solo uso; `null` si el usuario cancela.
    */
-  beginSessionFile: (mode: "read" | "write", suggestedName?: string) =>
-    invoke<SessionFileTicket | null>("begin_session_file", { mode, suggestedName }),
+  beginSessionFile: (
+    mode: "read" | "write",
+    suggestedName?: string,
+    format?: "json" | "markdown",
+  ) => invoke<SessionFileTicket | null>("begin_session_file", { mode, suggestedName, format }),
   /** Escribe en la ruta del ticket; `false` si ya existía y no se pidió pisar. */
   writeTextFile: (path: string, contents: string, overwrite: boolean, token: string) =>
     invoke<boolean>("write_text_file", { path, contents, overwrite, token }),

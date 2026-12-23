@@ -460,29 +460,46 @@ export function makeSessionFiles(
   } = {},
 ): SessionFiles & {
   saved: string[];
-  saves: Array<{ suggestedName: string; contents: string; overwrite?: boolean }>;
+  saves: Array<{
+    suggestedName: string;
+    contents: string;
+    format?: string;
+    overwrite?: boolean;
+  }>;
   setResult: (status: SaveSessionFileResult["status"]) => void;
   save: ReturnType<typeof vi.fn>;
   open: ReturnType<typeof vi.fn>;
 } {
   let result = options.saved ?? "saved";
   const saved: string[] = [];
-  const saves: Array<{ suggestedName: string; contents: string; overwrite?: boolean }> = [];
+  const saves: Array<{
+    suggestedName: string;
+    contents: string;
+    format?: string;
+    overwrite?: boolean;
+  }> = [];
   return {
     saved,
     saves,
     setResult(status) {
       result = status;
     },
-    save: vi.fn(async (input: { suggestedName: string; contents: string; overwrite?: boolean }) => {
-      saves.push(input);
-      if (result === "cancelled") return { status: "cancelled" } as SaveSessionFileResult;
-      if (result === "exists" && !input.overwrite) {
-        return { status: "exists", path: "/tmp/sesion.json" } as SaveSessionFileResult;
-      }
-      saved.push(input.contents);
-      return { status: "saved", path: "/tmp/sesion.json" } as SaveSessionFileResult;
-    }),
+    save: vi.fn(
+      async (input: {
+        suggestedName: string;
+        contents: string;
+        format?: string;
+        overwrite?: boolean;
+      }) => {
+        saves.push(input);
+        if (result === "cancelled") return { status: "cancelled" } as SaveSessionFileResult;
+        if (result === "exists" && !input.overwrite) {
+          return { status: "exists", path: "/tmp/sesion.json" } as SaveSessionFileResult;
+        }
+        saved.push(input.contents);
+        return { status: "saved", path: "/tmp/sesion.json" } as SaveSessionFileResult;
+      },
+    ),
     open: vi.fn(async () => options.file ?? null),
   };
 }

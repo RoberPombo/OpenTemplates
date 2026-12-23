@@ -102,6 +102,30 @@ describe("useChatTransfer", () => {
     expect(setSessionsError.mock.calls).toEqual([[null]]);
   });
 
+  test("exporta en Markdown con extensión .md y contenido legible", async () => {
+    const { result, client, sessionFiles, setSessionsNotice } = setup({
+      client: {
+        exportTransfer: {
+          info: { id: "s1", title: "Sesión compartida" },
+          messages: [{ id: "msg_1", type: "user", text: "hola" }],
+        },
+      },
+    });
+
+    await act(async () => {
+      await result.current.exportSession("s1", true, "markdown");
+    });
+
+    expect(client.session.export).toHaveBeenCalledWith({ sessionID: "s1", sanitize: true });
+    expect(sessionFiles.saves).toHaveLength(1);
+    const saved = sessionFiles.saves[0];
+    expect(saved?.suggestedName).toMatch(/^sesion-chat-demo-\d{8}\.md$/);
+    expect(saved?.format).toBe("markdown");
+    expect(saved?.contents).toContain("# Sesión compartida");
+    expect(saved?.contents).toContain("## Usuario\n\nhola\n");
+    expect(setSessionsNotice).toHaveBeenLastCalledWith("Sesión exportada en /tmp/sesion.json");
+  });
+
   test("una colisión de id al importar se explica y no selecciona la sesión", async () => {
     const { result, client, refreshSessions, selectSession, setSessionsError } = setup({
       client: { importError: new Error("Session already exists: ses_compartida") },

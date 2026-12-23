@@ -14,6 +14,7 @@ import type { ChatServer } from "../../domain/repositories/ChatGateway";
 import type { Workspace } from "../../types";
 import { errorTextOr } from "../../domain/shared";
 import type { SessionSummary } from "../../domain/chat/sessions";
+import { sessionToMarkdown } from "../../domain/chat/markdownExport";
 import {
   createSessionFile,
   importErrorMessage,
@@ -21,6 +22,7 @@ import {
   prepareImport,
   serializeSessionFile,
   suggestedSessionFileName,
+  type SessionExportFormat,
 } from "../../domain/chat/transfer";
 
 export type UseChatTransferInput = {
@@ -56,21 +58,29 @@ export function useChatTransfer({
   }, [setSessionsError, setSessionsNotice]);
 
   const exportSession = useCallback(
-    async (id: string, sanitize: boolean) => {
+    async (id: string, sanitize: boolean, format: SessionExportFormat = "json") => {
       clearFeedback();
       const title = sessionsRef.current.find((session) => session.id === id)?.title ?? "";
       try {
         const transfer = await client.session.export({ sessionID: id, sanitize });
-        const contents = serializeSessionFile(createSessionFile(transfer, { sanitized: sanitize }));
-        const suggestedName = suggestedSessionFileName(title);
-        let result = await root.sessionFiles.save({ suggestedName, contents });
+        const contents =
+          format === "markdown"
+            ? sessionToMarkdown(transfer)
+            : serializeSessionFile(createSessionFile(transfer, { sanitized: sanitize }));
+        const suggestedName = suggestedSessionFileName(title, Date.now(), format);
+        let result = await root.sessionFiles.save({ suggestedName, contents, format });
         if (result.status === "exists") {
           const overwrite = await root.confirm.confirm(
             `Ya existe un archivo en ${result.path}. ¿Sobrescribirlo?`,
             { title: "Sobrescribir archivo", confirmLabel: "Sobrescribir", tone: "danger" },
           );
           if (!overwrite) return;
-          result = await root.sessionFiles.save({ suggestedName, contents, overwrite: true });
+          result = await root.sessionFiles.save({
+            suggestedName,
+            contents,
+            format,
+            overwrite: true,
+          });
         }
         if (result.status === "saved") {
           setSessionsNotice(`Sesión exportada en ${result.path}`);

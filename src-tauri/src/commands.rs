@@ -2480,10 +2480,33 @@ pub struct SessionFileTicket {
     token: String,
 }
 
-fn session_file_extension_ok(path: &Path) -> bool {
-    path.extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+/// Formato de exportación que el diálogo nativo debe ofrecer al guardar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SessionFileFormat {
+    Json,
+    Markdown,
+}
+
+impl SessionFileFormat {
+    fn parse(raw: Option<&str>) -> Result<Self, String> {
+        match raw {
+            None | Some("json") => Ok(Self::Json),
+            Some("markdown") => Ok(Self::Markdown),
+            Some(other) => Err(format!("Formato de sesión desconocido: {other}")),
+        }
+    }
+}
+
+fn session_file_extension_ok(path: &Path, mode: SessionFileMode) -> bool {
+    let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
+        return false;
+    };
+    match mode {
+        SessionFileMode::Read => ext.eq_ignore_ascii_case("json"),
+        SessionFileMode::Write => {
+            ext.eq_ignore_ascii_case("json") || ext.eq_ignore_ascii_case("md")
+        }
+    }
 }
 
 fn reject_symlink(path: &Path) -> Result<(), String> {
@@ -2498,7 +2521,7 @@ fn reject_symlink(path: &Path) -> Result<(), String> {
 
 /// Valida la ruta cruda y devuelve la ruta canónica que se usará de verdad.
 ///
-/// Se exige ruta absoluta, extensión `.json` y ningún componente `..`. Para
+/// Se exige ruta absoluta, extensión `.json` (o `.md` al exportar) y ningún componente `..`. Para
 /// lectura se resuelve el fichero completo (que debe existir y no ser un
 /// enlace simbólico); para escritura se resuelve la carpeta padre y se une el
 /// nombre, de modo que la ruta devuelta no pueda salirse de esa carpeta.
@@ -2516,8 +2539,11 @@ fn resolve_session_file(raw: &str, mode: SessionFileMode) -> Result<PathBuf, Str
     {
         return Err("La ruta del archivo no puede contener '..'".into());
     }
-    if !session_file_extension_ok(&path) {
-        return Err("El archivo debe tener extensión .json".into());
+    if !session_file_extension_ok(&path, mode) {
+        return Err(match mode {
+            SessionFileMode::Read => "El archivo debe tener extensión .json".into(),
+            SessionFileMode::Write => "El archivo debe tener extensión .json o .md".into(),
+        });
     }
 
     match mode {
@@ -2570,18 +2596,26 @@ pub async fn begin_session_file(
     state: State<'_, AppState>,
     mode: String,
     suggested_name: Option<String>,
+    format: Option<String>,
 ) -> Result<Option<SessionFileTicket>, String> {
     let mode = SessionFileMode::parse(&mode)
         .ok_or_else(|| "Modo de fichero de sesión desconocido".to_string())?;
+    let format = SessionFileFormat::parse(format.as_deref())?;
 
-    let builder = app
-        .dialog()
-        .file()
-        .add_filter("Sesión de OpenTemplates", &["json"]);
+    let (filter_name, extensions, title) = match (mode, format) {
+        (SessionFileMode::Read, _) => ("Sesión de OpenTemplates", vec!["json"], "Importar sesión"),
+        (SessionFileMode::Write, SessionFileFormat::Json) => {
+            ("Sesión de OpenTemplates", vec!["json"], "Exportar sesión")
+        }
+        (SessionFileMode::Write, SessionFileFormat::Markdown) => {
+            ("Markdown", vec!["md"], "Exportar sesión como Markdown")
+        }
+    };
+    let builder = app.dialog().file().add_filter(filter_name, &extensions);
     let builder = match mode {
-        SessionFileMode::Read => builder.set_title("Importar sesión"),
+        SessionFileMode::Read => builder.set_title(title),
         SessionFileMode::Write => {
-            let builder = builder.set_title("Exportar sesión");
+            let builder = builder.set_title(title);
             let suggested = suggested_name
                 .as_deref()
                 .map(str::trim)
@@ -2978,6 +3012,38 @@ mod tests {
     }
 
     #[test]
+    fn escribe_markdown_con_ticket_pero_no_lo_acepta_como_import() {
+        let dir = temp_dir("markdown");
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("sesion.md");
+        let raw = path.to_string_lossy().into_owned();
+        let state = session_state("markdown");
+
+        let (write_path, write_token) = issue(&state, SessionFileMode::Write, &raw);
+        assert_eq!(
+            write_session_file(&state, &write_path, "# Sesión\n", false, &write_token),
+            Ok(true)
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), "# Sesión\n");
+        assert!(resolve_session_file(&raw, SessionFileMode::Read).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn acepta_los_formatos_de_export_conocidos() {
+        assert_eq!(SessionFileFormat::parse(None), Ok(SessionFileFormat::Json));
+        assert_eq!(
+            SessionFileFormat::parse(Some("json")),
+            Ok(SessionFileFormat::Json)
+        );
+        assert_eq!(
+            SessionFileFormat::parse(Some("markdown")),
+            Ok(SessionFileFormat::Markdown)
+        );
+        assert!(SessionFileFormat::parse(Some("pdf")).is_err());
+    }
+
+    #[test]
     fn rechaza_extensiones_que_no_son_json() {
         let dir = temp_dir("extension");
         fs::create_dir_all(&dir).unwrap();
@@ -2986,6 +3052,9 @@ mod tests {
 
         assert!(resolve_session_file(&raw, SessionFileMode::Write).is_err());
         assert!(resolve_session_file(&raw, SessionFileMode::Read).is_err());
+        let markdown = dir.join("sesion.md").to_string_lossy().into_owned();
+        assert!(resolve_session_file(&markdown, SessionFileMode::Write).is_ok());
+        assert!(resolve_session_file(&markdown, SessionFileMode::Read).is_err());
         assert!(write_session_file(&state, &raw, "{}", false, "token").is_err());
         assert!(read_session_file(&state, &raw, "token").is_err());
         std::fs::remove_dir_all(&dir).unwrap();

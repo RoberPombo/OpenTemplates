@@ -428,7 +428,10 @@ pub fn commit(repo: &Path, message: &str) -> Result<GitCommitResult, String> {
 
 fn upstream_matches_branch(repo: &Path, branch: &str) -> bool {
     upstream_name(repo)
-        .and_then(|name| name.split_once('/').map(|(_, remote_branch)| remote_branch == branch))
+        .and_then(|name| {
+            name.split_once('/')
+                .map(|(_, remote_branch)| remote_branch == branch)
+        })
         .unwrap_or(false)
 }
 

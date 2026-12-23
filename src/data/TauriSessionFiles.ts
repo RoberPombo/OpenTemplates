@@ -10,9 +10,10 @@ export class TauriSessionFiles implements SessionFiles {
   async save(input: {
     suggestedName: string;
     contents: string;
+    format?: "json" | "markdown";
     overwrite?: boolean;
   }): Promise<SaveSessionFileResult> {
-    const ticket = await api.beginSessionFile("write", input.suggestedName);
+    const ticket = await api.beginSessionFile("write", input.suggestedName, input.format);
     if (!ticket) return { status: "cancelled" };
     const written = await api.writeTextFile(
       ticket.path,
