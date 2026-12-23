@@ -23,6 +23,8 @@ export const REDACTED_PATH = "<ruta>";
 export const REDACTED_SECRET = "<credencial>";
 /** Título de reserva cuando el original no es utilizable. */
 export const IMPORTED_TITLE = "Sesión importada";
+/** Formatos de exportación disponibles en la UI. */
+export type SessionExportFormat = "json" | "markdown";
 
 /** `info` de la sesión tal como viaja en el fichero (forma del servidor). */
 export type SessionTransferInfo = {
@@ -248,8 +250,12 @@ export function importErrorMessage(error: unknown, sessionId: string): string {
   return raw;
 }
 
-/** Nombre de fichero sugerido a partir del título y la fecha del export. */
-export function suggestedSessionFileName(title: string, now: number = Date.now()): string {
+/** Nombre de fichero sugerido a partir del título, la fecha y el formato del export. */
+export function suggestedSessionFileName(
+  title: string,
+  now: number = Date.now(),
+  format: SessionExportFormat = "json",
+): string {
   const slug = title
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -262,5 +268,6 @@ export function suggestedSessionFileName(title: string, now: number = Date.now()
   const stamp = `${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, "0")}${String(
     date.getDate(),
   ).padStart(2, "0")}`;
-  return `${slug ? `sesion-${slug}` : "sesion"}-${stamp}.json`;
+  const extension = format === "markdown" ? "md" : "json";
+  return `${slug ? `sesion-${slug}` : "sesion"}-${stamp}.${extension}`;
 }

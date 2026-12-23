@@ -286,6 +286,14 @@ export function Chat({
     "Abre una sesión para poder exportarla.",
   );
   useCommandAction(
+    "session.export-markdown",
+    () => {
+      if (sessionId) void exportSession(sessionId, true, "markdown");
+    },
+    Boolean(sessionId),
+    "Abre una sesión para poder exportarla.",
+  );
+  useCommandAction(
     "session.goal",
     () => setGoalOpen(true),
     Boolean(sessionId),

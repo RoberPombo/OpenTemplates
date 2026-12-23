@@ -62,6 +62,15 @@ describe("fichero de sesión", () => {
     expect(contents).toContain('"title": "Refactor de login"');
   });
 
+  test("sugiere extensión .md para la exportación Markdown", () => {
+    expect(suggestedSessionFileName("Refactor de login", Date.UTC(2026, 10, 23), "markdown")).toBe(
+      "sesion-refactor-de-login-20261123.md",
+    );
+    expect(suggestedSessionFileName("Refactor de login", Date.UTC(2026, 10, 23))).toBe(
+      "sesion-refactor-de-login-20261123.json",
+    );
+  });
+
   test("rechaza un JSON que no es de OpenTemplates", () => {
     const parsed = parseSessionFile('{"info":{},"messages":[]}');
     expect(parsed).toEqual({ ok: false, error: "El archivo no es una sesión de OpenTemplates." });

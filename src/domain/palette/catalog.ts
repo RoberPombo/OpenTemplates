@@ -146,6 +146,15 @@ const DEFINITIONS: readonly Definition[] = [
     handler: true,
   },
   {
+    id: "session.export-markdown",
+    label: "Exportar la sesión como Markdown",
+    description: "Guardar la sesión en un archivo Markdown saneado para leerla o compartirla.",
+    group: "Sesión",
+    keywords: ["exportar", "markdown", "md", "guardar", "compartir", "sesión"],
+    requires: "server",
+    handler: true,
+  },
+  {
     id: "session.goal",
     label: "Definir el objetivo",
     description: "Fijar o editar el objetivo persistente de la sesión.",

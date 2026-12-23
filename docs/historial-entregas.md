@@ -1605,3 +1605,23 @@ Rama `ci/endurecer-analisis-seguridad` desde `origin/develop`.
 - **Verificación**: `cargo clippy --all-targets -- -D warnings` limpio,
   `cargo-deny check` ok en advisories/bans/licenses/sources, `pnpm audit --prod`
   sin vulnerabilidades, `cargo test --locked` y `pnpm check` verdes.
+
+## `@opencode/client` 2.6.7 y exportación Markdown (2026-12-24)
+
+Rama `feature/opencode-2-6-novedades` desde `develop`. Sin release.
+
+- **Cliente**: `@opencode/client` 2.5.1 → 2.6.7 exacto; lockfile regenerado con
+  pnpm 12.29.0. No se usa ninguna API eliminada (`experimental.secret.*`).
+- **Exportación Markdown**: `sessionToMarkdown` en `domain/chat/markdownExport`
+  pinta título, usuario/agente, razonamiento en cita, herramientas con estado y
+  adjuntos; saneado reutilizado (`sanitizeTransfer`). La paleta registra
+  `session.export-markdown` y `suggestedSessionFileName` admite `.md`.
+- **Tauri**: `begin_session_file` acepta `format` (`json`/`markdown`), filtra el
+  diálogo por extensión y permite escribir `.md` con ticket; la importación
+  sigue aceptando solo `.json`. Tests de formato y extensión.
+- **Verificación**: `pnpm check` 1032 tests en 113 ficheros; `pnpm build` con
+  chunk inicial **416,25 kB (121,07 kB gzip) / 515**; `cargo test --locked` 188
+  pasan + 3 ignorados; `cargo clippy --all-targets --locked -- -D warnings`
+  limpio. `cargo fmt --check` sigue señalando `git.rs` (ajeno a este cambio).
+  Pendiente: prueba manual contra `opencode serve` v2.6.x (la máquina tiene
+  v2.4.5).

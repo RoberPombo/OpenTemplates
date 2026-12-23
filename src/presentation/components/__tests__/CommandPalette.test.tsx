@@ -9,6 +9,7 @@ const ALL_HANDLERS = [
   "session.new",
   "session.stop",
   "session.export",
+  "session.export-markdown",
   "session.goal",
   "panel.toggle",
   "panel.sessions",
