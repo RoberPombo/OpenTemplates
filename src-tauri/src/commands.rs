@@ -895,6 +895,10 @@ fn ensure_target_subprofiles(state: &AppState, feature: &mut Feature) -> Result<
 /// aquí solo se valida lo mínimo y se persiste.
 #[tauri::command]
 pub fn save_feature(state: State<'_, AppState>, feature: Feature) -> Result<Feature, String> {
+    save_feature_inner(&state, feature)
+}
+
+fn save_feature_inner(state: &AppState, feature: Feature) -> Result<Feature, String> {
     if feature.id.trim().is_empty() {
         return Err("La feature necesita un identificador".into());
     }
@@ -902,7 +906,8 @@ pub fn save_feature(state: State<'_, AppState>, feature: Feature) -> Result<Feat
         return Err("Ponle un nombre a la feature".into());
     }
     let mut feature = feature;
-    ensure_target_subprofiles(&state, &mut feature)?;
+    crate::artifacts::validate_feature_directory(&feature, &state.data_dir)?;
+    ensure_target_subprofiles(state, &mut feature)?;
     crate::artifacts::ensure_issue(&feature)?;
     {
         let mut features = state.features.lock().map_err(|_| "estado bloqueado")?;
@@ -913,6 +918,17 @@ pub fn save_feature(state: State<'_, AppState>, feature: Feature) -> Result<Feat
     }
     state.save()?;
     Ok(feature)
+}
+
+fn write_feature_artifact_inner(
+    state: &AppState,
+    id: &str,
+    name: &str,
+    content: &str,
+) -> Result<FeatureArtifact, String> {
+    let feature = feature_of(state, id)?;
+    crate::artifacts::validate_feature_directory(&feature, &state.data_dir)?;
+    crate::artifacts::write(&feature, name, content)
 }
 
 /// Plan de borrado sin efectos: worktrees, ramas y motivos de protección.
@@ -975,6 +991,7 @@ pub fn provision_feature(
     id: String,
 ) -> Result<FeatureProvisionOutcome, String> {
     let feature = feature_of(&state, &id)?;
+    crate::artifacts::validate_feature_directory(&feature, &state.data_dir)?;
 
     let (worktrees, warnings, errors, applied) = {
         let report = crate::features::provision(&feature)?;
@@ -1029,6 +1046,7 @@ pub fn feature_artifacts(
     id: String,
 ) -> Result<Vec<FeatureArtifact>, String> {
     let feature = feature_of(&state, &id)?;
+    crate::artifacts::validate_feature_directory(&feature, &state.data_dir)?;
     Ok(crate::artifacts::list(&feature))
 }
 
@@ -1039,8 +1057,7 @@ pub fn write_feature_artifact(
     name: String,
     content: String,
 ) -> Result<FeatureArtifact, String> {
-    let feature = feature_of(&state, &id)?;
-    crate::artifacts::write(&feature, &name, &content)
+    write_feature_artifact_inner(&state, &id, &name, &content)
 }
 
 // ---------------------------------------------------------------------------
@@ -3218,6 +3235,38 @@ mod tests {
             created_at: 1,
             updated_at: 1,
         }
+    }
+
+    #[test]
+    fn save_feature_y_artefactos_rechazan_carpeta_externa() {
+        let data_dir = temp_dir("feature-directory");
+        fs::create_dir_all(&data_dir).unwrap();
+        let state = AppState::load(data_dir.clone());
+        let feature = feature_record(&data_dir);
+
+        let saved = save_feature_inner(&state, feature.clone()).unwrap();
+        assert_eq!(saved.id, "feat-borrar");
+
+        let mut external = feature.clone();
+        external.id = "feat-externa".into();
+        external.directory = temp_dir("feature-fuera").to_string_lossy().to_string();
+        let err = save_feature_inner(&state, external.clone()).unwrap_err();
+        assert!(err.contains("carpeta de la feature"), "{err}");
+        assert!(!Path::new(&external.directory).exists());
+
+        // Aunque un registro legado apunte fuera, escribir el artefacto falla.
+        state.features.lock().unwrap().push(external.clone());
+        let err = write_feature_artifact_inner(&state, &external.id, "BRIEF.md", "x").unwrap_err();
+        assert!(err.contains("carpeta de la feature"), "{err}");
+        assert!(!Path::new(&external.directory).exists());
+
+        write_feature_artifact_inner(&state, "feat-borrar", "BRIEF.md", "hola").unwrap();
+        assert_eq!(
+            fs::read_to_string(data_dir.join("features/feat-borrar/BRIEF.md")).unwrap(),
+            "hola"
+        );
+
+        fs::remove_dir_all(&data_dir).ok();
     }
 
     #[test]

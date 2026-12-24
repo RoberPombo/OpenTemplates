@@ -4,7 +4,7 @@
  * compartida entre sesiones: el coordinador deja el plan y los demás lo leen.
  */
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use crate::model::{Feature, FeatureArtifact};
 
@@ -15,6 +15,76 @@ const PREFIXES: [&str; 3] = ["RECON-", "PLAN-", "VERIFY-"];
 /// adjuntos: 1 MiB deja margen de sobra y evita que un webview comprometido
 /// llene el disco con una sola llamada.
 const MAX_ARTIFACT_BYTES: usize = 1024 * 1024;
+
+/// Comprueba que `feature.directory` es exactamente `<dataDir>/features/<id>`,
+/// sin `..`, rutas relativas ni symlinks (incluido el directorio `features`).
+/// Evita que un `directory` forjado desde el webview escriba fuera del árbol.
+pub fn validate_feature_directory(feature: &Feature, data_dir: &Path) -> Result<PathBuf, String> {
+    let id = feature.id.trim();
+    if id.is_empty()
+        || id == "."
+        || id == ".."
+        || id.contains('/')
+        || id.contains('\\')
+        || id.chars().any(|c| c.is_control())
+    {
+        return Err(format!("Id de feature no válido para su carpeta: «{id}»."));
+    }
+    let raw = feature.directory.trim();
+    if raw.is_empty() {
+        return Err("La feature necesita una carpeta.".into());
+    }
+    let path = Path::new(raw);
+    if !path.is_absolute() {
+        return Err("La carpeta de la feature debe ser una ruta absoluta.".into());
+    }
+    if raw.contains('\\')
+        || path
+            .components()
+            .any(|component| matches!(component, Component::ParentDir | Component::CurDir))
+    {
+        return Err("La carpeta de la feature no puede contener «..» ni «.».".into());
+    }
+    let expected = data_dir.join("features").join(id);
+    if path != expected {
+        return Err(format!(
+            "La carpeta de la feature debe ser {} (recibido «{}»).",
+            expected.display(),
+            feature.directory
+        ));
+    }
+    let features_root = data_dir.join("features");
+    if let Ok(meta) = fs::symlink_metadata(&features_root) {
+        if meta.file_type().is_symlink() {
+            return Err("La carpeta de features no puede ser un symlink.".into());
+        }
+        if !meta.is_dir() {
+            return Err("La ruta de features no es un directorio.".into());
+        }
+    }
+    if let Ok(meta) = fs::symlink_metadata(&expected) {
+        if meta.file_type().is_symlink() {
+            return Err("La carpeta de la feature no puede ser un symlink.".into());
+        }
+        if !meta.is_dir() {
+            return Err("La carpeta de la feature no es un directorio.".into());
+        }
+    }
+    if let Ok(canonical_data) = fs::canonicalize(data_dir) {
+        let canonical_root = canonical_data.join("features");
+        if let Ok(canonical_features) = fs::canonicalize(&features_root)
+            && canonical_features != canonical_root
+        {
+            return Err("La carpeta de features apunta fuera del directorio de datos.".into());
+        }
+        if let Ok(canonical_path) = fs::canonicalize(&expected) {
+            if canonical_path != canonical_root.join(id) {
+                return Err("La carpeta de la feature apunta fuera de su ruta esperada.".into());
+            }
+        }
+    }
+    Ok(expected)
+}
 
 fn allowed(name: &str) -> bool {
     if !name.ends_with(".md") || name.contains('/') || name.contains('\\') || name.contains("..") {
@@ -241,5 +311,59 @@ mod tests {
         );
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn valida_carpeta_bajo_features_y_rechaza_externas() {
+        let root = temp_dir();
+        let data_dir = root.join("data");
+        fs::create_dir_all(&data_dir).unwrap();
+        let valid_dir = data_dir.join("features").join("feat-1");
+        let feature = feature(&valid_dir);
+        assert_eq!(
+            validate_feature_directory(&feature, &data_dir).unwrap(),
+            valid_dir
+        );
+
+        let mut external = feature.clone();
+        external.directory = root.join("fuera").to_string_lossy().to_string();
+        assert!(validate_feature_directory(&external, &data_dir).is_err());
+
+        let mut traversal = feature.clone();
+        traversal.directory = data_dir
+            .join("features/../fuera")
+            .to_string_lossy()
+            .to_string();
+        assert!(validate_feature_directory(&traversal, &data_dir).is_err());
+
+        let mut wrong_id = feature.clone();
+        wrong_id.directory = data_dir.join("features/otra").to_string_lossy().to_string();
+        assert!(validate_feature_directory(&wrong_id, &data_dir).is_err());
+
+        let mut bad_id = feature.clone();
+        bad_id.id = "../fuera".into();
+        assert!(validate_feature_directory(&bad_id, &data_dir).is_err());
+
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rechaza_carpeta_de_feature_symlink() {
+        use std::os::unix::fs::symlink;
+
+        let root = temp_dir();
+        let data_dir = root.join("data");
+        let features = data_dir.join("features");
+        fs::create_dir_all(&features).unwrap();
+        let outside = root.join("fuera");
+        fs::create_dir_all(&outside).unwrap();
+        let link = features.join("feat-1");
+        symlink(&outside, &link).unwrap();
+        let feature = feature(&link);
+
+        let error = validate_feature_directory(&feature, &data_dir).unwrap_err();
+        assert!(error.contains("symlink"), "{error}");
+        fs::remove_dir_all(&root).ok();
     }
 }
