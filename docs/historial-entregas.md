@@ -1689,7 +1689,8 @@ de opencode 2.6; sin release.
 
 ## Caché condicional ETag/304 en catálogos (2026-12-24)
 
-Rama `feature/etag-catalogos` desde `develop` (`0060956`). Sin release.
+Rama `feature/etag-catalogos` desde `develop` (`0060956`)
+([PR #169](https://github.com/RoberPombo/OpenTemplates/pull/169)). Sin release.
 
 - **Envoltorio de fetch**: `createCatalogEtagFetch` en
   `src/data/catalogEtagFetch.ts`, conectado en `createChatGateway`. Cachea en
