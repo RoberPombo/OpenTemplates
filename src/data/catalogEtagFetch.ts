@@ -21,6 +21,8 @@ const CATALOG_PATHS = new Set([
 ]);
 
 const DEFAULT_MAX_ENTRIES = 64;
+const DEFAULT_MAX_ENTRY_BYTES = 1024 * 1024;
+const DEFAULT_MAX_TOTAL_BYTES = 8 * 1024 * 1024;
 
 // Cabeceras de transporte que no deben reenviarse al reconstruir la respuesta
 // (el cuerpo guardado es el ya descomprimido por `fetch`).
@@ -36,12 +38,22 @@ export interface CatalogEtagFetchOptions {
   readonly baseUrl: string;
   readonly fetch?: typeof globalThis.fetch;
   readonly maxEntries?: number;
+  readonly maxEntryBytes?: number;
+  readonly maxTotalBytes?: number;
 }
 
 interface CacheEntry {
   readonly etag: string;
   readonly body: ArrayBuffer;
   readonly headers: Headers;
+  readonly size: number;
+}
+
+function contentLength(response: Response): number | null {
+  const raw = response.headers.get("content-length");
+  if (!raw) return null;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 }
 
 function isRequest(input: RequestInfo | URL): input is Request {
@@ -126,15 +138,27 @@ export function createCatalogEtagFetch(options: CatalogEtagFetchOptions): typeof
   const baseFetch: typeof globalThis.fetch =
     options.fetch ?? ((input, init) => globalThis.fetch(input, init));
   const maxEntries = Math.max(1, Math.floor(options.maxEntries ?? DEFAULT_MAX_ENTRIES));
+  const maxEntryBytes = Math.max(1, Math.floor(options.maxEntryBytes ?? DEFAULT_MAX_ENTRY_BYTES));
+  const maxTotalBytes = Math.max(1, Math.floor(options.maxTotalBytes ?? DEFAULT_MAX_TOTAL_BYTES));
   const cache = new Map<string, CacheEntry>();
+  let totalBytes = 0;
+
+  const forget = (key: string) => {
+    const existing = cache.get(key);
+    if (!existing) return;
+    totalBytes -= existing.size;
+    cache.delete(key);
+  };
 
   const remember = (key: string, entry: CacheEntry) => {
-    cache.delete(key);
+    forget(key);
+    if (entry.size > maxEntryBytes || entry.size > maxTotalBytes) return;
     cache.set(key, entry);
-    while (cache.size > maxEntries) {
+    totalBytes += entry.size;
+    while (cache.size > maxEntries || totalBytes > maxTotalBytes) {
       const oldest = cache.keys().next().value;
       if (oldest === undefined) break;
-      cache.delete(oldest);
+      forget(oldest);
     }
   };
 
@@ -169,7 +193,12 @@ export function createCatalogEtagFetch(options: CatalogEtagFetchOptions): typeof
       });
       const etag = etagOf(response) ?? cached.etag;
       headersFrom304.set("etag", etag);
-      remember(key, { etag, body: cached.body, headers: headersFrom304 });
+      remember(key, {
+        etag,
+        body: cached.body,
+        headers: headersFrom304,
+        size: cached.size,
+      });
       return new Response(cached.body.slice(0), {
         status: 200,
         statusText: "OK",
@@ -182,16 +211,30 @@ export function createCatalogEtagFetch(options: CatalogEtagFetchOptions): typeof
     const etag = etagOf(response);
     if (!etag) {
       // Un 200 sin ETag no se cachea y, si había una entrada previa, se invalida.
-      cache.delete(key);
+      forget(key);
+      return response;
+    }
+
+    const declaredLength = contentLength(response);
+    if (
+      declaredLength !== null &&
+      (declaredLength > maxEntryBytes || declaredLength > maxTotalBytes)
+    ) {
+      forget(key);
       return response;
     }
 
     try {
       const body = await response.clone().arrayBuffer();
-      remember(key, { etag, body, headers: storedHeaders(response) });
+      remember(key, {
+        etag,
+        body,
+        headers: storedHeaders(response),
+        size: body.byteLength,
+      });
     } catch {
       // Si la respuesta no se puede clonar/leer, se devuelve la original sin cachear.
-      cache.delete(key);
+      forget(key);
     }
     return response;
   };
