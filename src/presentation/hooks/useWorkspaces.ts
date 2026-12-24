@@ -29,6 +29,66 @@ const EMPTY_LIBRARY: Library = {
 
 const MAX_RECENT_WORKSPACES = 8;
 
+/** Cadencia del sondeo con algún contexto activo o arrancando. */
+export const WORKSPACES_POLL_ACTIVE_MS = 5_000;
+/** Cadencia cuando no hay servidores corriendo. */
+export const WORKSPACES_POLL_IDLE_MS = 15_000;
+
+function sameStrings(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((value, index) => value === right[index]);
+}
+
+export function sameServerInfos(
+  left: readonly ServerInfo[],
+  right: readonly ServerInfo[],
+): boolean {
+  return (
+    left.length === right.length &&
+    left.every((item, index) => {
+      const other = right[index];
+      return (
+        other !== undefined &&
+        item.workspaceId === other.workspaceId &&
+        item.contextHash === other.contextHash &&
+        item.baseUrl === other.baseUrl &&
+        item.password === other.password &&
+        item.port === other.port &&
+        item.pid === other.pid &&
+        item.model === other.model &&
+        sameStrings(item.models ?? [], other.models ?? [])
+      );
+    })
+  );
+}
+
+export function sameRuntimeInfos(
+  left: readonly ContextRuntimeInfo[],
+  right: readonly ContextRuntimeInfo[],
+): boolean {
+  return (
+    left.length === right.length &&
+    left.every((item, index) => {
+      const other = right[index];
+      return (
+        other !== undefined &&
+        item.contextHash === other.contextHash &&
+        item.state === other.state &&
+        sameStrings(item.workspaces, other.workspaces) &&
+        sameStrings(item.features, other.features) &&
+        item.baseUrl === other.baseUrl &&
+        item.lastActivityAt === other.lastActivityAt &&
+        item.suspendedAt === other.suspendedAt &&
+        item.lastResumeMs === other.lastResumeMs &&
+        item.lastFreedBytes === other.lastFreedBytes
+      );
+    })
+  );
+}
+
+function runtimeHasActivity(runtime: readonly ContextRuntimeInfo[]): boolean {
+  return runtime.some((item) => item.state === "active" || item.state === "starting");
+}
+
 function parseRecentWorkspaces(value: string | null): string[] {
   if (!value) return [];
   try {
@@ -54,6 +114,8 @@ export function useWorkspaces() {
   const [worktreesRoot, setWorktreesRoot] = useState("");
   const [contexts, setContexts] = useState<ServerInfo[]>([]);
   const [runtime, setRuntime] = useState<ContextRuntimeInfo[]>([]);
+  const contextsRef = useRef<ServerInfo[]>([]);
+  const runtimeRef = useRef<ContextRuntimeInfo[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(() =>
     root.preferences.get(prefKeys.selectedWorkspace),
   );
@@ -64,6 +126,12 @@ export function useWorkspaces() {
   useEffect(() => {
     selectedIdRef.current = selectedId;
   }, [selectedId]);
+  useEffect(() => {
+    contextsRef.current = contexts;
+  }, [contexts]);
+  useEffect(() => {
+    runtimeRef.current = runtime;
+  }, [runtime]);
   const [startingId, setStartingId] = useState<string | null>(null);
   // Claves de suspensión ya reanudadas: evita bucles si el arranque falla.
   const resumedSuspensions = useRef<Set<string>>(new Set());
@@ -166,25 +234,59 @@ export function useWorkspaces() {
 
   useEffect(() => {
     let alive = true;
-    const tick = () => {
+    let timer: number | null = null;
+
+    const clearTimer = () => {
+      if (timer !== null) {
+        window.clearTimeout(timer);
+        timer = null;
+      }
+    };
+
+    const schedule = (active: boolean) => {
+      clearTimer();
+      if (!alive || document.visibilityState === "hidden") return;
+      timer = window.setTimeout(tick, active ? WORKSPACES_POLL_ACTIVE_MS : WORKSPACES_POLL_IDLE_MS);
+    };
+
+    function tick() {
+      timer = null;
       // Con la ventana oculta no hace falta sondear: al volver, visibilitychange
       // lanza un ciclo inmediato.
-      if (document.visibilityState === "hidden") return;
+      if (!alive || document.visibilityState === "hidden") return;
       void Promise.all([root.workspaces.status(), root.contexts.runtime()])
         .then(([items, states]) => {
           if (!alive) return undefined;
-          setContexts(items);
-          setRuntime(states);
+          if (!sameServerInfos(contextsRef.current, items)) {
+            contextsRef.current = items;
+            setContexts(items);
+          }
+          if (!sameRuntimeInfos(runtimeRef.current, states)) {
+            runtimeRef.current = states;
+            setRuntime(states);
+          }
+          schedule(items.length > 0 || runtimeHasActivity(states));
           return undefined;
         })
-        .catch(() => undefined);
+        .catch(() => {
+          if (alive) schedule(false);
+        });
+    }
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        clearTimer();
+        return;
+      }
+      if (timer === null) tick();
     };
-    const timer = window.setInterval(tick, 5000);
-    document.addEventListener("visibilitychange", tick);
+
+    schedule(true);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       alive = false;
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", tick);
+      clearTimer();
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [root]);
 
