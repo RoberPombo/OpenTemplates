@@ -7,30 +7,28 @@
 //! guarda una copia `<ruta>.bak` antes de reescribirlo como JSON.
 
 use std::collections::{HashMap, HashSet};
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use tauri::State;
 
-use crate::catalog_http::{fetch_text, normalize_url};
+use crate::catalog_http::normalize_url;
+use crate::catalog_store::{
+    MAX_SOURCE_NAME, config_path_for_write, fetch_catalog_json, install_into_config, is_safe_id,
+    load_store, now_seconds, validate_source_list, validate_source_name, write_store,
+};
 use crate::state::AppState;
 
 const STORE_FILE: &str = "mcp-catalog-sources.json";
 const STORE_VERSION: u32 = 1;
 const DEFAULT_SOURCE_ID: &str = "default";
-const MAX_SOURCES: usize = 50;
-const MAX_SOURCE_NAME: usize = 120;
 const MAX_ENTRIES: usize = 200;
 const MAX_SERVER_NAME: usize = 64;
 const MAX_DESCRIPTION: usize = 600;
 const MAX_CATEGORIES: usize = 12;
 const MAX_CATEGORY_LENGTH: usize = 40;
 const MAX_COMMAND_PARTS: usize = 64;
-const MAX_SOURCE_BYTES: u64 = 1024 * 1024;
-const FETCH_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -104,23 +102,10 @@ pub struct McpCatalogInstallOutcome {
     pub notice: Option<String>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-struct SourceStore {
-    version: u32,
-    sources: Vec<McpCatalogSource>,
-}
-
 #[derive(Debug, Deserialize)]
 struct CatalogFile {
     version: u32,
     mcps: Vec<McpCatalogEntry>,
-}
-
-fn now_seconds() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
 }
 
 fn default_sources() -> Vec<McpCatalogSource> {
@@ -130,17 +115,6 @@ fn default_sources() -> Vec<McpCatalogSource> {
         url: None,
         added_at: now_seconds(),
     }]
-}
-
-fn is_safe_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 80
-        && !id.starts_with('.')
-        && id != "."
-        && id != ".."
-        && id
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
 }
 
 /// Nombre de servidor que opencode acepta en `mcp`.
@@ -301,12 +275,7 @@ fn validate_source(source: &McpCatalogSource) -> Result<(), String> {
     if !is_safe_id(&source.id) {
         return Err(format!("Id de fuente no válido: «{}».", source.id));
     }
-    let name = source.name.trim();
-    if name.is_empty() || name.chars().count() > MAX_SOURCE_NAME {
-        return Err(format!(
-            "El nombre de la fuente debe tener entre 1 y {MAX_SOURCE_NAME} caracteres."
-        ));
-    }
+    validate_source_name(&source.name)?;
     if let Some(url) = source.url.as_deref() {
         normalize_url(url)?;
     }
@@ -314,56 +283,33 @@ fn validate_source(source: &McpCatalogSource) -> Result<(), String> {
 }
 
 fn validate_sources(sources: &[McpCatalogSource]) -> Result<(), String> {
-    if sources.len() > MAX_SOURCES {
-        return Err(format!(
-            "El catálogo admite como máximo {MAX_SOURCES} fuentes."
-        ));
-    }
-    let mut ids = HashSet::new();
-    let mut urls = HashSet::new();
-    let mut built_in = 0usize;
-    for source in sources {
-        validate_source(source)?;
-        if !ids.insert(source.id.clone()) {
-            return Err(format!("Hay dos fuentes con el id «{}».", source.id));
-        }
-        match source.url.as_deref() {
-            None => built_in += 1,
-            Some(url) => {
-                if !urls.insert(url.to_lowercase()) {
-                    return Err(format!("La URL «{url}» ya está en el catálogo."));
-                }
-            }
-        }
-    }
-    if built_in > 1 {
-        return Err("Solo puede haber una fuente integrada.".into());
-    }
-    Ok(())
+    validate_source_list(
+        sources,
+        validate_source,
+        |source| source.id.clone(),
+        |source| source.url.as_ref().map(|url| url.to_lowercase()),
+        |source| {
+            format!(
+                "La URL «{}» ya está en el catálogo.",
+                source.url.as_deref().unwrap_or_default()
+            )
+        },
+    )
 }
 
 pub fn load_sources(data_dir: &Path) -> Result<Vec<McpCatalogSource>, String> {
-    let path = data_dir.join(STORE_FILE);
-    if !path.exists() {
+    let Some(store) = load_store(data_dir, STORE_FILE, "MCPs")? else {
         let sources = default_sources();
         write_sources(data_dir, &sources)?;
         return Ok(sources);
-    }
-    let raw = fs::read_to_string(&path)
-        .map_err(|error| format!("No se pudo leer {}: {error}", path.display()))?;
-    let store: SourceStore = serde_json::from_str(&raw)
-        .map_err(|error| format!("El catálogo de MCPs no es válido: {error}"))?;
+    };
     validate_sources(&store.sources)?;
     Ok(store.sources)
 }
 
 fn write_sources(data_dir: &Path, sources: &[McpCatalogSource]) -> Result<(), String> {
     validate_sources(sources)?;
-    let store = SourceStore {
-        version: STORE_VERSION,
-        sources: sources.to_vec(),
-    };
-    crate::store::write_json(data_dir, STORE_FILE, &store)
+    write_store(data_dir, STORE_FILE, STORE_VERSION, sources)
 }
 
 pub fn save_sources(
@@ -381,16 +327,12 @@ fn installed_names() -> HashSet<String> {
         .collect()
 }
 
-async fn fetch_catalog(url: &str) -> Result<String, String> {
-    fetch_text(url, "application/json", MAX_SOURCE_BYTES, FETCH_TIMEOUT).await
-}
-
 pub async fn scan_source(source: &McpCatalogSource) -> Result<Vec<McpCatalogEntry>, String> {
     validate_source(source)?;
     let installed = installed_names();
     let raw = match source.url.as_deref() {
         None => include_str!("mcp_catalog_default.json").to_string(),
-        Some(url) => fetch_catalog(url).await?,
+        Some(url) => fetch_catalog_json(url).await?,
     };
     let entries = parse_catalog(&raw)?;
     Ok(decorate(entries, source, &installed))
@@ -502,31 +444,6 @@ fn merge_entries(
     Ok(results)
 }
 
-fn config_path_for_write() -> PathBuf {
-    crate::config::global_config_path()
-        .unwrap_or_else(|| crate::config::global_config_dir().join("opencode.json"))
-}
-
-fn backup_path(path: &Path) -> PathBuf {
-    let mut value = path.as_os_str().to_os_string();
-    value.push(".bak");
-    PathBuf::from(value)
-}
-
-fn write_config(path: &Path, global: &Value) -> Result<(), String> {
-    let pretty = serde_json::to_string_pretty(global)
-        .map_err(|error| format!("No se pudo serializar la config: {error}"))?;
-    let file_name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().to_string())
-        .unwrap_or_else(|| "opencode.json".into());
-    let tmp = path.with_file_name(format!(".{file_name}.tmp"));
-    fs::write(&tmp, pretty)
-        .map_err(|error| format!("No se pudo escribir {}: {error}", tmp.display()))?;
-    fs::rename(&tmp, path)
-        .map_err(|error| format!("No se pudo mover la config a {}: {error}", path.display()))
-}
-
 /// Fusiona las entradas en un fichero de config concreto. Separado del comando
 /// para probar la escritura, la copia y la forma del bloque `mcp` sin tocar la
 /// configuración real del usuario.
@@ -536,56 +453,13 @@ fn install_into_path(
     policy: &str,
     tokens: &HashMap<String, String>,
 ) -> Result<McpCatalogInstallOutcome, String> {
-    let existed = path.exists();
-    let mut global = if existed {
-        let raw = fs::read_to_string(path)
-            .map_err(|error| format!("No se pudo leer {}: {error}", path.display()))?;
-        let value: Value = json5::from_str(&raw)
-            .map_err(|error| format!("El config {} no es válido: {error}", path.display()))?;
-        if !value.is_object() {
-            return Err(format!("El config {} no es un objeto.", path.display()));
-        }
-        value
-    } else {
-        json!({})
-    };
-
-    let results = merge_entries(&mut global, entries, policy, tokens)?;
-    let changed = results
-        .iter()
-        .any(|result| result.status == "installed" || result.status == "overwritten");
-    if !changed {
-        return Ok(McpCatalogInstallOutcome {
-            results,
-            notice: None,
-        });
-    }
-
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|error| format!("No se pudo crear {}: {error}", parent.display()))?;
-    }
-    let mut notice = None;
-    if existed {
-        let backup = backup_path(path);
-        fs::copy(path, &backup).map_err(|error| {
-            format!(
-                "No se pudo guardar la copia de seguridad {}: {error}",
-                backup.display()
-            )
-        })?;
-        let is_jsonc = path
-            .extension()
-            .and_then(|ext| ext.to_str())
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("jsonc"));
-        if is_jsonc {
-            notice = Some(format!(
-                "Copia de seguridad en {}. Al reescribir el JSONC se pierden los comentarios y el formato original.",
-                backup.display()
-            ));
-        }
-    }
-    write_config(path, &global)?;
+    let (results, notice) = install_into_config(path, |global| {
+        let results = merge_entries(global, entries, policy, tokens)?;
+        let changed = results
+            .iter()
+            .any(|result| result.status == "installed" || result.status == "overwritten");
+        Ok((results, changed))
+    })?;
     Ok(McpCatalogInstallOutcome { results, notice })
 }
 
@@ -640,6 +514,8 @@ pub fn mcp_catalog_install(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
+    use std::path::PathBuf;
 
     fn temp_dir(label: &str) -> PathBuf {
         std::env::temp_dir().join(format!(

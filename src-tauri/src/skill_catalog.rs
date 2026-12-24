@@ -10,12 +10,16 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri::State;
 use walkdir::WalkDir;
 
+use crate::catalog_store::{
+    is_safe_id, load_store, now_seconds, truncate, validate_source_list, validate_source_name,
+    write_store,
+};
 use crate::library::parse_frontmatter;
 use crate::process::execute;
 use crate::state::AppState;
@@ -25,8 +29,6 @@ const STORE_FILE: &str = "skill-catalogs.json";
 const STORE_VERSION: u32 = 2;
 /// Subcarpeta de `openai/plugins` donde viven las skills: `plugins/<plugin>/skills/<skill>`.
 const PLUGINS_SUBPATH: &str = "plugins";
-const MAX_SOURCES: usize = 50;
-const MAX_SOURCE_NAME: usize = 120;
 const MAX_SCAN_DEPTH: usize = 4;
 const MAX_SKILL_MD_BYTES: u64 = 512 * 1024;
 const MAX_SKILL_FILES: usize = 500;
@@ -71,19 +73,6 @@ pub struct CatalogInstallResult {
     pub path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-struct SourceStore {
-    version: u32,
-    sources: Vec<SkillCatalogSource>,
-}
-
-fn now_seconds() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
 }
 
 /// Fuentes que se siembran en la primera lectura del store.
@@ -158,17 +147,6 @@ fn migrate_legacy_default_sources(sources: &mut Vec<SkillCatalogSource>) {
             added_at,
         },
     );
-}
-
-fn is_safe_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 80
-        && !id.starts_with('.')
-        && id != "."
-        && id != ".."
-        && id
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
 }
 
 fn allowed_repo_segment(value: &str) -> bool {
@@ -256,54 +234,39 @@ fn validate_source(source: &SkillCatalogSource) -> Result<(), String> {
     if !is_safe_id(&source.id) {
         return Err(format!("Id de fuente no válido: «{}».", source.id));
     }
-    let name = source.name.trim();
-    if name.is_empty() || name.chars().count() > MAX_SOURCE_NAME {
-        return Err("El nombre de la fuente debe tener entre 1 y 120 caracteres.".into());
-    }
+    validate_source_name(&source.name)?;
     normalize_repo(&source.repo)?;
     normalize_subpath(source.subpath.as_deref())?;
     Ok(())
 }
 
 fn validate_sources(sources: &[SkillCatalogSource]) -> Result<(), String> {
-    if sources.len() > MAX_SOURCES {
-        return Err(format!(
-            "El catálogo admite como máximo {MAX_SOURCES} fuentes."
-        ));
-    }
-    let mut ids = HashSet::new();
-    let mut repos = HashSet::new();
-    for source in sources {
-        validate_source(source)?;
-        if !ids.insert(source.id.clone()) {
-            return Err(format!("Hay dos fuentes con el id «{}».", source.id));
-        }
-        let key = format!(
-            "{}|{}",
-            source.repo.to_lowercase(),
-            source.subpath.as_deref().unwrap_or_default().to_lowercase()
-        );
-        if !repos.insert(key) {
-            return Err(format!(
+    validate_source_list(
+        sources,
+        validate_source,
+        |source| source.id.clone(),
+        |source| {
+            Some(format!(
+                "{}|{}",
+                source.repo.to_lowercase(),
+                source.subpath.as_deref().unwrap_or_default().to_lowercase()
+            ))
+        },
+        |source| {
+            format!(
                 "El repositorio «{}» ya está en el catálogo con esa subcarpeta.",
                 source.repo
-            ));
-        }
-    }
-    Ok(())
+            )
+        },
+    )
 }
 
 pub fn load_sources(data_dir: &Path) -> Result<Vec<SkillCatalogSource>, String> {
-    let path = data_dir.join(STORE_FILE);
-    if !path.exists() {
+    let Some(store) = load_store(data_dir, STORE_FILE, "skills")? else {
         let sources = default_sources();
         write_sources(data_dir, &sources)?;
         return Ok(sources);
-    }
-    let raw = fs::read_to_string(&path)
-        .map_err(|error| format!("No se pudo leer {}: {error}", path.display()))?;
-    let store: SourceStore = serde_json::from_str(&raw)
-        .map_err(|error| format!("El catálogo de skills no es válido: {error}"))?;
+    };
     let mut sources = store.sources;
     if store.version < STORE_VERSION {
         migrate_legacy_default_sources(&mut sources);
@@ -316,11 +279,7 @@ pub fn load_sources(data_dir: &Path) -> Result<Vec<SkillCatalogSource>, String> 
 
 fn write_sources(data_dir: &Path, sources: &[SkillCatalogSource]) -> Result<(), String> {
     validate_sources(sources)?;
-    let store = SourceStore {
-        version: STORE_VERSION,
-        sources: sources.to_vec(),
-    };
-    crate::store::write_json(data_dir, STORE_FILE, &store)
+    write_store(data_dir, STORE_FILE, STORE_VERSION, sources)
 }
 
 pub fn save_sources(
@@ -377,13 +336,6 @@ fn clone_repo(url: &str, destination: &Path) -> Result<(), String> {
     } else {
         format!("No se pudo clonar {url}: {}", truncate(detail, 800))
     })
-}
-
-fn truncate(value: &str, limit: usize) -> String {
-    if value.chars().count() <= limit {
-        return value.to_string();
-    }
-    value.chars().take(limit).collect::<String>() + "…"
 }
 
 fn resolve_scan_root(checkout: &Path, source: &SkillCatalogSource) -> Result<PathBuf, String> {
@@ -741,6 +693,7 @@ pub fn skill_catalog_install(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::catalog_store::SourceStore;
 
     fn temp_root(label: &str) -> PathBuf {
         std::env::temp_dir().join(format!(
