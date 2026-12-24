@@ -44,6 +44,7 @@
 | Documento | Para qué |
 |---|---|
 | [`analisis-openchamber-opencode-desktop.md`](analisis-openchamber-opencode-desktop.md) | Análisis de OpenChamber/OpenCode Desktop y origen del plan de paridad |
+| [`revision-openchamber-2.11-2026-12-24.md`](revision-openchamber-2.11-2026-12-24.md) | Novedades de OpenChamber posteriores a 2.9.0 que encajan (y las descartadas) para OpenTemplates |
 | [`releases.md`](releases.md) | Pipeline de release, updater, secretos y cómo probar una release |
 
 ## Convenciones
