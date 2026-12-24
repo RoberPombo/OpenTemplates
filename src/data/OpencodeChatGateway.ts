@@ -7,6 +7,7 @@ import { OpenCode } from "@opencode/client";
 import type { ChatServer } from "../domain/repositories/ChatGateway";
 import { sanitizeTransfer } from "../domain/chat/transfer";
 import type { ServerInfo } from "../types";
+import { createCatalogEtagFetch } from "./catalogEtagFetch";
 import {
   toAgentForms,
   toCatalogAgents,
@@ -36,6 +37,7 @@ export function createChatGateway(server: ServerInfo): ChatServer {
   const sdk = OpenCode.make({
     baseUrl: server.baseUrl,
     headers: { authorization: `Basic ${token}` },
+    fetch: createCatalogEtagFetch({ baseUrl: server.baseUrl }),
   });
 
   return {
