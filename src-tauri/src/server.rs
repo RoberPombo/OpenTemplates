@@ -157,18 +157,34 @@ impl ServerHandle {
     }
 }
 
-fn write_log(path: &Path, line: &str) {
-    use std::io::Write;
-    let clean = if line.to_lowercase().contains("password") {
-        "[password redactada]"
-    } else {
-        line
-    };
-    if let Ok(mut file) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
+fn redact_line(line: &str, password: Option<&str>) -> String {
+    if line.to_lowercase().contains("password") {
+        return "[password redactada]".to_string();
+    }
+    if let Some(secret) = password.filter(|value| !value.is_empty())
+        && line.contains(secret)
     {
+        return line.replace(secret, "[password redactada]");
+    }
+    line.to_string()
+}
+
+fn write_log(path: &Path, line: &str, password: Option<&str>) {
+    use std::io::Write;
+    let clean = redact_line(line, password);
+    let mut options = std::fs::OpenOptions::new();
+    options.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    if let Ok(mut file) = options.open(path) {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = file.set_permissions(std::fs::Permissions::from_mode(0o600));
+        }
         let _ = writeln!(file, "{clean}");
     }
 }
@@ -239,10 +255,11 @@ pub async fn spawn(
     // gratuitos y los locales), así que los modelos del perfil desaparecen.
     match tokio::time::timeout(Duration::from_secs(20), sync_credentials(bin, context_dir)).await {
         Ok(Ok(())) => {}
-        Ok(Err(error)) => write_log(&log_path, &format!("aviso: credenciales: {error}")),
+        Ok(Err(error)) => write_log(&log_path, &format!("aviso: credenciales: {error}"), None),
         Err(_) => write_log(
             &log_path,
             "aviso: las credenciales tardaron más de 20 s en sincronizarse",
+            None,
         ),
     }
 
@@ -295,11 +312,12 @@ pub async fn spawn(
     let (ready_tx, ready_rx) = oneshot::channel::<()>();
 
     let stdout_log = log_path.clone();
+    let stdout_password = password.clone();
     tokio::spawn(async move {
         let mut lines = BufReader::new(stdout).lines();
         let mut ready = Some(ready_tx);
         while let Ok(Some(line)) = lines.next_line().await {
-            write_log(&stdout_log, &line);
+            write_log(&stdout_log, &line, Some(&stdout_password));
             if line.contains("server listening")
                 && let Some(tx) = ready.take()
             {
@@ -309,10 +327,11 @@ pub async fn spawn(
     });
 
     let stderr_log = log_path.clone();
+    let stderr_password = password.clone();
     tokio::spawn(async move {
         let mut lines = BufReader::new(stderr).lines();
         while let Ok(Some(line)) = lines.next_line().await {
-            write_log(&stderr_log, &line);
+            write_log(&stderr_log, &line, Some(&stderr_password));
         }
     });
 
@@ -463,5 +482,48 @@ mod tests {
 
         stop(handle).await;
         fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn redacta_palabra_password_y_su_valor_literal() {
+        assert_eq!(
+            redact_line("OPENCODE_SERVER_PASSWORD=secreto", Some("secreto")),
+            "[password redactada]"
+        );
+        assert_eq!(
+            redact_line("conexión con tok-123 falló", Some("tok-123")),
+            "conexión con [password redactada] falló"
+        );
+        assert_eq!(
+            redact_line("tok-123 tok-123", Some("tok-123")),
+            "[password redactada] [password redactada]"
+        );
+        assert_eq!(
+            redact_line("server listening on 127.0.0.1", Some("tok-123")),
+            "server listening on 127.0.0.1"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn escribe_log_redactado_con_permisos_0600() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!(
+            "opentemplates-log-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("server.log");
+        write_log(&path, "fallo con tok-123", Some("tok-123"));
+        write_log(&path, "otra línea con Password=abc", Some("tok-123"));
+        let content = fs::read_to_string(&path).unwrap();
+        assert!(content.contains("fallo con [password redactada]"));
+        assert!(content.contains("[password redactada]"));
+        assert!(!content.contains("tok-123"));
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        fs::remove_dir_all(&dir).ok();
     }
 }
