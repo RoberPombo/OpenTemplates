@@ -1,6 +1,7 @@
 mod artifacts;
 mod bootstrap;
 mod bootstrap_candidates;
+mod catalog_http;
 mod commands;
 mod config;
 mod context;
@@ -66,6 +67,7 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
+            catalog_http::ensure_tls_provider();
             let data_dir = app.path().app_data_dir()?;
             migrate_legacy_data_dir(&data_dir);
             std::fs::create_dir_all(&data_dir)?;

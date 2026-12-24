@@ -193,6 +193,7 @@ fn normalize_repo(raw: &str) -> Result<String, String> {
         return Err("El repositorio no puede contener espacios ni caracteres de control.".into());
     }
     if value.starts_with("https://") || value.starts_with("http://") || value.starts_with("git@") {
+        validate_clone_url(value)?;
         return Ok(value.to_string());
     }
     let mut parts = value.split('/');
@@ -202,6 +203,19 @@ fn normalize_repo(raw: &str) -> Result<String, String> {
         return Err("El repositorio debe ser owner/repo o una URL git válida.".into());
     }
     Ok(format!("{owner}/{repo}"))
+}
+
+/// Valida URLs http(s) y hosts ssh literales: sin credenciales ni destinos
+/// loopback/privados. `owner/repo` no pasa por aquí.
+fn validate_clone_url(url: &str) -> Result<(), String> {
+    if url.starts_with("https://") || url.starts_with("http://") {
+        crate::catalog_http::normalize_url(url).map(|_| ())
+    } else if let Some(rest) = url.strip_prefix("git@") {
+        let host = rest.split([':', '/']).next().unwrap_or_default();
+        crate::catalog_http::ensure_public_host_literal(host)
+    } else {
+        Err("La URL del repositorio debe ser http(s) o git@host:owner/repo.".into())
+    }
 }
 
 fn repo_url(repo: &str) -> Result<String, String> {
@@ -336,6 +350,9 @@ impl Drop for TempCheckout {
 }
 
 fn clone_repo(url: &str, destination: &Path) -> Result<(), String> {
+    if url.starts_with("https://") || url.starts_with("http://") || url.starts_with("git@") {
+        validate_clone_url(url)?;
+    }
     let mut command = Command::new("git");
     command
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -894,6 +911,16 @@ mod tests {
         assert!(normalize_repo("file:///tmp/repo").is_err());
         assert!(normalize_repo("-oops").is_err());
         assert!(normalize_repo("owner/repo/extra").is_err());
+        assert!(normalize_repo("http://127.0.0.1/owner/repo").is_err());
+        assert!(normalize_repo("http://localhost:3000/owner/repo").is_err());
+        assert!(normalize_repo("http://10.0.0.5/owner/repo").is_err());
+        assert!(normalize_repo("https://[::1]/owner/repo").is_err());
+        assert!(normalize_repo("https://user:pass@github.com/owner/repo").is_err());
+        assert!(normalize_repo("git@127.0.0.1:owner/repo").is_err());
+        assert_eq!(
+            normalize_repo("git@github.com:owner/repo").unwrap(),
+            "git@github.com:owner/repo"
+        );
         assert_eq!(
             normalize_subpath(Some("skills/alpha")).unwrap(),
             Some("skills/alpha".into())
