@@ -165,7 +165,11 @@ export function WorkspaceView({
     if (root.preferences.get(prefKeys.previewOpen) === "1") return "vista";
     if (root.preferences.get(prefKeys.panelOpen) === "0") return null;
     const saved = root.preferences.get(prefKeys.panelTab(workspace.id));
-    return saved === "contexto" || saved === "cambios" || saved === "ficheros" || saved === "logs"
+    return saved === "contexto" ||
+      saved === "cambios" ||
+      saved === "ficheros" ||
+      saved === "logs" ||
+      saved === "media"
       ? saved
       : "resumen";
   });

@@ -36,9 +36,10 @@ import type { ChatServer } from "../../domain/repositories/ChatGateway";
 import type { AgentFilter, ServerInfo, SkillRef, Workspace } from "../../types";
 import { ChangesPanel } from "./ChangesPanel";
 import { FilesPanel } from "./FilesPanel";
+import { MediaPanel } from "./MediaPanel";
 import { SessionLogsPanel } from "./SessionLogsPanel";
 
-export type InspectorTab = "resumen" | "contexto" | "cambios" | "ficheros" | "logs";
+export type InspectorTab = "resumen" | "contexto" | "cambios" | "ficheros" | "logs" | "media";
 
 type Props = {
   workspace: Workspace;
@@ -730,6 +731,8 @@ export function Inspector({
         <FilesPanel client={client} workspace={workspace} />
       ) : tab === "logs" ? (
         <SessionLogsPanel client={client} sessionId={sessionId} />
+      ) : tab === "media" ? (
+        <MediaPanel client={client} workspace={workspace} sessionId={sessionId} />
       ) : (
         <div className="inspector-body">
           {error && <div className="inline-error small-text">{error}</div>}

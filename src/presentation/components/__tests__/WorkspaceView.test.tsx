@@ -204,6 +204,32 @@ describe("WorkspaceView — panel de cambios", () => {
     expect(store.get("opentemplates:panel-tab:w1")).toBe("logs");
   });
 
+  test("el riel abre Media y con el flag apagado no pide assets", async () => {
+    const user = userEvent.setup();
+    const { client, store } = setup();
+    await user.click(screen.getByRole("button", { name: "Media" }));
+    expect(await screen.findByLabelText("Panel: Media")).toBeInTheDocument();
+    expect(
+      screen.getByText(/El panel de media está desactivado\. Activa «Assets de sesión»/),
+    ).toBeInTheDocument();
+    expect(client.asset.list).not.toHaveBeenCalled();
+    expect(store.get("opentemplates:panel-tab:w1")).toBe("media");
+  });
+
+  test("con el flag experimental de assets activo lista la media de la sesión", async () => {
+    const user = userEvent.setup();
+    const { client } = setup([], {
+      workspace: makeWorkspace({ experimentalSessionAsset: true }),
+    });
+    await user.click(screen.getByRole("button", { name: "Media" }));
+    expect(await screen.findByText("Sin media en esta sesión.")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(client.asset.list).toHaveBeenCalledWith(
+        expect.objectContaining({ sessionID: "s1", counts: true }),
+      ),
+    );
+  });
+
   test("el botón Vista abre la vista previa y la cierra sin tocar el servidor", async () => {
     const user = userEvent.setup();
     const { preview, store } = setup();

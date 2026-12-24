@@ -5,6 +5,7 @@ import type { AgentForm } from "../domain/chat/forms";
 import type { GoalDecisionRequest, GoalDecisionResult } from "../domain/chat/goals";
 import type { SessionLogLine } from "../domain/chat/logs";
 import type { McpServerStatus } from "../domain/chat/mcp";
+import type { SessionAsset, SessionAssetListInput, SessionAssetPage } from "../domain/chat/media";
 import type { PermissionRequest } from "../domain/chat/permissions";
 import type { SessionLogStreamInput } from "../domain/repositories/ChatGateway";
 import type { SessionTransfer } from "../domain/chat/transfer";
@@ -59,6 +60,7 @@ export function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
     baseBranch: null,
     experimentalTodo: false,
     experimentalFullCodemode: false,
+    experimentalSessionAsset: false,
     createdAt: 0,
     updatedAt: 0,
     missing: false,
@@ -250,6 +252,14 @@ export type FakeClientOptions = {
   vcsDiff?: unknown[];
   fileEntries?: Record<string, unknown[]>;
   fileContents?: Record<string, unknown>;
+  /** Assets de sesión que devuelve `asset.list` por defecto. */
+  assets?: SessionAsset[];
+  /** Página personalizada de assets (permite probar cursor, filtros y errores). */
+  assetPage?: (input: SessionAssetListInput) => SessionAssetPage | Promise<SessionAssetPage>;
+  assetListError?: unknown;
+  /** Contenido binario por `blobID` para `asset.content`. */
+  assetContents?: Record<string, Uint8Array>;
+  assetContentError?: unknown;
   exportTransfer?: SessionTransfer;
   exportError?: unknown;
   importError?: unknown;
@@ -532,6 +542,17 @@ export function makeFakeClient(options: FakeClientOptions = {}) {
       read: vi.fn(async (input: { path: string }) => ({
         data: options.fileContents?.[input.path] ?? "",
       })),
+    },
+    asset: {
+      list: vi.fn(async (input: SessionAssetListInput): Promise<SessionAssetPage> => {
+        if (options.assetListError) throw options.assetListError;
+        if (options.assetPage) return options.assetPage(input);
+        return { data: options.assets ?? [], nextCursor: null, counts: null };
+      }),
+      content: vi.fn(async (input: { blobID: string }): Promise<Uint8Array> => {
+        if (options.assetContentError) throw options.assetContentError;
+        return options.assetContents?.[input.blobID] ?? new Uint8Array();
+      }),
     },
     event: {
       subscribe: vi.fn((opts?: { signal?: AbortSignal }) => narrowEvents(hub.subscribe(opts))),

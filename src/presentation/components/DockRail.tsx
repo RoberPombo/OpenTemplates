@@ -10,6 +10,7 @@ export type WorkspaceDockTab =
   | "cambios"
   | "ficheros"
   | "logs"
+  | "media"
   | "terminal"
   | "vista";
 
@@ -19,19 +20,21 @@ export const DOCK_TABS: readonly { id: WorkspaceDockTab; label: string }[] = [
   { id: "cambios", label: "Cambios" },
   { id: "ficheros", label: "Ficheros" },
   { id: "logs", label: "Logs" },
+  { id: "media", label: "Media" },
   { id: "terminal", label: "Terminal" },
   { id: "vista", label: "Vista" },
 ];
 
 export function isInspectorTab(
   tab: WorkspaceDockTab,
-): tab is "resumen" | "contexto" | "cambios" | "ficheros" | "logs" {
+): tab is "resumen" | "contexto" | "cambios" | "ficheros" | "logs" | "media" {
   return (
     tab === "resumen" ||
     tab === "contexto" ||
     tab === "cambios" ||
     tab === "ficheros" ||
-    tab === "logs"
+    tab === "logs" ||
+    tab === "media"
   );
 }
 
@@ -70,6 +73,13 @@ const ICONS: Record<WorkspaceDockTab, ReactNode> = {
       <circle cx="3" cy="10" r="0.6" fill="currentColor" />
       <circle cx="3" cy="15" r="0.6" fill="currentColor" />
       <circle cx="3" cy="20" r="0.6" fill="currentColor" />
+    </>
+  ),
+  media: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2.5" />
+      <circle cx="8.5" cy="9.5" r="1.5" />
+      <path d="m4 17 5-5 3.5 3.5L16 12l4 4" />
     </>
   ),
   terminal: (

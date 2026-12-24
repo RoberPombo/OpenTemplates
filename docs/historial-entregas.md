@@ -1711,3 +1711,39 @@ Rama `feature/etag-catalogos` desde `develop` (`0060956`)
   presupuesto. Sin cambios en Rust.
 - **Pendiente**: verificación manual del 304 con `opencode serve` 2.6.x (la
   máquina tiene v2.4.5).
+
+## Panel de media con `session_asset` (2026-12-24)
+
+Rama `feature/media-session-assets` desde `develop`. Sin release.
+
+- **Spike SDK (`@opencode/client` 2.6.7)**: `experimental.session.asset` es
+  `GET /api/experimental/session/{sessionID}/asset` con filtros (`type[]`,
+  `order`, `counts`, `source`, `messageID`, `distinct`, `limit`, `cursor`) y
+  respuesta `{ data, cursor: { next? }, counts? }`; `SessionAssetInfo` incluye
+  `type`, `mime`, `name`, `blobID`, `path`, `bytes`, `size`, `durationMs`,
+  `text`, `source` y tiempos. El contenido binario se pide por `blobID` con
+  `experimental.blob.content` (`/api/experimental/blob/{blobID}/content`);
+  `media.get` usa un `hash` que el asset no expone. Sin servidor 2.6.x real en
+  la máquina (v2.4.5): queda pendiente la verificación manual con el flag
+  `experimental.session_asset` activo.
+- **Config**: flag opt-in por workspace `experimental_session_asset` →
+  `experimental.session_asset: true` en `render_config` (patrón de
+  `experimental_todo`), campo en `Workspace`, comando `update_workspace`, tipo
+  TS, hook de ajustes y checkbox en Ajustes → Experimental. Test de render Rust.
+- **Dominio/puerto/adaptador**: `domain/chat/media.ts` con tipos y agrupación,
+  filtros, etiquetas, metadatos y detección de eventos `session.asset.*`;
+  `ChatGateway`/`ChatServer` añaden `asset.list` (cursor/tipo/counts) y
+  `asset.content`; `OpencodeChatGateway` delega en el SDK y `opencodePayloads`
+  estrecha páginas, entradas y eventos (`sessionAsset`/`sessionAssetRemoved`).
+- **UI**: pestaña «Media» en el riel del inspector con hook `useSessionAssets`
+  (paginación por cursor, filtro por tipo, reintento y refresco por eventos sin
+  sondear), agrupación por tipo, miniaturas de imagen ampliables, texto de
+  documentos y apertura bajo demanda de vídeo/audio por `blobID`. Con el flag
+  apagado no se hace ninguna petición ni suscripción y se explica cómo activarlo.
+- **Tests**: dominio de media, payloads, hook, `MediaPanel`, integración en
+  `WorkspaceView`, ajustes y config Rust.
+- **Verificación**: `pnpm check` 1060 tests en 116 ficheros; `pnpm build`
+  correcto; `pnpm check:bundle` **420,14 kB (122,34 kB gzip) / 515**;
+  `cargo fmt --check` limpio; `cargo test --locked` 189 pasan + 3 ignorados;
+  `cargo clippy --all-targets --locked -- -D warnings` limpio. Pendiente:
+  verificación manual contra `opencode serve` 2.6.x.

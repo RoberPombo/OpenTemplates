@@ -15,6 +15,14 @@ import {
   type GoalVerdict,
 } from "../domain/chat/goals";
 import type { RawPart, RawSessionMessage } from "../domain/chat/messages";
+import {
+  isSessionAssetType,
+  emptyAssetCounts,
+  type SessionAsset,
+  type SessionAssetCounts,
+  type SessionAssetPage,
+  type SessionAssetSource,
+} from "../domain/chat/media";
 import type { PermissionRequest, PermissionSource } from "../domain/chat/permissions";
 import type { CatalogAgent, CatalogModel } from "../domain/chat/selection";
 import type { McpServerStatus, McpState } from "../domain/chat/mcp";
@@ -338,6 +346,81 @@ export function toSessionMessages(payload: unknown): RawSessionMessage[] {
       },
     ];
   });
+}
+
+const ASSET_SOURCES: ReadonlySet<string> = new Set([
+  "user",
+  "tool",
+  "generated",
+  "reply",
+  "written",
+]);
+
+function toAssetSource(value: unknown): SessionAssetSource | undefined {
+  return typeof value === "string" && ASSET_SOURCES.has(value)
+    ? (value as SessionAssetSource)
+    : undefined;
+}
+
+function toAssetCounts(payload: unknown): SessionAssetCounts | null {
+  const root = record(payload);
+  if (!root) return null;
+  const counts = emptyAssetCounts();
+  counts.image = count(root.image) ?? 0;
+  counts.video = count(root.video) ?? 0;
+  counts.audio = count(root.audio) ?? 0;
+  counts.document = count(root.document) ?? 0;
+  return counts;
+}
+
+/** Una entrada de `SessionAssetInfo`; descarta lo que no tiene id, sesión o tipo. */
+export function toSessionAsset(payload: unknown): SessionAsset | null {
+  const asset = record(payload);
+  if (!asset) return null;
+  const id = text(asset.id);
+  const sessionID = text(asset.sessionID);
+  const type = asset.type;
+  if (!id || !sessionID || !isSessionAssetType(type)) return null;
+  const time = record(asset.time);
+  const size = record(asset.size);
+  return {
+    id,
+    sessionID,
+    messageID: text(asset.messageID) ?? "",
+    source: toAssetSource(asset.source) ?? "tool",
+    type,
+    mime: text(asset.mime) ?? "application/octet-stream",
+    name: text(asset.name) ?? null,
+    key: text(asset.key) ?? id,
+    blobID: text(asset.blobID) ?? null,
+    path: text(asset.path) ?? null,
+    bytes: count(asset.bytes) ?? null,
+    width: count(size?.width) ?? null,
+    height: count(size?.height) ?? null,
+    durationMs: count(asset.durationMs) ?? null,
+    text: text(asset.text) ?? null,
+    created: count(time?.created) ?? 0,
+    updated: count(time?.updated) ?? null,
+  };
+}
+
+/**
+ * Respuesta de `experimental.session.asset`: `{data, cursor: {next}, counts}`.
+ * Un payload inválido devuelve una página vacía sin romper la UI.
+ */
+export function toSessionAssetList(payload: unknown): SessionAssetPage {
+  const root = record(payload);
+  const data = list(root?.data ?? payload).flatMap((item) => {
+    const asset = toSessionAsset(item);
+    return asset ? [asset] : [];
+  });
+  const cursor = record(root?.cursor);
+  const next = text(cursor?.next)?.trim();
+  return {
+    data,
+    nextCursor: next || null,
+    counts: toAssetCounts(root?.counts),
+  };
 }
 
 /** Sesiones del workspace: solo los campos que pinta el panel de historial. */
@@ -779,6 +862,25 @@ export function toServerEvent(event: { type: string; data?: unknown }): ChatServ
     case "mcp.status.changed": {
       const server = text(record(event.data)?.server);
       return server ? { ...event, mcp: { server } } : event;
+    }
+    case "session.asset.added":
+    case "session.asset.updated": {
+      const asset = toSessionAsset(record(event.data)?.asset);
+      if (!asset) return event;
+      return {
+        ...event,
+        sessionAsset: {
+          action: event.type === "session.asset.added" ? "added" : "updated",
+          asset,
+        },
+      };
+    }
+    case "session.asset.removed": {
+      const data = record(event.data);
+      const sessionID = text(data?.sessionID);
+      const assetID = text(data?.assetID);
+      if (!sessionID || !assetID) return event;
+      return { ...event, sessionAssetRemoved: { sessionID, assetID } };
     }
     default:
       return event;

@@ -14,6 +14,7 @@ import type { SessionContextRaw, SessionContextUsage } from "../chat/context";
 import type { AgentForm, FormAnswer } from "../chat/forms";
 import type { GoalDecisionRequest, GoalDecisionResult } from "../chat/goals";
 import type { SessionLogLine } from "../chat/logs";
+import type { SessionAsset, SessionAssetListInput, SessionAssetPage } from "../chat/media";
 import type { RawSessionMessage } from "../chat/messages";
 import type { PermissionDecision, PermissionRequest } from "../chat/permissions";
 import type { CatalogAgent, CatalogModel } from "../chat/selection";
@@ -103,6 +104,8 @@ export type ChatServerEvent = ChatGatewayEvent & {
   form?: AgentForm;
   formSettled?: { sessionID: string; formID: string };
   mcp?: { server: string };
+  sessionAsset?: { action: "added" | "updated"; asset: SessionAsset };
+  sessionAssetRemoved?: { sessionID: string; assetID: string };
 };
 
 export interface ChatGateway {
@@ -222,6 +225,11 @@ export interface ChatGateway {
   file: {
     list(input: { location?: ServerLocation; path?: string }): Promise<{ data: unknown[] }>;
     read(input: { location?: ServerLocation; path: string }): Promise<{ data: unknown }>;
+  };
+  /** Assets de sesión (`experimental.session.asset`) y su contenido binario. */
+  asset: {
+    list(input: SessionAssetListInput): Promise<unknown>;
+    content(input: { blobID: string }): Promise<Uint8Array>;
   };
   usage: {
     limits(): Promise<{ data: unknown }>;
@@ -346,6 +354,10 @@ export interface ChatServer extends ChatGateway {
   file: {
     list(input: { location?: ServerLocation; path?: string }): Promise<{ data: FileTreeEntry[] }>;
     read(input: { location?: ServerLocation; path: string }): Promise<{ data: FileContent }>;
+  };
+  asset: {
+    list(input: SessionAssetListInput): Promise<SessionAssetPage>;
+    content(input: { blobID: string }): Promise<Uint8Array>;
   };
   usage: {
     limits(): Promise<{ data: UsageLimits | null }>;

@@ -39,6 +39,7 @@ function setup(workspace: Workspace, client: ChatGateway | null = fakeClient()) 
       model: string | null;
       experimentalTodo: boolean;
       experimentalFullCodemode: boolean;
+      experimentalSessionAsset: boolean;
     }) => ({
       workspace: {
         ...workspace,
@@ -46,6 +47,7 @@ function setup(workspace: Workspace, client: ChatGateway | null = fakeClient()) 
         model: input.model,
         experimentalTodo: input.experimentalTodo,
         experimentalFullCodemode: input.experimentalFullCodemode,
+        experimentalSessionAsset: input.experimentalSessionAsset,
       },
       configPath: "/cfg",
       agentsPath: "/agents",
@@ -101,6 +103,7 @@ describe("useWorkspaceSettingsForm — aplicar", () => {
       model: "openai/gpt",
       experimentalTodo: false,
       experimentalFullCodemode: false,
+      experimentalSessionAsset: false,
     });
     expect(client?.mcp.add).toHaveBeenCalledWith({
       server: "b",
@@ -147,6 +150,23 @@ describe("useWorkspaceSettingsForm — aplicar", () => {
       expect.objectContaining({ id: "w1", experimentalFullCodemode: true }),
     );
     expect(result.current.experimentalFullCodemode).toBe(true);
+  });
+
+  test("persiste el flag de assets de sesión al activarlo", async () => {
+    const workspace = makeWorkspace({ mcpNames: [], skills: [], model: null });
+    const { result, update } = setup(workspace);
+
+    await waitFor(() => expect(result.current.mcps).toHaveLength(2));
+    act(() => result.current.changeExperimentalSessionAsset(true));
+
+    await act(async () => {
+      await result.current.apply();
+    });
+
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "w1", experimentalSessionAsset: true }),
+    );
+    expect(result.current.experimentalSessionAsset).toBe(true);
   });
 
   test("un MCP que falla al añadirse expone el error de aplicación", async () => {

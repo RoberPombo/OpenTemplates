@@ -45,6 +45,8 @@ export type Workspace = {
   experimentalTodo?: boolean;
   /** Mete read/edit/shell/... en el catálogo de Code Mode (`full_codemode`). */
   experimentalFullCodemode?: boolean;
+  /** Activa el índice experimental de assets de sesión (`session_asset`). */
+  experimentalSessionAsset?: boolean;
   /** Huella del contexto materializado que sirve el workspace. */
   contextHash?: string | null;
   createdAt: number;

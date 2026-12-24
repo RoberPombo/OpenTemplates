@@ -175,6 +175,7 @@ describe("ApplyWorkspaceSettings", () => {
       model: " anthropic/claude ",
       experimentalTodo: false,
       experimentalFullCodemode: false,
+      experimentalSessionAsset: false,
       mcps,
     });
 
@@ -185,6 +186,7 @@ describe("ApplyWorkspaceSettings", () => {
       model: "anthropic/claude",
       experimentalTodo: false,
       experimentalFullCodemode: false,
+      experimentalSessionAsset: false,
     });
     expect(server.mcp.remove).toHaveBeenCalledWith({
       server: "a",
@@ -211,6 +213,7 @@ describe("ApplyWorkspaceSettings", () => {
       model: "  ",
       experimentalTodo: false,
       experimentalFullCodemode: false,
+      experimentalSessionAsset: false,
       mcps,
     });
     expect(gateway.update).toHaveBeenCalledWith(expect.objectContaining({ model: null }));
@@ -228,6 +231,7 @@ describe("ApplyWorkspaceSettings", () => {
       model: "",
       experimentalTodo: false,
       experimentalFullCodemode: false,
+      experimentalSessionAsset: false,
       mcps,
     });
     expect(result.outcome.workspace).toBe(workspace);
@@ -244,6 +248,7 @@ describe("ApplyWorkspaceSettings", () => {
       model: "anthropic/claude",
       experimentalTodo: false,
       experimentalFullCodemode: false,
+      experimentalSessionAsset: false,
       mcps,
     });
     expect(server.mcp.add).toHaveBeenCalledTimes(1);
@@ -261,6 +266,7 @@ describe("ApplyWorkspaceSettings", () => {
       model: "anthropic/claude",
       experimentalTodo: false,
       experimentalFullCodemode: false,
+      experimentalSessionAsset: false,
       mcps,
     });
     expect(result.mcpErrors).toEqual([]);

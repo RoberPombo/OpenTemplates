@@ -175,6 +175,30 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
   `experimental.full_codemode` por workspace para meterlas en `execute`. Falta
   verificarlo en una sesión real con una part `execute`; plan y evidencia en
   [`analisis-code-mode-2026-12-06.md`](analisis-code-mode-2026-12-06.md).
+- **Panel de media con `session_asset`**: flag opt-in por workspace
+  `experimental_session_asset` (`experimental.session_asset: true` en la config
+  generada; Ajustes → Experimental → «Assets de sesión»). Con el flag apagado el
+  puerto no hace ninguna petición y la pestaña «Media» explica cómo activarlo.
+  Con el flag activo lista `experimental.session.asset` de la sesión con
+  paginación por cursor, filtros por tipo y `counts`, agrupa por imagen/vídeo/
+  audio/documento y refresca con los eventos `session.asset.added/updated/removed`
+  del stream (sin sondear). La imagen muestra miniatura y ampliación, los
+  documentos su texto y vídeo/audio se abren bajo demanda.
+- **Spike SDK `session_asset` (2026-12-24, `@opencode/client` 2.6.7; sin
+  servidor 2.6.x real en la máquina)**: `sdk.experimental.session.asset(input)`
+  llama a `GET /api/experimental/session/{sessionID}/asset` con `type[]`,
+  `order`, `counts`, `source`, `messageID`, `distinct`, `limit` y `cursor`, y
+  devuelve `{ data: SessionAssetInfo[], cursor: { next? }, counts? }` (counts por
+  `image`/`video`/`audio`/`document`). `SessionAssetInfo` trae `id`, `sessionID`,
+  `messageID`, `type`, `mime`, `name?`, `key`, `blobID?`, `path?`, `bytes?`,
+  `size?` (`width`/`height`), `durationMs?`, `text?`, `source` y `time
+  {created,updated}`. El contenido se obtiene por `blobID` con
+  `sdk.experimental.blob.content({ blobID })` (`GET
+  /api/experimental/blob/{blobID}/content`, binario); `media.get({ hash })`
+  existe pero el asset no expone `hash`, y `path`/`text` quedan como metadatos.
+  Queda pendiente validar en manual contra `opencode serve` 2.6.x que el índice
+  devuelve `blobID` para imágenes generadas/adjuntas y que el flag es solo del
+  índice y no de `blob.content`.
 
 ### Caché condicional de catálogos
 
@@ -192,9 +216,9 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
 ### Inspector, git y PR
 
 - Inspector y paneles del workspace en un riel vertical a la derecha: Resumen,
-  Contexto, Cambios, Ficheros, Logs, Terminal y Vista. Un único panel abierto a
-  la izquierda del riel; terminal y vista ya no se abren como docks inferiores.
-  La terminal se autoinicia al abrir su panel si no hay ninguna viva.
+  Contexto, Cambios, Ficheros, Logs, Media, Terminal y Vista. Un único panel
+  abierto a la izquierda del riel; terminal y vista ya no se abren como docks
+  inferiores. La terminal se autoinicia al abrir su panel si no hay ninguna viva.
 - Inspector con pestañas de consumo (`session.stats`, rangos, desglose por modelo
   y presupuesto), estado de git, diff, ficheros, MCPs y recursos.
 - **Contexto de sesión**: pestaña «Contexto» con
@@ -444,7 +468,10 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
 5. **Verificación manual de logs** contra `opencode serve` 2.6.x
    (`experimental.session.log` con `follow` y `after`); la máquina tiene v2.4.5
    y los tests cubren dominio, adaptador con async iterable falso, hook y UI.
-6. **Huecos de producto conscientes**: OAuth de MCPs remotos desde la UI y
+6. **Verificación manual de media** contra `opencode serve` 2.6.x con
+   `experimental.session_asset` activo: assets reales con `blobID`, descarga
+   por `blob.content` y refresco por eventos; la máquina tiene v2.4.5.
+7. **Huecos de producto conscientes**: OAuth de MCPs remotos desde la UI y
    empaquetar opencode como sidecar. Los catálogos entregan skills con
    fuentes Git, MCPs con fuentes JSON e instalación `none`/`token`, y plugins con
    fuentes JSON e instalación de package specs. No se añade catálogo por API HTTP.
