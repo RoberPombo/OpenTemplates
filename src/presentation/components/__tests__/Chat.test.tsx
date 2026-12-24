@@ -860,3 +860,108 @@ describe("Chat — Code Mode", () => {
     expect(screen.getByText('{"ok":true}')).toBeInTheDocument();
   });
 });
+
+describe("Chat — mensajes pendientes del inbox", () => {
+  test("con el agente trabajando, enviar encola como steer y pinta el pendiente", async () => {
+    const user = userEvent.setup();
+    const { client, hub } = renderChat();
+    await ready(client);
+    await waitFor(() => expect(hub.active).toBeGreaterThan(0));
+
+    await act(async () => {
+      hub.push({ type: "session.execution.started", data: { sessionID: "s1" } });
+    });
+    await user.type(screen.getByPlaceholderText(/Planifica/), "sigue con los tests");
+    await user.click(screen.getByRole("button", { name: "Enviar" }));
+
+    await waitFor(() =>
+      expect(client.session.prompt).toHaveBeenCalledWith({
+        sessionID: "s1",
+        text: "sigue con los tests",
+        delivery: "steer",
+      }),
+    );
+    expect(await screen.findByText("sigue con los tests")).toBeInTheDocument();
+    expect(screen.getByText("Siguiente paso")).toBeInTheDocument();
+  });
+
+  test("el pendiente se puede pasar a cola, editar o quitar", async () => {
+    const user = userEvent.setup();
+    const pending = { id: "msg_p", text: "pendiente", delivery: "steer" as const };
+    const { client, hub } = renderChat({ inbox: [pending] });
+    await ready(client);
+    await waitFor(() => expect(screen.getByText("Siguiente paso")).toBeInTheDocument());
+
+    await user.click(screen.getByRole("button", { name: "Cambiar entrega de «pendiente»" }));
+    await waitFor(() =>
+      expect(client.inbox.update).toHaveBeenCalledWith({
+        sessionID: "s1",
+        inboxID: "msg_p",
+        delivery: "queue",
+      }),
+    );
+    expect(await screen.findByText("Tras la respuesta")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Editar mensaje pendiente «pendiente»" }));
+    await waitFor(() =>
+      expect(client.inbox.cancel).toHaveBeenCalledWith({ sessionID: "s1", inboxID: "msg_p" }),
+    );
+    expect(await screen.findByDisplayValue("pendiente")).toBeInTheDocument();
+    expect(screen.queryByText("Tras la respuesta")).toBeNull();
+
+    expect(hub.active).toBeGreaterThan(0);
+  });
+
+  test("los eventos enqueued/delivered/delivery.changed mantienen la tira al día", async () => {
+    const { client, hub } = renderChat();
+    await ready(client);
+    await waitFor(() => expect(hub.active).toBeGreaterThan(0));
+
+    await act(async () => {
+      hub.push({
+        type: "session.inbox.enqueued",
+        data: {
+          sessionID: "s1",
+          inboxID: "msg_e",
+          item: { type: "user", delivery: "steer", payload: { text: "desde evento" } },
+        },
+      });
+    });
+    expect(await screen.findByText("desde evento")).toBeInTheDocument();
+
+    await act(async () => {
+      hub.push({
+        type: "session.inbox.delivery.changed",
+        data: { sessionID: "s1", inboxID: "msg_e", delivery: "queue" },
+      });
+    });
+    expect(await screen.findByText("Tras la respuesta")).toBeInTheDocument();
+
+    await act(async () => {
+      hub.push({
+        type: "session.inbox.delivered",
+        data: { sessionID: "s1", inboxID: "msg_e" },
+      });
+    });
+    await waitFor(() => expect(screen.queryByText("desde evento")).toBeNull());
+    expect(client.message.list).toHaveBeenCalled();
+  });
+
+  test("un enqueued normal en reposo (queue) no se pinta como pendiente", async () => {
+    const { client, hub } = renderChat();
+    await ready(client);
+    await waitFor(() => expect(hub.active).toBeGreaterThan(0));
+
+    await act(async () => {
+      hub.push({
+        type: "session.inbox.enqueued",
+        data: {
+          sessionID: "s1",
+          inboxID: "msg_normal",
+          item: { type: "user", delivery: "queue", payload: { text: "envío normal" } },
+        },
+      });
+    });
+    expect(screen.queryByText("envío normal")).toBeNull();
+  });
+});

@@ -3,6 +3,7 @@ import type { Workspace } from "../types";
 import type { SessionContextRaw, SessionContextUsage } from "../domain/chat/context";
 import type { AgentForm } from "../domain/chat/forms";
 import type { GoalDecisionRequest, GoalDecisionResult } from "../domain/chat/goals";
+import type { InboxDelivery, QueuedMessage } from "../domain/chat/inbox";
 import type { SessionLogLine } from "../domain/chat/logs";
 import type { McpServerStatus } from "../domain/chat/mcp";
 import type { SessionAsset, SessionAssetListInput, SessionAssetPage } from "../domain/chat/media";
@@ -245,6 +246,13 @@ export type FakeClientOptions = {
   stats?: WorkspaceStats | null;
   permissions?: PermissionRequest[];
   forms?: AgentForm[];
+  /** Pendientes de `session.inbox.list` al abrir el fake. */
+  inbox?: QueuedMessage[];
+  inboxListError?: unknown;
+  inboxUpdateError?: unknown;
+  inboxCancelError?: unknown;
+  /** Resultado explícito de `session.prompt`; por defecto solo con `delivery`. */
+  promptResult?: QueuedMessage | null;
   sessionDiff?: unknown[];
   /** Diff por sesión; tiene prioridad sobre `sessionDiff`. */
   sessionDiffs?: Record<string, unknown[]>;
@@ -360,6 +368,7 @@ export function makeFakeClient(options: FakeClientOptions = {}) {
   };
   // Sesiones creadas por el cliente, con el input original para inspecciones.
   const createdSessions: Array<{ id: string; input?: unknown }> = [];
+  let inboxCounter = 1;
   let worktrees: Array<{ directory: string }> = [];
   const projects = options.projects ?? [{ id: "p1", canonical: "/tmp/demo" }];
 
@@ -445,7 +454,22 @@ export function makeFakeClient(options: FakeClientOptions = {}) {
         return { id };
       }),
       prompt: vi.fn(
-        async (_input: { sessionID: string; text: string; skills?: { id: string }[] }) => undefined,
+        async (input: {
+          sessionID: string;
+          text: string;
+          skills?: { id: string }[];
+          delivery?: InboxDelivery;
+        }) => {
+          if (options.promptResult !== undefined) return options.promptResult;
+          if (input.delivery) {
+            return {
+              id: `msg_inbox_${inboxCounter++}`,
+              text: input.text,
+              delivery: input.delivery,
+            } satisfies QueuedMessage;
+          }
+          return null;
+        },
       ),
       command: vi.fn(async () => undefined),
       interrupt: vi.fn(async () => undefined),
@@ -569,6 +593,20 @@ export function makeFakeClient(options: FakeClientOptions = {}) {
     permission: {
       list: vi.fn(async () => ({ data: options.permissions ?? [] })),
       reply: vi.fn(async () => undefined),
+    },
+    inbox: {
+      list: vi.fn(async () => {
+        if (options.inboxListError !== undefined) throw options.inboxListError;
+        return [...(options.inbox ?? [])];
+      }),
+      cancel: vi.fn(async (_input: { sessionID: string; inboxID: string }) => {
+        if (options.inboxCancelError !== undefined) throw options.inboxCancelError;
+      }),
+      update: vi.fn(
+        async (_input: { sessionID: string; inboxID: string; delivery: InboxDelivery }) => {
+          if (options.inboxUpdateError !== undefined) throw options.inboxUpdateError;
+        },
+      ),
     },
     form: {
       list: vi.fn(async () => ({ data: options.forms ?? [] })),

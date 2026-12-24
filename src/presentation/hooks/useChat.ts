@@ -28,6 +28,8 @@ import {
   type AgentOption,
   type ModelOption,
 } from "../../domain/chat/selection";
+import type { QueuedMessage } from "../../domain/chat/inbox";
+import { replaceChatMessageId } from "../../domain/chat/messages";
 import {
   chatStreamReducer,
   eventRequestsReload,
@@ -43,6 +45,7 @@ import {
 } from "../../domain/chat/notifications";
 import { eventTouchesSessionList, type SessionProfile } from "../../domain/chat/sessions";
 import { useChatGoal } from "./useChatGoal";
+import { useChatInbox } from "./useChatInbox";
 import { useChatRequests } from "./useChatRequests";
 import { useChatSessions } from "./useChatSessions";
 import { useChatTransfer } from "./useChatTransfer";
@@ -205,6 +208,19 @@ export function useChat({
     removeForm,
   } = useChatRequests({ client, sessionId });
 
+  // Inbox de mensajes pendientes del servidor (steer/queue y edición).
+  const {
+    inbox,
+    inboxBusy,
+    inboxError,
+    hasInboxItem,
+    upsertInboxItem,
+    removeInboxItem,
+    updateInboxDelivery,
+    changeInboxDelivery,
+    cancelInboxItem,
+  } = useChatInbox({ client, sessionId });
+
   // La ejecución y las solicitudes pendientes mantienen vivo el contexto.
   useContextLease(
     contextHash,
@@ -216,7 +232,11 @@ export function useChat({
     contextHash,
     `chat-requests:${workspace.id}:${sessionId ?? "none"}`,
     "requests",
-    permissions.length > 0 || forms.length > 0 || Boolean(requestBusy),
+    permissions.length > 0 ||
+      forms.length > 0 ||
+      inbox.length > 0 ||
+      Boolean(requestBusy) ||
+      Boolean(inboxBusy),
   );
 
   // Objetivo de la sesión: estado, evaluación al cerrar turno y acciones.
@@ -488,6 +508,23 @@ export function useChat({
           if (formSettled && formSettled.sessionID === sessionId) {
             removeForm(formSettled.formID);
           }
+          const inboxEnqueued = event.inboxEnqueued;
+          if (inboxEnqueued && inboxEnqueued.sessionID === sessionId) {
+            // Un envío normal en reposo también emite inbox.enqueued con
+            // delivery «queue»; solo se pinta lo que ya estaba o llega como steer.
+            const item = inboxEnqueued.item;
+            if (item.delivery === "steer" || hasInboxItem(item.id)) upsertInboxItem(item);
+          }
+          const inboxRemoved = event.inboxRemoved;
+          if (inboxRemoved && inboxRemoved.sessionID === sessionId) {
+            const wasPending = removeInboxItem(inboxRemoved.id);
+            // Al entregarse un pendiente, el mensaje ya vive en el historial.
+            if (wasPending) void reloadIncremental();
+          }
+          const inboxDelivery = event.inboxDelivery;
+          if (inboxDelivery && inboxDelivery.sessionID === sessionId) {
+            updateInboxDelivery(inboxDelivery.id, inboxDelivery.delivery);
+          }
           dispatch({ kind: "event", event, sessionId });
           if (eventRequestsReload(event, sessionId)) {
             void reloadIncremental().finally(() => {
@@ -528,6 +565,10 @@ export function useChat({
     removePermission,
     upsertForm,
     removeForm,
+    hasInboxItem,
+    upsertInboxItem,
+    removeInboxItem,
+    updateInboxDelivery,
   ]);
 
   const chooseModel = useCallback(
@@ -571,7 +612,8 @@ export function useChat({
   async function send() {
     const text = input.trim();
     const invocation = resolveCommandInvocation({ text, selected: command, commands });
-    if ((!text && !invocation) || sending || busy || !sessionId) return;
+    if ((!text && !invocation) || sending || !sessionId) return;
+    const queueing = busy;
     setSending(true);
     dispatch({ kind: "error", error: null });
     const attachedSkills = selectedSkills.map((skill) => ({ id: skill.id }));
@@ -581,45 +623,71 @@ export function useChat({
     setInput("");
     setCommand(null);
     setSelectedSkills([]);
+    const localId = `local-${Date.now()}`;
     try {
       const id = sessionId;
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `local-${Date.now()}`,
-          role: "user",
-          text: bubbleText,
-          reasoning: "",
-          tools: [],
-          created: Date.now(),
-        },
-      ]);
-      dispatch({ kind: "executionStarted" });
+      if (!queueing) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: localId,
+            role: "user",
+            text: bubbleText,
+            reasoning: "",
+            tools: [],
+            created: Date.now(),
+          },
+        ]);
+        dispatch({ kind: "executionStarted" });
+      }
       try {
         await applySelection(id);
       } catch (err) {
         dispatch({ kind: "error", error: errorTextOr(err) });
       }
+      const delivery = queueing ? ("steer" as const) : undefined;
       if (invocation) {
         await client.session.command({
           sessionID: id,
           name: invocation.command.name,
           text: invocation.args,
           ...(attachedSkills.length > 0 ? { skills: attachedSkills } : {}),
+          ...(delivery ? { delivery } : {}),
         });
       } else {
-        await client.session.prompt({
+        const admitted = await client.session.prompt({
           sessionID: id,
           text,
           ...(attachedSkills.length > 0 ? { skills: attachedSkills } : {}),
+          ...(delivery ? { delivery } : {}),
         });
+        if (admitted) {
+          if (queueing) {
+            upsertInboxItem(admitted);
+          } else {
+            setMessages((prev) => replaceChatMessageId(prev, localId, admitted.id));
+          }
+        }
       }
     } catch (err) {
       dispatch({ kind: "error", error: errorTextOr(err) });
-      dispatch({ kind: "busy", busy: false });
+      if (queueing) {
+        setInput(text);
+      } else {
+        dispatch({ kind: "busy", busy: false });
+      }
     } finally {
       setSending(false);
     }
+  }
+
+  async function editInboxItem(item: QueuedMessage) {
+    const cancelled = await cancelInboxItem(item.id);
+    if (!cancelled) return;
+    setInput((prev) => {
+      const current = prev.trim();
+      return current ? `${current}\n\n${item.text}` : item.text;
+    });
   }
 
   async function stop() {
@@ -646,6 +714,9 @@ export function useChat({
     forms,
     requestError,
     requestBusy,
+    inbox,
+    inboxBusy,
+    inboxError,
     input,
     setInput,
     sending,
@@ -668,7 +739,7 @@ export function useChat({
     modelGroups,
     modelName,
     agentName,
-    canSend: Boolean((input.trim() || command) && sessionId && !sending && !busy),
+    canSend: Boolean((input.trim() || command) && sessionId && !sending),
     chooseModel,
     chooseVariant,
     chooseAgent,
@@ -692,5 +763,8 @@ export function useChat({
     replyPermission,
     replyForm,
     cancelForm,
+    editInboxItem,
+    removeInboxItem: cancelInboxItem,
+    changeInboxDelivery,
   };
 }
