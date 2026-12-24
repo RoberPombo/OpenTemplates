@@ -37,6 +37,7 @@
 | [`decision-motor-pi-2026-12-02.md`](decision-motor-pi-2026-12-02.md) | Decisión de mantener opencode como motor: por qué Pi no compensa ahora y cuándo revisarlo (análisis en `archivo/`) |
 | [`analisis-code-mode-2026-12-06.md`](analisis-code-mode-2026-12-06.md) | Code Mode de Claude Code y el `execute` nativo de opencode: qué hay ya, qué falta en la UI y qué no conviene reimplementar |
 | [`tareas-opencode-2.6-2026-12-23.md`](tareas-opencode-2.6-2026-12-23.md) | Tareas priorizadas a partir de opencode 2.6: subir el cliente, exportar en Markdown y panel de media con `session_asset` |
+| [`tareas-opencode-2.6-fase2-2026-12-24.md`](tareas-opencode-2.6-fase2-2026-12-24.md) | Segunda tanda de opencode 2.6: inspector de contexto, logs, ETag/304, media, descubrimiento de proveedores y preview |
 
 ## Producto y operación
 
