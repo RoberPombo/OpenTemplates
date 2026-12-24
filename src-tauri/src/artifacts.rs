@@ -366,4 +366,46 @@ mod tests {
         assert!(error.contains("symlink"), "{error}");
         fs::remove_dir_all(&root).ok();
     }
+
+    #[test]
+    fn rechaza_rutas_relativas_parent_y_raiz_de_features_que_no_es_directorio() {
+        let root = temp_dir();
+        let data_dir = root.join("data");
+        fs::create_dir_all(&data_dir).unwrap();
+        let feature = feature(&data_dir.join("features").join("feat-1"));
+
+        let mut relative = feature.clone();
+        relative.directory = "features/feat-1".into();
+        assert!(validate_feature_directory(&relative, &data_dir).is_err());
+
+        let mut parent = feature.clone();
+        parent.directory = format!("{}/features/../features/feat-1", data_dir.display());
+        assert!(validate_feature_directory(&parent, &data_dir).is_err());
+
+        fs::write(data_dir.join("features"), "no es carpeta").unwrap();
+        let error = validate_feature_directory(&feature, &data_dir).unwrap_err();
+        assert!(error.contains("no es un directorio"), "{error}");
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rechaza_raiz_de_features_symlink() {
+        use std::os::unix::fs::symlink;
+
+        let root = temp_dir();
+        let data_dir = root.join("data");
+        fs::create_dir_all(&data_dir).unwrap();
+        let outside = root.join("fuera");
+        fs::create_dir_all(&outside).unwrap();
+        symlink(&outside, data_dir.join("features")).unwrap();
+        let feature = feature(&data_dir.join("features").join("feat-1"));
+
+        let error = validate_feature_directory(&feature, &data_dir).unwrap_err();
+        assert!(
+            error.contains("features no puede ser un symlink"),
+            "{error}"
+        );
+        fs::remove_dir_all(&root).ok();
+    }
 }
