@@ -3,8 +3,10 @@ import type { Workspace } from "../types";
 import type { SessionContextRaw, SessionContextUsage } from "../domain/chat/context";
 import type { AgentForm } from "../domain/chat/forms";
 import type { GoalDecisionRequest, GoalDecisionResult } from "../domain/chat/goals";
+import type { SessionLogLine } from "../domain/chat/logs";
 import type { McpServerStatus } from "../domain/chat/mcp";
 import type { PermissionRequest } from "../domain/chat/permissions";
+import type { SessionLogStreamInput } from "../domain/repositories/ChatGateway";
 import type { SessionTransfer } from "../domain/chat/transfer";
 import type { UsageLimits, WorkspaceStats } from "../domain/chat/usage";
 import type { TerminalInfo } from "../domain/terminal/terminals";
@@ -287,6 +289,10 @@ export type FakeClientOptions = {
   contextRaw?: SessionContextRaw | null;
   /** Fuerza el error del endpoint de prompt crudo. */
   contextRawError?: unknown;
+  /** Líneas ya estrechadas que devuelve `session.log` por sesión. */
+  sessionLogs?: Record<string, SessionLogLine[]>;
+  /** Stream de logs a medida; tiene prioridad sobre `sessionLogs`. */
+  sessionLogStream?: (input: SessionLogStreamInput) => AsyncIterable<SessionLogLine>;
 };
 
 /**
@@ -459,6 +465,16 @@ export function makeFakeClient(options: FakeClientOptions = {}) {
       contextRaw: vi.fn(async () => {
         if (options.contextRawError !== undefined) throw options.contextRawError;
         return options.contextRaw === undefined ? makeContextRaw() : options.contextRaw;
+      }),
+      log: vi.fn((input: SessionLogStreamInput) => {
+        if (options.sessionLogStream) return options.sessionLogStream(input);
+        const lines = options.sessionLogs?.[input.sessionID] ?? [];
+        return (async function* () {
+          for (const line of lines) {
+            if (input.signal?.aborted) return;
+            yield line;
+          }
+        })();
       }),
     },
     message: {

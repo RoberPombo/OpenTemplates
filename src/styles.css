@@ -2773,6 +2773,97 @@ p {
   letter-spacing: 0;
 }
 
+.logs-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.logs-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.6875rem;
+  color: var(--muted);
+}
+
+.logs-status.error {
+  color: var(--danger);
+}
+
+.logs-status.paused,
+.logs-status.ended {
+  color: var(--warning, var(--muted));
+}
+
+.logs-error {
+  margin: 10px 14px 0;
+}
+
+.logs-empty {
+  padding: 12px 14px;
+  white-space: normal;
+}
+
+.logs-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 8px 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.log-line {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 6px;
+  padding: 2px 14px;
+  font-family: var(--font-code);
+  font-size: 0.6875rem;
+  line-height: 1.4;
+}
+
+.log-time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.log-level {
+  width: 3.2em;
+  color: var(--muted);
+  text-transform: uppercase;
+  font-size: 0.5625rem;
+  letter-spacing: 0.04em;
+}
+
+.log-info .log-level {
+  color: var(--accent);
+}
+
+.log-warn .log-level {
+  color: var(--warning, var(--muted));
+}
+
+.log-error .log-level {
+  color: var(--danger);
+}
+
+.log-debug .log-level,
+.log-debug .log-message {
+  color: var(--muted);
+}
+
+.log-message {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
 .usage-range {
   display: flex;
   gap: 4px;

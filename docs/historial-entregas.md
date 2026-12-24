@@ -34,6 +34,7 @@ PR y su fecha; no se reescribe el pasado salvo que una afirmación sea falsa.
 | #141 | Catálogo de MCPs con fuentes JSON | [Catálogo de MCPs](#catálogo-de-mcps-2026-12-08) |
 | #142 | Catálogo de plugins con fuentes JSON | [Catálogo de plugins](#catálogo-de-plugins-2026-12-08) |
 | #155 | Mantenimiento de dependencias (2026-12-18) | [Mantenimiento](#mantenimiento-de-dependencias-2026-12-18) |
+| #168 | Visor de logs de sesión (T2 opencode 2.6) | [Logs de sesión](#visor-de-logs-de-sesión-2026-12-24) |
 
 ## Plan original (histórico)
 
@@ -1651,3 +1652,37 @@ opencode 2.6.
   inicial **421,38 kB (122,62 kB gzip) / 515**; `pnpm check:bundle` dentro del
   presupuesto. Sin cambios en Rust. Pendiente: verificación manual contra
   `opencode serve` v2.6.x (la máquina tiene v2.4.5).
+
+## Visor de logs de sesión (2026-12-24)
+
+Rama `feature/logs-sesion` desde `develop` (`0060956`). [PR
+#168](https://github.com/RoberPombo/OpenTemplates/pull/168). Tarea T2 de la fase 2
+de opencode 2.6; sin release.
+
+- **Puerto y adaptador**: `ChatGateway.session.log` / `ChatServer.session.log`
+  reciben `{ sessionID, after?, follow?, signal? }` y devuelven un
+  `AsyncIterable`; el adaptador llama a `sdk.experimental.session.log` con el
+  `AbortSignal` en `RequestOptions` y estrecha cada `SessionLogItem` con
+  `toSessionLogLine` en `data/opencodePayloads.ts`. Los eventos desconocidos se
+  pintan por su tipo sin romper el stream; los payloads sin tipo se descartan.
+- **Dominio**: `domain/chat/logs.ts` con `SessionLogLine`, clasificación de
+  nivel (error/aviso/info/debug), ring buffer de 500 líneas, último `seq` y
+  formato de hora local. Sin React ni SDK.
+- **UI**: pestaña propia **Logs** en el riel del workspace (Inspector,
+  `DockRail` y persistencia de pestaña por workspace). `SessionLogsPanel` usa
+  `useSessionLogs`, que abre el stream con `follow`, cancela con
+  `AbortController` al pausar, cambiar de sesión o desmontar, limpia el buffer
+  al cambiar de sesión y no reconecta en bucle: ante error o cierre natural
+  ofrece «Reconectar» manual; al reanudar envía `after` con la última secuencia.
+  Estado vacío y error legible.
+- **Tests**: dominio (`sessionLogs.test.ts`), estrechado de payloads, adaptador
+  con async iterable falso (follow/after, cancelación y propagación de errores),
+  hook (ring buffer, pausa/reanudación, cambio de sesión, error sin tormenta,
+  desmontaje) y UI (vacío, líneas, pausa/reconexión y error), más integración en
+  `WorkspaceView`. `src/tests/fakes.ts` añade `session.log` y `sessionLogStream`
+  de forma compatible con los tests existentes.
+- **Gate**: `pnpm check` 1058 tests en 117 ficheros; `pnpm build` correcto con
+  chunk inicial **421,36 kB (122,49 kB gzip) / 515**; `pnpm check:bundle` en
+  verde. Sin cambios en Rust.
+- **Pendiente**: validar el visor contra `opencode serve` 2.6.x real
+  (`experimental.session.log` con `follow` y `after`); la máquina tiene v2.4.5.

@@ -6,12 +6,13 @@ agrupa la configuración que opencode carga al arrancar (MCPs, skills, plugins e
 instrucciones) y sirve a todos los workspaces que producen la misma huella; los
 perfiles definen esa configuración por sesión.
 
-Última actualización: 2026-12-14, rama `develop`: editor de perfiles con pestañas
-y catálogo integrado. La entrega anterior fue el catálogo de plugins con fuentes
-JSON ([PR #142](https://github.com/RoberPombo/OpenTemplates/pull/142)). La verificación manual
-anterior está en **PASS** (V-WAY, V-SEL, V-ARCH, V-PROF, V-KEY, V-TODO,
-V-GH-01, V-FEAT-01, V-GH-02, V-GC-01 y V-RACE-01); V-SUSP-01 queda como
-escenario manual nuevo. Versión `0.2.2`.
+Última actualización: 2026-12-24, rama `feature/logs-sesion`: visor de logs de
+sesión con `experimental.session.log`. En `develop` la entrega anterior es
+`@opencode/client` 2.6.7 y la exportación Markdown (`0060956`); antes, el editor
+de perfiles con pestañas y catálogo integrado. La verificación manual anterior
+está en **PASS** (V-WAY, V-SEL, V-ARCH, V-PROF, V-KEY, V-TODO, V-GH-01,
+V-FEAT-01, V-GH-02, V-GC-01 y V-RACE-01); V-SUSP-01 y los logs contra
+opencode 2.6.x quedan como escenarios manuales nuevos. Versión `0.2.2`.
 
 Este documento contiene **solo lo vigente**. La cronología de entregas está en
 [`historial-entregas.md`](historial-entregas.md); el cierre del plan de paridad y
@@ -177,9 +178,9 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
 ### Inspector, git y PR
 
 - Inspector y paneles del workspace en un riel vertical a la derecha: Resumen,
-  Contexto, Cambios, Ficheros, Terminal y Vista. Un único panel abierto a la
-  izquierda del riel; terminal y vista ya no se abren como docks inferiores. La
-  terminal se autoinicia al abrir su panel si no hay ninguna viva.
+  Contexto, Cambios, Ficheros, Logs, Terminal y Vista. Un único panel abierto a
+  la izquierda del riel; terminal y vista ya no se abren como docks inferiores.
+  La terminal se autoinicia al abrir su panel si no hay ninguna viva.
 - Inspector con pestañas de consumo (`session.stats`, rangos, desglose por modelo
   y presupuesto), estado de git, diff, ficheros, MCPs y recursos.
 - **Contexto de sesión**: pestaña «Contexto» con
@@ -190,6 +191,13 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
   recortados a 2.000 caracteres. Si el servidor no expone el endpoint (antiguo o
   error), el inspector muestra el aviso y sigue funcionando. Pendiente de
   verificación manual contra `opencode serve` 2.6.x (la máquina tiene v2.4.5).
+- Pestaña **Logs** en el riel del workspace: sigue `experimental.session.log` de
+  la sesión activa con `follow`, botón Pausar/Seguir/Reconectar manual,
+  `AbortController` al desmontar, pausar o cambiar de sesión, ring buffer de 500
+  líneas y estados vacío/error legibles; sin reconexiones automáticas. El
+  estrechado de `SessionLogItem` vive en `data/opencodePayloads.ts`
+  (`toSessionLogLine`) y el estado puro en `domain/chat/logs.ts`. Pendiente de
+  validar contra un `opencode serve` 2.6.x real (la máquina tiene v2.4.5).
 - Flujo git sobre el panel de cambios: stage selectivo, commit asistido (mensaje
   generado del diff staged), push y tarjeta de PR con `gh`. La tarjeta permite
   editar base, título, cuerpo y borrador, ver checks, revisiones y comentarios, y
@@ -419,8 +427,11 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
 4. **Verificación manual del inspector de contexto** contra `opencode serve`
    2.6.x: `contextUsage` y `contextRaw` con sesión real; la máquina tiene v2.4.5
    y la entrega solo se verificó con tests y fakes.
-5. **Huecos de producto conscientes**: OAuth de MCPs remotos desde la UI, logs
-   en la UI y empaquetar opencode como sidecar. Los catálogos entregan skills con
+5. **Verificación manual de logs** contra `opencode serve` 2.6.x
+   (`experimental.session.log` con `follow` y `after`); la máquina tiene v2.4.5
+   y los tests cubren dominio, adaptador con async iterable falso, hook y UI.
+6. **Huecos de producto conscientes**: OAuth de MCPs remotos desde la UI y
+   empaquetar opencode como sidecar. Los catálogos entregan skills con
    fuentes Git, MCPs con fuentes JSON e instalación `none`/`token`, y plugins con
    fuentes JSON e instalación de package specs. No se añade catálogo por API HTTP.
    Fuera de alcance: tareas programadas (#16), acceso remoto y móvil, voz,
@@ -438,15 +449,16 @@ cargo test --locked
 cargo clippy --all-targets --locked -- -D warnings
 ```
 
-Última puerta registrada (2026-12-08, `feature/catalogo-plugins`):
-`pnpm check` 1021 tests en 112 ficheros, `pnpm build` correcto con chunk inicial
-**414,13 kB / 515 kB**, `cargo test --locked` 182 pasan y 3 ignorados y
-`cargo clippy --all-targets --locked -- -D warnings` limpio. `pnpm audit` y
-`cargo audit` sin vulnerabilidades (4 crates *unmaintained* sin fix); `pnpm
-analyze` se comprobó en el mantenimiento del 2026-11-30 con
-`rollup-plugin-visualizer` 7.3.0. Los escenarios que necesitan GUI y servicios
-reales no están cubiertos por esa puerta: van al checklist manual, incluido
-V-SUSP-01.
+Última puerta registrada (2026-12-24, `feature/logs-sesion`):
+`pnpm check` 1058 tests en 117 ficheros, `pnpm build` correcto con chunk inicial
+**421,36 kB (122,49 kB gzip) / 515 kB** y `pnpm check:bundle` en verde. Sin
+cambios en Rust en esta entrega; la última puerta de Rust fue `cargo test
+--locked` 188 pasan + 3 ignorados y `cargo clippy --all-targets --locked -- -D
+warnings` limpio. `pnpm audit` y `cargo audit` sin vulnerabilidades (4 crates
+*unmaintained* sin fix); `pnpm analyze` se comprobó en el mantenimiento del
+2026-11-30 con `rollup-plugin-visualizer` 7.3.0. Los escenarios que necesitan
+GUI y servicios reales no están cubiertos por esa puerta: van al checklist
+manual, incluido V-SUSP-01 y los logs con opencode 2.6.x.
 
 ### Verificación manual cerrada (2026-12-02)
 

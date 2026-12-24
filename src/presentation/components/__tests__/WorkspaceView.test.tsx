@@ -190,6 +190,20 @@ describe("WorkspaceView — panel de cambios", () => {
     await waitFor(() => expect(client.file.list).toHaveBeenCalled());
   });
 
+  test("el riel abre Logs, sigue la sesión activa y recuerda la pestaña", async () => {
+    const user = userEvent.setup();
+    const { client, store } = setup();
+    await user.click(screen.getByRole("button", { name: "Logs" }));
+    expect(await screen.findByLabelText("Panel: Logs")).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Logs de la sesión" })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(client.session.log).toHaveBeenCalledWith(
+        expect.objectContaining({ sessionID: "s1", follow: true }),
+      ),
+    );
+    expect(store.get("opentemplates:panel-tab:w1")).toBe("logs");
+  });
+
   test("el botón Vista abre la vista previa y la cierra sin tocar el servidor", async () => {
     const user = userEvent.setup();
     const { preview, store } = setup();
