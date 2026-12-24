@@ -1,55 +1,17 @@
 /**
- * Todos del agente: parseo de la entrada de la herramienta experimental
- * `todowrite` y lectura de la última lista publicada en el historial.
+ * Todos del agente: lectura de la última lista publicada en el historial.
  *
  * El servidor guarda la herramienta como una parte de mensaje
  * (`name: "todowrite"`, `state.input.todos`) solo si el flag experimental
  * `todo` está activo. Sin ese flag no hay partes y este módulo devuelve `null`.
+ * Los tipos y el parseo viven en `agentTodos.ts` (neutral) y se reexportan
+ * aquí para no romper los imports existentes.
  */
 import type { ChatMessage } from "./messages";
+import type { AgentTodo } from "./agentTodos";
 
-export type TodoStatus = "pending" | "in_progress" | "completed" | "cancelled";
-
-export type AgentTodo = {
-  content: string;
-  status: TodoStatus;
-};
-
-export type TodoProgress = {
-  total: number;
-  completed: number;
-  pending: number;
-  inProgress: number;
-  cancelled: number;
-};
-
-const STATUSES: ReadonlySet<string> = new Set(["pending", "in_progress", "completed", "cancelled"]);
-
-function record(value: unknown): Record<string, unknown> | null {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
-/**
- * Convierte la entrada de `todowrite` en una lista tipada. Devuelve `null` si
- * no hay `todos` o no es un array; las filas sin contenido se descartan y un
- * estado desconocido se trata como `pending`, igual que el cliente oficial.
- */
-export function toAgentTodos(input: unknown): AgentTodo[] | null {
-  const todos = record(input)?.todos;
-  if (!Array.isArray(todos)) return null;
-  return todos.flatMap((item) => {
-    const todo = record(item);
-    const content = typeof todo?.content === "string" ? todo.content.trim() : "";
-    if (!todo || !content) return [];
-    const status =
-      typeof todo.status === "string" && STATUSES.has(todo.status)
-        ? (todo.status as TodoStatus)
-        : "pending";
-    return [{ content, status }];
-  });
-}
+export type { AgentTodo, TodoProgress, TodoStatus } from "./agentTodos";
+export { toAgentTodos, todoProgress } from "./agentTodos";
 
 /** Última lista publicada por `todowrite` en el historial visible. */
 export function latestTodoList(messages: ChatMessage[]): AgentTodo[] | null {
@@ -65,18 +27,4 @@ export function latestTodoList(messages: ChatMessage[]): AgentTodo[] | null {
     }
   }
   return null;
-}
-
-export function todoProgress(todos: AgentTodo[]): TodoProgress {
-  let completed = 0;
-  let pending = 0;
-  let inProgress = 0;
-  let cancelled = 0;
-  for (const todo of todos) {
-    if (todo.status === "completed") completed++;
-    else if (todo.status === "in_progress") inProgress++;
-    else if (todo.status === "cancelled") cancelled++;
-    else pending++;
-  }
-  return { total: todos.length, completed, pending, inProgress, cancelled };
 }

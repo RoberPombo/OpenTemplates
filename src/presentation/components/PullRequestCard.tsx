@@ -5,6 +5,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { errorText } from "../../domain/shared";
+import { ExternalLink } from "./ExternalLink";
 import {
   buildReviewPrompt,
   checksSummary,
@@ -196,9 +197,9 @@ export function PullRequestCard({
       {gh && (!gh.installed || !gh.authenticated) ? (
         <div className="pr-notice">
           <p>{gh.message ?? "GitHub CLI no está disponible."}</p>
-          <a href={gh.docsUrl} target="_blank" rel="noreferrer">
+          <ExternalLink url={gh.docsUrl} target="_blank" rel="noreferrer">
             Abrir la documentación de GitHub CLI
-          </a>
+          </ExternalLink>
         </div>
       ) : loading && !gh ? (
         <p className="inspector-muted small-text">Comprobando GitHub CLI…</p>
@@ -213,9 +214,9 @@ export function PullRequestCard({
             </span>
           </div>
           <div className="pr-links">
-            <a href={pr.url} target="_blank" rel="noreferrer">
+            <ExternalLink url={pr.url} target="_blank" rel="noreferrer">
               Abrir en GitHub
-            </a>
+            </ExternalLink>
             <span className="inspector-muted small-text">
               {pr.headBranch} → {pr.baseBranch}
             </span>
@@ -235,9 +236,9 @@ export function PullRequestCard({
                     {failed.map((check) => (
                       <li key={`${check.workflow ?? ""}:${check.name}`}>
                         {check.url ? (
-                          <a href={check.url} target="_blank" rel="noreferrer">
+                          <ExternalLink url={check.url} target="_blank" rel="noreferrer">
                             {check.name}
-                          </a>
+                          </ExternalLink>
                         ) : (
                           check.name
                         )}

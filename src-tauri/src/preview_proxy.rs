@@ -7,9 +7,10 @@
 //! toda petición exige token de sesión + Host correcto + origen loopback; el
 //! contenido remoto no puede invocar IPC de Tauri; la CSP de la app no cambia.
 //!
-//! `SessionFileTicket` (diálogo nativo) sigue intacto; aquí se replica su
-//! patrón con `PreviewProxyTicket` (un solo uso + TTL + origen ligado) y un
-//! token de sesión obligatorio en el listener. Ver `docs/seguridad.md`.
+//! `SessionFileTicket` (diálogo nativo) sigue intacto. Aquí no hay ticket
+//! interno: `preview_proxy_start` valida upstream y `app_origin`, crea el proxy
+//! con un token de sesión aleatorio obligatorio en el listener y lo devuelve.
+//! Ver `docs/seguridad.md`.
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -56,21 +57,6 @@ const STRIP_RESPONSE_HEADERS: &[&str] = &[
     "x-frame-options",
     "content-security-policy-report-only",
 ];
-
-/// TTL del ticket de activación, mismo orden que `SESSION_TICKET_TTL`.
-pub const PREVIEW_TICKET_TTL: Duration = Duration::from_secs(5 * 60);
-
-/// Origen canónico upstream (`scheme://host:port`) para ligar el ticket.
-pub fn canonical_origin(target: &Target) -> String {
-    upstream_origin(target)
-}
-
-/// Ticket de activación de un solo uso, mismo patrón que `SessionFileTicket`.
-#[derive(Debug, Clone)]
-pub struct PreviewProxyTicket {
-    pub origin: String,
-    pub expires_at: std::time::SystemTime,
-}
 
 /// Sesión de proxy activa.
 #[derive(Serialize, Debug, Clone)]
@@ -132,16 +118,37 @@ fn upstream_origin(target: &Target) -> String {
     format!("{scheme}://{}", host_header(target))
 }
 
+const APP_ORIGINS: [&str; 4] = [
+    "tauri://localhost",
+    "http://tauri.localhost",
+    "https://tauri.localhost",
+    "http://localhost:1420",
+];
+
 fn validate_app_origin(app_origin: &str) -> Result<String, String> {
     let value = app_origin.trim();
-    if value.is_empty() {
+    if value.is_empty() || value.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return Err("Origen de la app no válido.".to_string());
     }
-    // Origen serializado `scheme://host[:port]`, sin credenciales ni ruta.
-    if value.contains('@') || value.contains(' ') || value.chars().any(|c| c.is_control()) {
+    let parsed =
+        reqwest::Url::parse(value).map_err(|_| "Origen de la app no válido.".to_string())?;
+    if !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+        || !matches!(parsed.path(), "" | "/")
+    {
         return Err("Origen de la app no válido.".to_string());
     }
-    Ok(value.to_string())
+    let canonical = match (parsed.scheme(), parsed.host_str(), parsed.port()) {
+        ("tauri", Some("localhost"), None) => "tauri://localhost",
+        ("http", Some("tauri.localhost"), None) => "http://tauri.localhost",
+        ("https", Some("tauri.localhost"), None) => "https://tauri.localhost",
+        ("http", Some("localhost"), Some(1420)) => "http://localhost:1420",
+        _ => return Err("Origen de la app no válido.".to_string()),
+    };
+    debug_assert!(APP_ORIGINS.contains(&canonical));
+    Ok(canonical.to_string())
 }
 
 /// Levanta el proxy. `upstream_raw` se valida como en `preview_probe`
@@ -1297,6 +1304,28 @@ mod tests {
             upstream,
             host_header_expected: "127.0.0.1:12345".to_string(),
             stop: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    #[test]
+    fn valida_origenes_permitidos_de_la_app() {
+        for origin in APP_ORIGINS {
+            assert_eq!(validate_app_origin(origin).unwrap(), origin);
+        }
+        for bad in [
+            "",
+            "https://evil.test",
+            "https://evil.test/path",
+            "http://localhost:9999",
+            "http://localhost:1420/extra",
+            "http://localhost:1420?x=1",
+            "http://localhost:1420#frag",
+            "http://user@localhost:1420",
+            "tauri://localhost/path",
+            "tauri://localhost?x=1",
+            "tauri://evil",
+        ] {
+            assert!(validate_app_origin(bad).is_err(), "aceptó {bad:?}");
         }
     }
 

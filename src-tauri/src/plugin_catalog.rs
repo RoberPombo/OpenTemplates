@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tauri::State;
 
+use crate::catalog_http::{fetch_text, normalize_url};
 use crate::state::AppState;
 
 const STORE_FILE: &str = "plugin-catalog-sources.json";
@@ -157,25 +158,6 @@ fn normalize_package_spec(raw: &str) -> Result<String, String> {
         return Err("El package no parece un package spec válido.".into());
     }
     Ok(value.to_string())
-}
-
-fn normalize_url(raw: &str) -> Result<String, String> {
-    let value = raw.trim();
-    if value.is_empty() {
-        return Err("La URL está vacía.".into());
-    }
-    if value.starts_with('-') || value.chars().any(|c| c.is_whitespace() || c.is_control()) {
-        return Err("La URL no puede llevar espacios, control ni empezar por «-».".into());
-    }
-    let parsed =
-        reqwest::Url::parse(value).map_err(|_| format!("La URL «{value}» no es válida."))?;
-    if parsed.scheme() != "https" && parsed.scheme() != "http" {
-        return Err("La URL debe ser http(s).".into());
-    }
-    if parsed.host_str().unwrap_or_default().is_empty() {
-        return Err("La URL no tiene host.".into());
-    }
-    Ok(parsed.to_string())
 }
 
 fn validate_entry(entry: &PluginCatalogEntry) -> Result<(), String> {
@@ -365,41 +347,7 @@ pub fn save_sources(
 }
 
 async fn fetch_catalog(url: &str) -> Result<String, String> {
-    let client = reqwest::Client::builder()
-        .timeout(FETCH_TIMEOUT)
-        .build()
-        .map_err(|error| format!("No se pudo preparar la descarga: {error}"))?;
-    let response = client
-        .get(url)
-        .header(reqwest::header::ACCEPT, "application/json")
-        .send()
-        .await
-        .map_err(|error| format!("No se pudo descargar {url}: {error}"))?;
-    if !response.status().is_success() {
-        return Err(format!(
-            "La fuente respondió {} al descargar {url}.",
-            response.status()
-        ));
-    }
-    if let Some(length) = response.content_length()
-        && length > MAX_SOURCE_BYTES
-    {
-        return Err(format!(
-            "La fuente pasa de {} MB.",
-            MAX_SOURCE_BYTES / (1024 * 1024)
-        ));
-    }
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(|error| format!("No se pudo leer la fuente {url}: {error}"))?;
-    if bytes.len() as u64 > MAX_SOURCE_BYTES {
-        return Err(format!(
-            "La fuente pasa de {} MB.",
-            MAX_SOURCE_BYTES / (1024 * 1024)
-        ));
-    }
-    String::from_utf8(bytes.to_vec()).map_err(|_| "La fuente no es texto UTF-8 válido.".to_string())
+    fetch_text(url, "application/json", MAX_SOURCE_BYTES, FETCH_TIMEOUT).await
 }
 
 pub async fn scan_source(source: &PluginCatalogSource) -> Result<Vec<PluginCatalogEntry>, String> {

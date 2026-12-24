@@ -11,6 +11,12 @@ export default defineConfig({
       provider: "v8",
       include: ["src/**"],
       exclude: ["src/tests/**", "src/**/*.test.*", "src/vite-env.d.ts"],
+      thresholds: {
+        statements: 78,
+        branches: 73,
+        functions: 73,
+        lines: 80,
+      },
     },
   },
 });

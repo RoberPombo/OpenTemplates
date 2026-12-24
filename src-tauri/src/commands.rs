@@ -895,6 +895,10 @@ fn ensure_target_subprofiles(state: &AppState, feature: &mut Feature) -> Result<
 /// aquí solo se valida lo mínimo y se persiste.
 #[tauri::command]
 pub fn save_feature(state: State<'_, AppState>, feature: Feature) -> Result<Feature, String> {
+    save_feature_inner(&state, feature)
+}
+
+fn save_feature_inner(state: &AppState, feature: Feature) -> Result<Feature, String> {
     if feature.id.trim().is_empty() {
         return Err("La feature necesita un identificador".into());
     }
@@ -902,7 +906,8 @@ pub fn save_feature(state: State<'_, AppState>, feature: Feature) -> Result<Feat
         return Err("Ponle un nombre a la feature".into());
     }
     let mut feature = feature;
-    ensure_target_subprofiles(&state, &mut feature)?;
+    crate::artifacts::validate_feature_directory(&feature, &state.data_dir)?;
+    ensure_target_subprofiles(state, &mut feature)?;
     crate::artifacts::ensure_issue(&feature)?;
     {
         let mut features = state.features.lock().map_err(|_| "estado bloqueado")?;
@@ -913,6 +918,17 @@ pub fn save_feature(state: State<'_, AppState>, feature: Feature) -> Result<Feat
     }
     state.save()?;
     Ok(feature)
+}
+
+fn write_feature_artifact_inner(
+    state: &AppState,
+    id: &str,
+    name: &str,
+    content: &str,
+) -> Result<FeatureArtifact, String> {
+    let feature = feature_of(state, id)?;
+    crate::artifacts::validate_feature_directory(&feature, &state.data_dir)?;
+    crate::artifacts::write(&feature, name, content)
 }
 
 /// Plan de borrado sin efectos: worktrees, ramas y motivos de protección.
@@ -975,6 +991,7 @@ pub fn provision_feature(
     id: String,
 ) -> Result<FeatureProvisionOutcome, String> {
     let feature = feature_of(&state, &id)?;
+    crate::artifacts::validate_feature_directory(&feature, &state.data_dir)?;
 
     let (worktrees, warnings, errors, applied) = {
         let report = crate::features::provision(&feature)?;
@@ -1029,6 +1046,7 @@ pub fn feature_artifacts(
     id: String,
 ) -> Result<Vec<FeatureArtifact>, String> {
     let feature = feature_of(&state, &id)?;
+    crate::artifacts::validate_feature_directory(&feature, &state.data_dir)?;
     Ok(crate::artifacts::list(&feature))
 }
 
@@ -1039,8 +1057,7 @@ pub fn write_feature_artifact(
     name: String,
     content: String,
 ) -> Result<FeatureArtifact, String> {
-    let feature = feature_of(&state, &id)?;
-    crate::artifacts::write(&feature, &name, &content)
+    write_feature_artifact_inner(&state, &id, &name, &content)
 }
 
 // ---------------------------------------------------------------------------
@@ -2744,48 +2761,17 @@ pub fn open_external(url: String) -> Result<(), String> {
 
 /// Arranca el proxy propio del preview para el selector de elemento.
 ///
-/// Solo invocable por el webview de la app (no hay capability remota). Replica
-/// el patrón `SessionFileTicket`: ticket de activación de un solo uso emitido
-/// por Rust tras acción explícita, consumido atómicamente, ligado al origen
-/// upstream validado; luego token de sesión obligatorio en el listener.
+/// Solo invocable por el webview de la app (no hay capability remota).
+/// `start_proxy` valida upstream (loopback, sin credenciales), `app_origin`
+/// (lista blanca) y devuelve una sesión con token aleatorio obligatorio en el
+/// listener. No hay ticket interno: se creaba y consumía en esta misma llamada
+/// sin consumidor externo, así que era ceremonia sin garantía real.
 #[tauri::command]
 pub fn preview_proxy_start(
     state: State<'_, AppState>,
     url: String,
     app_origin: String,
 ) -> Result<PreviewProxySession, String> {
-    // Validar upstream antes de emitir nada.
-    let upstream = preview::parse_target(&url)?;
-    preview::validate_preview_host(&upstream.host)?;
-    let origin_key = preview_proxy::canonical_origin(&upstream);
-
-    // Ticket de activación de un solo uso + TTL, como `issue_session_ticket`.
-    let now = std::time::SystemTime::now();
-    let ticket = preview_proxy::PreviewProxyTicket {
-        origin: origin_key.clone(),
-        expires_at: now + preview_proxy::PREVIEW_TICKET_TTL,
-    };
-    let ticket_token = uuid::Uuid::new_v4().simple().to_string();
-    {
-        let mut tickets = state
-            .preview_tickets
-            .lock()
-            .map_err(|_| "estado bloqueado".to_string())?;
-        tickets.retain(|_, t| t.expires_at > now);
-        tickets.insert(ticket_token.clone(), ticket);
-    }
-    // Consumir siempre el ticket emitido; no se expone ni se reutiliza.
-    {
-        let mut tickets = state
-            .preview_tickets
-            .lock()
-            .map_err(|_| "estado bloqueado".to_string())?;
-        let stored = tickets.remove(&ticket_token).ok_or("Ticket no válido")?;
-        if stored.expires_at <= now || stored.origin != origin_key {
-            return Err("Ticket no válido o caducado".to_string());
-        }
-    }
-
     let proxy = preview_proxy::start_proxy(&url, &app_origin)?;
     let session = proxy.session();
     let token = session.token.clone();
@@ -3218,6 +3204,38 @@ mod tests {
             created_at: 1,
             updated_at: 1,
         }
+    }
+
+    #[test]
+    fn save_feature_y_artefactos_rechazan_carpeta_externa() {
+        let data_dir = temp_dir("feature-directory");
+        fs::create_dir_all(&data_dir).unwrap();
+        let state = AppState::load(data_dir.clone());
+        let feature = feature_record(&data_dir);
+
+        let saved = save_feature_inner(&state, feature.clone()).unwrap();
+        assert_eq!(saved.id, "feat-borrar");
+
+        let mut external = feature.clone();
+        external.id = "feat-externa".into();
+        external.directory = temp_dir("feature-fuera").to_string_lossy().to_string();
+        let err = save_feature_inner(&state, external.clone()).unwrap_err();
+        assert!(err.contains("carpeta de la feature"), "{err}");
+        assert!(!Path::new(&external.directory).exists());
+
+        // Aunque un registro legado apunte fuera, escribir el artefacto falla.
+        state.features.lock().unwrap().push(external.clone());
+        let err = write_feature_artifact_inner(&state, &external.id, "BRIEF.md", "x").unwrap_err();
+        assert!(err.contains("carpeta de la feature"), "{err}");
+        assert!(!Path::new(&external.directory).exists());
+
+        write_feature_artifact_inner(&state, "feat-borrar", "BRIEF.md", "hola").unwrap();
+        assert_eq!(
+            fs::read_to_string(data_dir.join("features/feat-borrar/BRIEF.md")).unwrap(),
+            "hola"
+        );
+
+        fs::remove_dir_all(&data_dir).ok();
     }
 
     #[test]

@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { useAppContext } from "../../context/AppContext";
 import { errorText } from "../../../domain/shared";
+import { ExternalLink } from "../ExternalLink";
 import {
   installedMcpCatalogIds,
   mcpCatalogAuthLabel,
@@ -376,15 +377,15 @@ export function McpCatalogSection({ onLibraryChanged, onRestartWorkspace }: Prop
               <span>Fuente</span>
               <strong>
                 {current.url ? (
-                  <a
-                    href={current.url}
+                  <ExternalLink
+                    url={current.url}
                     onClick={(event) => {
                       event.preventDefault();
                       openLink(current.url!);
                     }}
                   >
                     {current.url}
-                  </a>
+                  </ExternalLink>
                 ) : (
                   "listado integrado"
                 )}
@@ -463,8 +464,8 @@ export function McpCatalogSection({ onLibraryChanged, onRestartWorkspace }: Prop
                       )}
                       {entry.homepage && (
                         <span className="check-sub">
-                          <a
-                            href={entry.homepage}
+                          <ExternalLink
+                            url={entry.homepage}
                             onClick={(event) => {
                               event.preventDefault();
                               event.stopPropagation();
@@ -472,7 +473,7 @@ export function McpCatalogSection({ onLibraryChanged, onRestartWorkspace }: Prop
                             }}
                           >
                             {entry.homepage}
-                          </a>
+                          </ExternalLink>
                         </span>
                       )}
                     </span>
@@ -505,15 +506,15 @@ export function McpCatalogSection({ onLibraryChanged, onRestartWorkspace }: Prop
                       />
                       {auth.helpUrl && (
                         <span className="muted small-text">
-                          <a
-                            href={auth.helpUrl}
+                          <ExternalLink
+                            url={auth.helpUrl}
                             onClick={(event) => {
                               event.preventDefault();
                               openLink(auth.helpUrl!);
                             }}
                           >
                             Dónde conseguir el token
-                          </a>
+                          </ExternalLink>
                         </span>
                       )}
                     </label>

@@ -2373,6 +2373,7 @@ dependencies = [
  "dirs",
  "json5",
  "reqwest",
+ "rustls",
  "serde",
  "serde_json",
  "sha2",
