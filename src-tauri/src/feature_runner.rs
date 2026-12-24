@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
+use crate::commands::common::blocking;
 use crate::config;
 use crate::context;
 use crate::model::{
@@ -356,8 +357,6 @@ pub async fn update_feature_target_profile(
 ) -> Result<FeatureProfileStatus, String> {
     let feature = feature_of(&state, &feature_id)?;
     let state_dir = target_state_dir(&state.data_dir, &feature.id, target_id.as_deref());
-    fs::create_dir_all(&state_dir)
-        .map_err(|e| format!("No se pudo crear {}: {e}", state_dir.display()))?;
     let target = target_id
         .as_deref()
         .and_then(|id| feature.targets.iter().find(|target| target.id == id));
@@ -377,44 +376,54 @@ pub async fn update_feature_target_profile(
         &state,
         target.and_then(|target| target.subprofile_id.as_deref()),
     );
-    let previous = profiles::read_lock(&state_dir);
-    let (mut lock, mut warnings) = profiles::freeze(&repo_manifest, &state.profiles_root())?;
-    profiles::apply_subprofile(&mut lock, subprofile.as_ref());
-    if let Some(previous) = previous {
-        lock.agents_md = previous.agents_md;
-        for agent in previous.agents {
-            if !lock.agents.iter().any(|item| item.id == agent.id) {
-                lock.agents.push(agent);
+    let profiles_root = state.profiles_root();
+    let feature_for_lock = feature.clone();
+    let target_id_for_lock = target_id.clone();
+    let state_dir_for_lock = state_dir.clone();
+    let (warnings, worktree_root) = blocking("actualizar la base del target", move || {
+        fs::create_dir_all(&state_dir_for_lock)
+            .map_err(|e| format!("No se pudo crear {}: {e}", state_dir_for_lock.display()))?;
+        let previous = profiles::read_lock(&state_dir_for_lock);
+        let (mut lock, mut warnings) = profiles::freeze(&repo_manifest, &profiles_root)?;
+        profiles::apply_subprofile(&mut lock, subprofile.as_ref());
+        if let Some(previous) = previous {
+            lock.agents_md = previous.agents_md;
+            for agent in previous.agents {
+                if !lock.agents.iter().any(|item| item.id == agent.id) {
+                    lock.agents.push(agent);
+                }
+            }
+            for command in previous.commands {
+                if !lock.commands.iter().any(|item| item.id == command.id) {
+                    lock.commands.push(command);
+                }
+            }
+            for (id, filter) in previous.agent_filters {
+                lock.agent_filters.entry(id).or_insert(filter);
             }
         }
-        for command in previous.commands {
-            if !lock.commands.iter().any(|item| item.id == command.id) {
-                lock.commands.push(command);
-            }
+        if !feature_for_lock.instructions.trim().is_empty()
+            && lock
+                .agents_md
+                .as_deref()
+                .is_none_or(|text| text.trim().is_empty())
+        {
+            lock.agents_md = Some(feature_for_lock.instructions.clone());
         }
-        for (id, filter) in previous.agent_filters {
-            lock.agent_filters.entry(id).or_insert(filter);
-        }
-    }
-    if !feature.instructions.trim().is_empty()
-        && lock
-            .agents_md
-            .as_deref()
-            .is_none_or(|text| text.trim().is_empty())
-    {
-        lock.agents_md = Some(feature.instructions.clone());
-    }
-    apply_feature_agents_layers(&mut lock, &feature, target_id.as_deref());
-    profiles::write_lock(&state_dir, &lock)?;
-    warnings.push("Base actualizada; el worktree usará el contexto nuevo al arrancar.".into());
+        apply_feature_agents_layers(&mut lock, &feature_for_lock, target_id_for_lock.as_deref());
+        profiles::write_lock(&state_dir_for_lock, &lock)?;
+        warnings.push("Base actualizada; el worktree usará el contexto nuevo al arrancar.".into());
 
-    // Solo se para el servidor de este worktree; la raíz y los demás targets
-    // conservan el suyo. El siguiente arranque materializa el contexto nuevo.
-    let worktree = worktree_directory(&feature, target_id.as_deref())?;
-    let worktree_root = fs::canonicalize(&worktree)
-        .unwrap_or(worktree)
-        .to_string_lossy()
-        .to_string();
+        // Solo se para el servidor de este worktree; la raíz y los demás targets
+        // conservan el suyo. El siguiente arranque materializa el contexto nuevo.
+        let worktree = worktree_directory(&feature_for_lock, target_id_for_lock.as_deref())?;
+        let worktree_root = fs::canonicalize(&worktree)
+            .unwrap_or(worktree)
+            .to_string_lossy()
+            .to_string();
+        Ok((warnings, worktree_root))
+    })
+    .await?;
     let mut to_stop = Vec::new();
     {
         let mut servers = state.servers.lock().map_err(|_| "estado bloqueado")?;
@@ -548,81 +557,107 @@ async fn start_runner(
         chosen.ok_or_else(|| "Crea un perfil antes de lanzar la sesión.".to_string())?;
     let manifest = manifest_of(state, &profile_id)?
         .ok_or_else(|| format!("El perfil '{profile_id}' no existe"))?;
-    let (mut role_lock, mut warnings) = profiles::freeze(&manifest, &state.profiles_root())?;
-    if !feature.instructions.trim().is_empty() {
-        role_lock.agents_md = Some(feature.instructions.clone());
-    }
-
     let repo_profile_id = repo_profile_id(state, workspace.repo_id.as_deref());
     let repo_manifest = match repo_profile_id.as_deref() {
         Some(id) => manifest_of(state, id)?,
         None => None,
     };
+    let mut seed_manifests = Vec::new();
+    if repo_manifest.is_none() {
+        for id in seed_profiles {
+            if id == &profile_id {
+                continue;
+            }
+            if let Some(seed_manifest) = manifest_of(state, id)? {
+                seed_manifests.push(seed_manifest);
+            }
+        }
+    }
+    let profiles_root = state.profiles_root();
+    let data_dir = state.data_dir.clone();
+    let state_dir = state_dir.to_path_buf();
+    let workspace_dir = workspace_dir.to_path_buf();
+    let feature_for_block = feature.clone();
+    let subprofile_for_block = subprofile.clone();
+    let target_id_for_block = target_id.map(str::to_string);
+    let previous_hash = previous_hash.map(str::to_string);
 
     // La base es del worktree. Si el repo tiene perfil, manda su catálogo y su
     // AGENTS.md; el subperfil añade solo instrucciones. Sin perfil de repo se
     // mantiene la siembra antigua con la unión de los perfiles de los pasos.
-    let mut base: ProfileLock = match profiles::read_lock(state_dir) {
-        Some(base) => base,
-        None => {
-            let mut base = match &repo_manifest {
-                Some(repo_manifest) => {
-                    let (base, mut repo_warnings) =
-                        profiles::freeze(repo_manifest, &state.profiles_root())?;
-                    warnings.append(&mut repo_warnings);
+    let (workspace, warnings, hash, context_dir) =
+        blocking("materializar el runner de la feature", move || {
+            let (mut role_lock, mut warnings) = profiles::freeze(&manifest, &profiles_root)?;
+            if !feature_for_block.instructions.trim().is_empty() {
+                role_lock.agents_md = Some(feature_for_block.instructions.clone());
+            }
+            let mut base: ProfileLock = match profiles::read_lock(&state_dir) {
+                Some(base) => base,
+                None => {
+                    let mut base = match &repo_manifest {
+                        Some(repo_manifest) => {
+                            let (base, mut repo_warnings) =
+                                profiles::freeze(repo_manifest, &profiles_root)?;
+                            warnings.append(&mut repo_warnings);
+                            base
+                        }
+                        None => role_lock.clone(),
+                    };
+                    if repo_manifest.is_some() {
+                        profiles::apply_subprofile(&mut base, subprofile_for_block.as_ref());
+                    }
+                    if !feature_for_block.instructions.trim().is_empty() {
+                        base.agents_md = Some(feature_for_block.instructions.clone());
+                    }
+                    if repo_manifest.is_none() {
+                        for seed_manifest in &seed_manifests {
+                            let (seed_lock, mut seed_warnings) =
+                                profiles::freeze(seed_manifest, &profiles_root)?;
+                            warnings.append(&mut seed_warnings);
+                            profiles::merge_base_into(&mut base, &seed_lock);
+                        }
+                    }
                     base
                 }
-                None => role_lock.clone(),
             };
-            if repo_manifest.is_some() {
-                profiles::apply_subprofile(&mut base, subprofile.as_ref());
-            }
-            if !feature.instructions.trim().is_empty() {
-                base.agents_md = Some(feature.instructions.clone());
-            }
-            if repo_manifest.is_none() {
-                for id in seed_profiles {
-                    if id == &profile_id {
-                        continue;
-                    }
-                    let Some(seed_manifest) = manifest_of(state, id)? else {
-                        continue;
-                    };
-                    let (seed_lock, mut seed_warnings) =
-                        profiles::freeze(&seed_manifest, &state.profiles_root())?;
-                    warnings.append(&mut seed_warnings);
-                    profiles::merge_base_into(&mut base, &seed_lock);
-                }
-            }
-            base
-        }
-    };
-    profiles::merge_role_into_base(&mut base, &role_lock);
-    apply_feature_agents_layers(&mut base, feature, target_id);
-    profiles::write_lock(state_dir, &base)?;
+            profiles::merge_role_into_base(&mut base, &role_lock);
+            apply_feature_agents_layers(
+                &mut base,
+                &feature_for_block,
+                target_id_for_block.as_deref(),
+            );
+            profiles::write_lock(&state_dir, &base)?;
 
-    workspace.profile_id = base.profile_id.clone().or(Some(profile_id));
-    workspace.mcp_names = base.mcps.keys().cloned().collect();
-    workspace.skills = base.skills.clone();
-    workspace.agents = base.agents.clone();
-    workspace.commands = base.commands.clone();
-    workspace.plugins = base.plugins.clone();
-    workspace.model = role_lock.model.clone();
-    workspace.models = role_lock.models.clone();
+            workspace.profile_id = base.profile_id.clone().or(Some(profile_id));
+            workspace.mcp_names = base.mcps.keys().cloned().collect();
+            workspace.skills = base.skills.clone();
+            workspace.agents = base.agents.clone();
+            workspace.commands = base.commands.clone();
+            workspace.plugins = base.plugins.clone();
+            workspace.model = role_lock.model.clone();
+            workspace.models = role_lock.models.clone();
 
-    let (global, global_error) = config::read_global_config();
-    let global_dir = config::global_config_dir();
-    let root = fingerprint_root(feature, workspace_dir);
-    let plan = config::plan_with_lock(&workspace, Some(base), &global_dir, &global);
-    let hash = context::fingerprint_without_model(&root, &plan.config, &plan.agents_md);
-    let context_dir = context::ensure(&state.data_dir, &hash, &root)?;
-    context::migrate_db(&state.data_dir, previous_hash, &context_dir, &mut warnings);
-    let materialized = config::write_plan(&workspace, state_dir, &context_dir, &plan)?;
-    warnings.extend(materialized.warnings);
-    if let Some(error) = global_error {
-        warnings.push(error);
-    }
-    context::attach(&state.data_dir, &hash, &root, &feature.id)?;
+            let (global, global_error) = config::read_global_config();
+            let global_dir = config::global_config_dir();
+            let root = fingerprint_root(&feature_for_block, &workspace_dir);
+            let plan = config::plan_with_lock(&workspace, Some(base), &global_dir, &global);
+            let hash = context::fingerprint_without_model(&root, &plan.config, &plan.agents_md);
+            let context_dir = context::ensure(&data_dir, &hash, &root)?;
+            context::migrate_db(
+                &data_dir,
+                previous_hash.as_deref(),
+                &context_dir,
+                &mut warnings,
+            );
+            let materialized = config::write_plan(&workspace, &state_dir, &context_dir, &plan)?;
+            warnings.extend(materialized.warnings);
+            if let Some(error) = global_error {
+                warnings.push(error);
+            }
+            context::attach(&data_dir, &hash, &root, &feature_for_block.id)?;
+            Ok((workspace, warnings, hash, context_dir))
+        })
+        .await?;
 
     let mut info = runner::ensure_server(
         state,

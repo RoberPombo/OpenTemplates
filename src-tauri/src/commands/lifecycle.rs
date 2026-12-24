@@ -1,8 +1,8 @@
 //! Ciclo de vida de workspaces y contextos: arranque, parada, estado, contextos y reparación.
 
 use super::common::{
-    info_of, materialize_and_remember, materialize_workspace, now_ms, outcome, project_root,
-    remember_context, repo_of,
+    blocking, info_of, materialize_and_remember, materialize_workspace_in, now_ms, outcome,
+    project_root, remember_context, repo_of,
 };
 use crate::config;
 use crate::context;
@@ -51,23 +51,51 @@ pub async fn start_profile(
         .find(|profile| profile.id == profile_id)
         .cloned()
         .ok_or_else(|| format!("El perfil '{profile_id}' no existe"))?;
-    let (role_lock, mut warnings) = profiles::freeze(&manifest, &state.profiles_root())?;
-    let workspace_dir = ensure_workspace_dir(&state.data_dir, &workspace_id);
+    let profiles_root = state.profiles_root();
+    let data_dir = state.data_dir.clone();
+    let workspace_dir = ensure_workspace_dir(&data_dir, &workspace_id);
+    let workspace_for_profile = workspace.clone();
+    let previous_hash = workspace.context_hash.clone();
+    let (applied, warnings, hash, root, context_dir) =
+        blocking("preparar el contexto del perfil", move || {
+            let (role_lock, mut warnings) = profiles::freeze(&manifest, &profiles_root)?;
+            let workspace_dir = workspace_dir;
+            // La base vive en profile.lock.json del workspace. El primer
+            // arranque la siembra con el perfil; a partir de ahí los roles solo
+            // se suman.
+            let mut base = profiles::read_lock(&workspace_dir).unwrap_or_else(|| role_lock.clone());
+            profiles::merge_role_into_base(&mut base, &role_lock);
+            profiles::write_lock(&workspace_dir, &base)?;
 
-    // La base vive en profile.lock.json del workspace. El primer arranque la
-    // siembra con el perfil; a partir de ahí los roles solo se suman.
-    let mut base = profiles::read_lock(&workspace_dir).unwrap_or_else(|| role_lock.clone());
-    profiles::merge_role_into_base(&mut base, &role_lock);
-    profiles::write_lock(&workspace_dir, &base)?;
+            let mut applied = workspace_for_profile;
+            applied.mcp_names = base.mcps.keys().cloned().collect();
+            applied.skills = base.skills.clone();
+            applied.agents = base.agents.clone();
+            applied.commands = base.commands.clone();
+            applied.plugins = base.plugins.clone();
+            applied.model = role_lock.model.clone();
+            applied.models = role_lock.models.clone();
 
-    let mut applied = workspace.clone();
-    applied.mcp_names = base.mcps.keys().cloned().collect();
-    applied.skills = base.skills.clone();
-    applied.agents = base.agents.clone();
-    applied.commands = base.commands.clone();
-    applied.plugins = base.plugins.clone();
-    applied.model = role_lock.model.clone();
-    applied.models = role_lock.models.clone();
+            let (global, global_error) = config::read_global_config();
+            let global_dir = config::global_config_dir();
+            let plan = config::plan_with_lock(&applied, Some(base.clone()), &global_dir, &global);
+            let root = project_root(&applied);
+            let hash = context::fingerprint_without_model(&root, &plan.config, &plan.agents_md);
+            let context_dir = context::ensure(&data_dir, &hash, &root)?;
+            context::migrate_db(
+                &data_dir,
+                previous_hash.as_deref(),
+                &context_dir,
+                &mut warnings,
+            );
+            let materialized = config::write_plan(&applied, &workspace_dir, &context_dir, &plan)?;
+            warnings.extend(materialized.warnings);
+            if let Some(error) = global_error {
+                warnings.push(error);
+            }
+            Ok((applied, warnings, hash, root, context_dir))
+        })
+        .await?;
     {
         let mut workspaces = state.workspaces.lock().map_err(|_| "estado bloqueado")?;
         if let Some(stored) = workspaces.iter_mut().find(|item| item.id == workspace_id) {
@@ -80,24 +108,6 @@ pub async fn start_profile(
             stored.models = applied.models.clone();
             stored.updated_at = now_ms();
         }
-    }
-
-    let (global, global_error) = config::read_global_config();
-    let global_dir = config::global_config_dir();
-    let plan = config::plan_with_lock(&applied, Some(base.clone()), &global_dir, &global);
-    let root = project_root(&applied);
-    let hash = context::fingerprint_without_model(&root, &plan.config, &plan.agents_md);
-    let context_dir = context::ensure(&state.data_dir, &hash, &root)?;
-    context::migrate_db(
-        &state.data_dir,
-        workspace.context_hash.as_deref(),
-        &context_dir,
-        &mut warnings,
-    );
-    let materialized = config::write_plan(&applied, &workspace_dir, &context_dir, &plan)?;
-    warnings.extend(materialized.warnings);
-    if let Some(error) = global_error {
-        warnings.push(error);
     }
     for warning in &warnings {
         eprintln!("[opentemplates] {}", warning);
@@ -122,33 +132,29 @@ pub async fn start_profile(
 /// Siembra la base del worktree si aún no existe. La base es del repo y queda
 /// congelada: a partir de aquí solo una actualización explícita la cambia.
 pub(crate) fn seed_missing_base(
-    state: &AppState,
+    repos: &[Repo],
+    profiles_list: &[crate::model::ProfileManifest],
+    profiles_root: &Path,
     workspace: &Workspace,
     workspace_dir: &Path,
 ) -> Result<Vec<String>, String> {
     if profiles::read_lock(workspace_dir).is_some() {
         return Ok(Vec::new());
     }
-    let profile_id = state
-        .repos
-        .lock()
-        .ok()
-        .and_then(|repos| {
-            workspace.repo_id.as_ref().and_then(|repo_id| {
-                repos
-                    .iter()
-                    .find(|repo| &repo.id == repo_id)
-                    .and_then(|repo| repo.profile_id.clone())
-            })
+    let profile_id = workspace
+        .repo_id
+        .as_ref()
+        .and_then(|repo_id| {
+            repos
+                .iter()
+                .find(|repo| &repo.id == repo_id)
+                .and_then(|repo| repo.profile_id.clone())
         })
         .or_else(|| workspace.profile_id.clone());
     let Some(profile_id) = profile_id else {
         return Ok(Vec::new());
     };
-    let manifest = state
-        .profiles
-        .lock()
-        .map_err(|_| "estado bloqueado")?
+    let manifest = profiles_list
         .iter()
         .find(|profile| profile.id == profile_id)
         .cloned();
@@ -157,7 +163,7 @@ pub(crate) fn seed_missing_base(
             "El perfil '{profile_id}' ya no existe; el worktree no tiene base."
         )]);
     };
-    let (lock, warnings) = profiles::freeze(&manifest, &state.profiles_root())?;
+    let (lock, warnings) = profiles::freeze(&manifest, profiles_root)?;
     profiles::write_lock(workspace_dir, &lock)?;
     Ok(warnings)
 }
@@ -173,11 +179,40 @@ pub async fn start_workspace(state: State<'_, AppState>, id: String) -> Result<S
         .cloned()
         .ok_or_else(|| format!("Workspace '{id}' no existe"))?;
 
-    let workspace_dir = ensure_workspace_dir(&state.data_dir, &id);
-    let mut warnings = seed_missing_base(&state, &workspace, &workspace_dir)?;
-    let (hash, mut materialized) = materialize_workspace(&state, &workspace, &workspace_dir)?;
-    warnings.append(&mut materialized.warnings);
-    materialized.warnings = warnings;
+    let data_dir = state.data_dir.clone();
+    let workspace_dir = ensure_workspace_dir(&data_dir, &id);
+    let repos = state
+        .repos
+        .lock()
+        .map(|items| items.clone())
+        .unwrap_or_default();
+    let profiles_list = state
+        .profiles
+        .lock()
+        .map(|items| items.clone())
+        .unwrap_or_default();
+    let profiles_root = state.profiles_root();
+    let workspace_for_prepare = workspace.clone();
+    let workspace_dir_for_prepare = workspace_dir.clone();
+    let data_dir_for_prepare = data_dir.clone();
+    let (hash, materialized) = blocking("preparar el workspace", move || {
+        let mut warnings = seed_missing_base(
+            &repos,
+            &profiles_list,
+            &profiles_root,
+            &workspace_for_prepare,
+            &workspace_dir_for_prepare,
+        )?;
+        let (hash, mut materialized) = materialize_workspace_in(
+            &data_dir_for_prepare,
+            &workspace_for_prepare,
+            &workspace_dir_for_prepare,
+        )?;
+        warnings.append(&mut materialized.warnings);
+        materialized.warnings = warnings;
+        Ok((hash, materialized))
+    })
+    .await?;
     for warning in &materialized.warnings {
         eprintln!("[opentemplates] {}", warning);
     }
@@ -444,7 +479,13 @@ pub async fn delete_contexts(
             outcome.skipped.push(ContextGcSkip { hash, reason });
             continue;
         }
-        match context_gc::remove_context(&state.data_dir, &hash) {
+        let data_dir = state.data_dir.clone();
+        let hash_to_remove = hash.clone();
+        match blocking("borrar el contexto", move || {
+            context_gc::remove_context(&data_dir, &hash_to_remove)
+        })
+        .await
+        {
             Ok(freed) => {
                 outcome.freed_bytes += freed;
                 outcome.deleted.push(hash);

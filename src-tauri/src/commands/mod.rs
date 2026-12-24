@@ -1,7 +1,7 @@
 //! Comandos Tauri agrupados por área. `mod.rs` conserva la API pública que
 //! espera `lib.rs` (`commands::bootstrap`, etc.) mediante reexports.
 
-mod common;
+pub(crate) mod common;
 mod features;
 mod git_gh;
 mod library;

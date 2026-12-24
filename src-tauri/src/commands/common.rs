@@ -60,29 +60,48 @@ pub(crate) fn repo_from_path(path: &Path) -> Result<Repo, String> {
     })
 }
 
-pub(crate) fn materialize_workspace(
-    state: &AppState,
+pub(crate) fn materialize_workspace_in(
+    data_dir: &Path,
     workspace: &Workspace,
     workspace_dir: &Path,
 ) -> Result<(String, config::Materialized), String> {
     let root = project_root(workspace);
-    let context = runner::materialize(&state.data_dir, workspace, workspace_dir, &root)?;
+    let context = runner::materialize(data_dir, workspace, workspace_dir, &root)?;
     let mut materialized = context.materialized;
     // Al pasar a un contexto por worktree cambia la huella; la DB del contexto
     // anterior se copia para no perder las sesiones vivas.
     context::migrate_db(
-        &state.data_dir,
+        data_dir,
         workspace.context_hash.as_deref(),
         &context.dir,
         &mut materialized.warnings,
     );
     // Los workspaces anteriores guardaban su DB en workspaces/<id>.
     context::migrate_legacy_db(
-        &state.data_dir.join("workspaces").join(&workspace.id),
+        &data_dir.join("workspaces").join(&workspace.id),
         &context.dir,
         &mut materialized.warnings,
     );
     Ok((context.hash, materialized))
+}
+
+pub(crate) fn materialize_workspace(
+    state: &AppState,
+    workspace: &Workspace,
+    workspace_dir: &Path,
+) -> Result<(String, config::Materialized), String> {
+    materialize_workspace_in(&state.data_dir, workspace, workspace_dir)
+}
+
+/// Ejecuta una tarea síncrona pesada fuera del runtime async de Tokio.
+pub(crate) async fn blocking<T, F>(label: &str, task: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(task)
+        .await
+        .map_err(|error| format!("No se pudo completar {label}: {error}"))?
 }
 
 pub(crate) fn materialize_and_remember(
