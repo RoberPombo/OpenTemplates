@@ -104,6 +104,66 @@ describe("FilesPanel", () => {
     expect(screen.getByText("recortado")).toBeInTheDocument();
   });
 
+  test("busca ficheros con file.find y abre el resultado", async () => {
+    const user = userEvent.setup();
+    const { client } = setup({
+      fileResults: [
+        { path: "src/a.ts", type: "file" },
+        { path: "docs/guia.md", type: "file" },
+      ],
+    });
+    await screen.findByRole("button", { name: "Abrir README.md" });
+
+    await user.type(screen.getByLabelText("Buscar ficheros"), "a");
+    await user.click(screen.getByRole("button", { name: "Buscar" }));
+
+    await waitFor(() =>
+      expect(client.file.find).toHaveBeenCalledWith({
+        location: { directory: "/tmp/demo" },
+        query: "a",
+        type: "file",
+        limit: 50,
+      }),
+    );
+    expect(await screen.findByRole("list", { name: "Resultados para a" })).toBeInTheDocument();
+    expect(screen.getByText("a.ts")).toBeInTheDocument();
+    expect(screen.getByText("src")).toBeInTheDocument();
+    expect(screen.getByText("guia.md")).toBeInTheDocument();
+    expect(screen.queryByRole("tree", { name: "Árbol de ficheros" })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Abrir a.ts" }));
+    await waitFor(() =>
+      expect(client.file.read).toHaveBeenCalledWith(expect.objectContaining({ path: "src/a.ts" })),
+    );
+    expect(await screen.findByText("export const a = 1;")).toBeInTheDocument();
+    expect(screen.getByRole("tree", { name: "Árbol de ficheros" })).toBeInTheDocument();
+  });
+
+  test("sin resultados lo indica y al vaciar la búsqueda vuelve el árbol", async () => {
+    const user = userEvent.setup();
+    setup({ fileResults: [] });
+    await screen.findByRole("button", { name: "Abrir README.md" });
+
+    const input = screen.getByLabelText("Buscar ficheros");
+    await user.type(input, "zzz");
+    await user.click(screen.getByRole("button", { name: "Buscar" }));
+    expect(await screen.findByText("Sin resultados para «zzz».")).toBeInTheDocument();
+
+    await user.clear(input);
+    expect(screen.getByRole("tree", { name: "Árbol de ficheros" })).toBeInTheDocument();
+  });
+
+  test("muestra el error de file.find sin perder el árbol", async () => {
+    const user = userEvent.setup();
+    setup({ fileFindError: new Error("búsqueda caída") });
+    await screen.findByRole("button", { name: "Abrir README.md" });
+
+    await user.type(screen.getByLabelText("Buscar ficheros"), "x");
+    await user.click(screen.getByRole("button", { name: "Buscar" }));
+    expect(await screen.findByText(/búsqueda caída/)).toBeInTheDocument();
+    expect(screen.getByRole("tree", { name: "Árbol de ficheros" })).toBeInTheDocument();
+  });
+
   test("muestra el error al no poder leer el árbol", async () => {
     const { client } = makeFakeClient();
     client.file.list.mockRejectedValueOnce(new Error("carpeta no accesible"));

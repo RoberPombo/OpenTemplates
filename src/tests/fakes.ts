@@ -251,6 +251,8 @@ export type FakeClientOptions = {
   vcsStatus?: unknown[];
   vcsDiff?: unknown[];
   fileEntries?: Record<string, unknown[]>;
+  fileResults?: unknown[];
+  fileFindError?: unknown;
   fileContents?: Record<string, unknown>;
   /** Assets de sesión que devuelve `asset.list` por defecto. */
   assets?: SessionAsset[];
@@ -539,6 +541,10 @@ export function makeFakeClient(options: FakeClientOptions = {}) {
       list: vi.fn(async (input?: { path?: string }) => ({
         data: options.fileEntries?.[input?.path ?? ""] ?? [],
       })),
+      find: vi.fn(async (_input: { query: string; type?: string; limit?: number }) => {
+        if (options.fileFindError !== undefined) throw options.fileFindError;
+        return { data: options.fileResults ?? [] };
+      }),
       read: vi.fn(async (input: { path: string }) => ({
         data: options.fileContents?.[input.path] ?? "",
       })),

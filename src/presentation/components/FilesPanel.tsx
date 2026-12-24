@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { errorText, formatBytes, toggleSetValue } from "../../domain/shared";
 import {
+  fileDirectory,
   fileDisplayName,
   sortFileEntries,
   type FileContent,
@@ -13,6 +14,7 @@ import {
 } from "../../domain/workspace/changes";
 import type { ChatServer } from "../../domain/repositories/ChatGateway";
 import type { Workspace } from "../../types";
+import { Button, TextInput } from "./ui";
 type Props = {
   client: ChatServer;
   workspace: Workspace;
@@ -27,6 +29,10 @@ export function FilesPanel({ client, workspace }: Props) {
   const [content, setContent] = useState<FileContent | null>(null);
   const [reading, setReading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [searched, setSearched] = useState<string | null>(null);
+  const [found, setFound] = useState<FileTreeEntry[]>([]);
+  const [searching, setSearching] = useState(false);
   useEffect(() => {
     let alive = true;
     // Se abre otro workspace: el árbol, la expansión y el fichero abierto son
@@ -37,6 +43,10 @@ export function FilesPanel({ client, workspace }: Props) {
     setOpenFile(null);
     setContent(null);
     setError(null);
+    setQuery("");
+    setSearched(null);
+    setFound([]);
+    setSearching(false);
     client.file
       .list({ location })
       .then((result) => {
@@ -84,6 +94,32 @@ export function FilesPanel({ client, workspace }: Props) {
       setError(errorText(err));
     } finally {
       setReading(false);
+    }
+  }
+  async function searchFiles() {
+    const value = query.trim();
+    if (!value) {
+      setSearched(null);
+      setFound([]);
+      return;
+    }
+    setSearching(true);
+    setError(null);
+    try {
+      const result = await client.file.find({
+        location,
+        query: value,
+        type: "file",
+        limit: 50,
+      });
+      setFound(sortFileEntries(result.data));
+      setSearched(value);
+    } catch (err) {
+      setError(errorText(err));
+      setSearched(null);
+      setFound([]);
+    } finally {
+      setSearching(false);
     }
   }
   function renderEntries(parent: string, depth: number): ReactNode[] {
@@ -151,17 +187,78 @@ export function FilesPanel({ client, workspace }: Props) {
           ↻
         </button>
       </div>
+      <form
+        className="file-search"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void searchFiles();
+        }}
+      >
+        <TextInput
+          value={query}
+          aria-label="Buscar ficheros"
+          placeholder="Buscar ficheros…"
+          onChange={(event) => {
+            const value = event.target.value;
+            setQuery(value);
+            if (!value.trim()) {
+              setSearched(null);
+              setFound([]);
+            }
+          }}
+        />
+        <Button type="submit" size="small" disabled={searching || !query.trim()}>
+          {searching ? "Buscando…" : "Buscar"}
+        </Button>
+      </form>
       {error && <div className="inline-error small-text">{error}</div>}
-      <div className="file-tree" role="tree" aria-label="Árbol de ficheros">
-        {directories[ROOT] ? (
-          renderEntries(ROOT, 0)
-        ) : (
-          <p className="inspector-empty">Cargando árbol…</p>
-        )}
-        {directories[ROOT]?.length === 0 && (
-          <p className="inspector-empty">La carpeta del workspace está vacía.</p>
-        )}
-      </div>
+      {searching ? (
+        <p className="inspector-empty">Buscando…</p>
+      ) : searched !== null ? (
+        <ul className="file-search-results" aria-label={`Resultados para ${searched}`}>
+          {found.length === 0 ? (
+            <p className="inspector-empty">Sin resultados para «{searched}».</p>
+          ) : (
+            found.map((entry) => {
+              const name = fileDisplayName(entry.path);
+              const directory = fileDirectory(entry.path);
+              return (
+                <li key={entry.path}>
+                  <button
+                    type="button"
+                    className="file-row"
+                    title={entry.path}
+                    aria-label={`Abrir ${name}`}
+                    onClick={() => {
+                      setQuery("");
+                      setSearched(null);
+                      setFound([]);
+                      void readFile(entry.path);
+                    }}
+                  >
+                    <span className="file-kind" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="file-name">{name}</span>
+                    {directory && <span className="file-dir">{directory}</span>}
+                  </button>
+                </li>
+              );
+            })
+          )}
+        </ul>
+      ) : (
+        <div className="file-tree" role="tree" aria-label="Árbol de ficheros">
+          {directories[ROOT] ? (
+            renderEntries(ROOT, 0)
+          ) : (
+            <p className="inspector-empty">Cargando árbol…</p>
+          )}
+          {directories[ROOT]?.length === 0 && (
+            <p className="inspector-empty">La carpeta del workspace está vacía.</p>
+          )}
+        </div>
+      )}
       {openFile && (
         <section className="file-view" aria-label={`Contenido de ${openFile}`}>
           <header>

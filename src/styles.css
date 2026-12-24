@@ -3751,6 +3751,42 @@ p {
 .pr-field textarea:focus {
   border-color: var(--accent-dim);
 }
+.file-search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px 0;
+}
+
+.file-search .text-input {
+  padding: 6px 9px;
+  font-size: 0.75rem;
+}
+
+.file-search-results {
+  flex: 0 1 45%;
+  min-height: 0;
+  margin: 0;
+  padding: 4px 6px;
+  overflow: auto;
+  border-bottom: 1px solid var(--line);
+  list-style: none;
+}
+
+.file-search-results .file-row {
+  width: 100%;
+}
+
+.file-dir {
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.6562rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .file-tree {
   flex: 0 1 45%;
   min-height: 0;
