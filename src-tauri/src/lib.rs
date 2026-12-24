@@ -2,6 +2,7 @@ mod artifacts;
 mod bootstrap;
 mod bootstrap_candidates;
 mod catalog_http;
+mod catalog_store;
 mod commands;
 mod config;
 mod context;

@@ -1,43 +1,37 @@
 /**
  * Ejecución de una carrera multi-run sobre el servidor de un workspace: crea
  * los worktrees y las sesiones, envía el mismo encargo, sigue el estado por el
- * stream SSE existente y limpia las perdedoras. El estado y las transiciones
- * están en `domain/race/races`; aquí solo hay I/O, persistencia y React.
+ * stream SSE existente y limpia las perdedoras. El catálogo se comparte con el
+ * chat (`useChatCatalog`) y las operaciones de lanzamiento, reconciliación,
+ * limpieza y fusión viven en helpers separados.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChatServer } from "../../domain/repositories/ChatGateway";
 import type { GitGateway } from "../../domain/repositories/GitGateway";
 import { prefKeys } from "../../domain/repositories/Preferences";
 import type { Preferences } from "../../domain/repositories/Preferences";
-import { errorText, folderName } from "../../domain/shared";
-import type { AgentOption, ModelOption } from "../../domain/chat/selection";
+import { folderName } from "../../domain/shared";
+import type { ModelOption } from "../../domain/chat/selection";
 import { summarizeChanges } from "../../domain/workspace/changes";
 import {
-  applyRaceEvent,
-  chooseWinner,
   createRace,
-  discardRun,
-  failRun,
-  finishRun,
-  markCleaned,
-  mergeableWinner,
   parseRace,
-  prepareRun,
   projectIdFor,
   raceIsLive,
-  recordMerge,
   recoverRace,
   runSummaryFromMessages,
-  runsNeedingCleanup,
   serializeRace,
   setRunDetails,
-  startRun,
-  worktreeRunName,
   type Race,
   type RaceModelChoice,
   type RaceRun,
 } from "../../domain/race/races";
 import type { Workspace } from "../../types";
+import { useChatCatalog } from "./useChatCatalog";
+import { launchRaceRun } from "./race/launchRaceRun";
+import { useRaceCleanup } from "./race/useRaceCleanup";
+import { useRaceReconciliation } from "./race/useRaceReconciliation";
+import { useRaceStream } from "./race/useRaceStream";
 
 /** Identificador del arranque de la app: distingue navegar de reabrir. */
 const APP_BOOT_ID =
@@ -48,14 +42,6 @@ const APP_BOOT_ID =
 function newRaceId(): string {
   return `race-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
-
-type Catalog = {
-  models: ModelOption[];
-  agents: AgentOption[];
-  isGit: boolean;
-  baseBranch: string | null;
-  projectID: string | null;
-};
 
 type UseRaceInput = {
   client: ChatServer;
@@ -110,11 +96,15 @@ export function useRace({
     const stored = parseRace(preferences.get(storageKey));
     return stored ? recoverRace(stored, APP_BOOT_ID, Date.now()) : null;
   });
-  const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [launchError, setLaunchError] = useState<string | null>(null);
   const [merging, setMerging] = useState(false);
   const [mergeError, setMergeError] = useState<string | null>(null);
+  const [projectInfo, setProjectInfo] = useState<{
+    isGit: boolean;
+    baseBranch: string | null;
+    projectID: string | null;
+  } | null>(null);
   const raceRef = useRef<Race | null>(race);
 
   const commit = useCallback((next: Race | null) => {
@@ -136,42 +126,27 @@ export function useRace({
     else preferences.remove(storageKey);
   }, [race, storageKey, preferences]);
 
-  // Catálogo de modelos/agentes del workspace y datos del proyecto.
+  // Catálogo de modelos/agentes compartido con el chat.
+  const chatCatalog = useChatCatalog({
+    client,
+    workspace,
+    modelStorageKey: prefKeys.model(workspace.id),
+    agentStorageKey: prefKeys.agent(workspace.id),
+    loadChatExtras: false,
+    resilient: true,
+    onError: setCatalogError,
+    onResolved: () => setCatalogError(null),
+  });
+
+  // Datos del proyecto y estado git del workspace.
   useEffect(() => {
     let alive = true;
     (async () => {
-      const [modelResponse, agentResponse, vcsResponse, projectResponse] = await Promise.allSettled(
-        [
-          client.model.list({ location: { directory: workspace.projectPath } }),
-          client.agent.list({ location: { directory: workspace.projectPath } }),
-          client.vcs.get({ location: { directory: workspace.projectPath } }),
-          client.project.list(),
-        ],
-      );
+      const [vcsResponse, projectResponse] = await Promise.allSettled([
+        client.vcs.get({ location: { directory: workspace.projectPath } }),
+        client.project.list(),
+      ]);
       if (!alive) return;
-      const allowed = new Set(workspace.models ?? []);
-      const models =
-        modelResponse.status === "fulfilled"
-          ? modelResponse.value.data
-              .filter((model) => model.enabled !== false && (!model.type || model.type === "chat"))
-              .map((model) => ({
-                key: `${model.providerID}/${model.id}`,
-                providerID: model.providerID,
-                id: model.id,
-                name: model.name,
-                variants: model.variants.map((variant) => variant.id),
-                details: model.details,
-              }))
-              .filter((model) => allowed.size === 0 || allowed.has(model.key))
-              .sort((a, b) => a.name.localeCompare(b.name))
-          : [];
-      const agents =
-        agentResponse.status === "fulfilled"
-          ? agentResponse.value.data
-              .filter((agent) => !agent.hidden && agent.mode !== "subagent")
-              .map((agent) => ({ id: agent.id, name: agent.name }))
-              .sort((a, b) => a.name.localeCompare(b.name))
-          : [];
       const isGit =
         vcsResponse.status === "fulfilled" &&
         typeof vcsResponse.value.data.branch.current === "string";
@@ -189,13 +164,26 @@ export function useRace({
           (await client.session.get({ sessionID: sessionId }).catch(() => null))?.projectID ?? null;
       }
       if (!alive) return;
-      setCatalog({ models, agents, isGit, baseBranch, projectID });
-      setCatalogError(modelResponse.status === "rejected" ? errorText(modelResponse.reason) : null);
+      setProjectInfo({ isGit, baseBranch, projectID });
     })();
     return () => {
       alive = false;
     };
-  }, [client, workspace.projectPath, workspace.branch, workspace.models, repoPath, sessionId]);
+  }, [client, workspace.projectPath, workspace.branch, repoPath, sessionId]);
+
+  const catalog = useMemo(
+    () =>
+      projectInfo && !chatCatalog.catalogLoading
+        ? {
+            models: chatCatalog.models,
+            agents: chatCatalog.agents,
+            isGit: projectInfo.isGit,
+            baseBranch: projectInfo.baseBranch,
+            projectID: projectInfo.projectID,
+          }
+        : null,
+    [chatCatalog.agents, chatCatalog.catalogLoading, chatCatalog.models, projectInfo],
+  );
 
   const loadRunDetails = useCallback(
     async (run: RaceRun) => {
@@ -232,107 +220,28 @@ export function useRace({
     [client, update],
   );
 
-  // Stream SSE: un evento terminal o de espera actualiza su corrida.
   const hasRace = race !== null;
-  useEffect(() => {
-    if (!hasRace) return;
-    const abort = new AbortController();
-    let alive = true;
-    (async () => {
-      try {
-        for await (const event of client.event.subscribe({ signal: abort.signal })) {
-          if (!alive) break;
-          const current = raceRef.current;
-          if (!current) continue;
-          const data = (event.data ?? {}) as Record<string, unknown>;
-          const eventSession = typeof data.sessionID === "string" ? data.sessionID : null;
-          const run = eventSession
-            ? current.runs.find((item) => item.sessionId === eventSession)
-            : null;
-          const next = applyRaceEvent(current, event, Date.now());
-          if (next !== current) update(() => next);
-          if (!run) continue;
-          if (
-            event.type === "session.idle" ||
-            event.type === "session.execution.succeeded" ||
-            event.type === "session.execution.failed" ||
-            event.type === "session.execution.interrupted"
-          ) {
-            void loadRunDetails(run);
-          }
-        }
-      } catch (err) {
-        if (alive && !abort.signal.aborted) {
-          setCatalogError(errorText(err));
-        }
-      }
-    })();
-    return () => {
-      alive = false;
-      abort.abort();
-    };
-    // Suscripción al stream de la carrera: se reabre cuando cambia el cliente o
-    // el contexto de la corrida. El analizador no ve las dependencias dentro de
-    // la IIFE async.
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- falso positivo con IIFE async
-  }, [client, hasRace, loadRunDetails, update]);
 
-  // Al volver al workspace, reconcilia las corridas que siguieron sin nosotros.
-  const reconcileRun = useCallback(
-    async (run: RaceRun) => {
-      if (!run.sessionId) return;
-      const info = await client.session.get({ sessionID: run.sessionId }).catch(() => null);
-      if (!info) return;
-      if (info.outcome === "failed") {
-        update((value) => failRun(value, run.id, "La ejecución falló", Date.now()));
-        return;
-      }
-      if (info.outcome === "interrupted") {
-        update((value) => failRun(value, run.id, "La ejecución se interrumpió", Date.now()));
-        return;
-      }
-      if (info.outcome === "succeeded" || info.idle) {
-        update((value) => finishRun(value, run.id, {}, Date.now()));
-      }
-      void loadRunDetails(run);
-    },
-    [client, loadRunDetails, update],
-  );
+  useRaceStream({
+    client,
+    hasRace,
+    raceRef,
+    update,
+    loadRunDetails,
+    setCatalogError,
+  });
 
-  const reconciledRef = useRef(false);
-  useEffect(() => {
-    if (reconciledRef.current) return;
-    const current = raceRef.current;
-    if (!current || !catalog) return;
-    reconciledRef.current = true;
-    for (const run of current.runs) {
-      if (run.sessionId && ["preparing", "running", "waiting"].includes(run.status)) {
-        void reconcileRun(run);
-      }
-    }
-  }, [catalog, reconcileRun]);
-
-  // Respaldo si el SSE se corta o no entrega el idle (p. ej. al crear los
-  // worktrees de la carrera): reconcilia mientras haya corridas activas.
-  useEffect(() => {
-    if (!hasRace || !catalog) return;
-    const timer = setInterval(() => {
-      const current = raceRef.current;
-      if (!current) return;
-      for (const run of current.runs) {
-        if (
-          run.sessionId &&
-          (run.status === "preparing" || run.status === "running" || run.status === "waiting")
-        ) {
-          void reconcileRun(run);
-        }
-      }
-    }, 5_000);
-    return () => clearInterval(timer);
-  }, [catalog, hasRace, reconcileRun]);
+  useRaceReconciliation({
+    client,
+    hasRace,
+    catalogReady: catalog !== null,
+    raceRef,
+    update,
+    loadRunDetails,
+  });
 
   const launchRun = useCallback(
-    async (
+    (
       created: Race,
       run: RaceRun,
       index: number,
@@ -340,75 +249,18 @@ export function useRace({
       projectID: string | null,
       parent: string | null,
       agent: string | null,
-    ) => {
-      const runIsActive = () => {
-        const current = raceRef.current?.runs.find((item) => item.id === run.id);
-        return (
-          current?.status === "preparing" ||
-          current?.status === "running" ||
-          current?.status === "waiting"
-        );
-      };
-      const releaseOrphan = async (sessionID: string | null, directory: string | null) => {
-        if (sessionID) {
-          await client.session.remove({ sessionID }).catch(() => undefined);
-        }
-        if (directory && projectID) {
-          await client.worktree
-            .remove({ projectID, directory, force: true })
-            .catch(() => undefined);
-        }
-      };
-      let directory = workspace.projectPath;
-      let worktree: string | null = null;
-      let sessionID: string | null = null;
-      try {
-        if (created.useWorktrees && projectID && parent) {
-          const result = await client.worktree.create({
-            projectID,
-            ...(baseBranch ? { branch: baseBranch } : {}),
-            directory: parent,
-            name: worktreeRunName(created.id, index),
-          });
-          directory = result.directory;
-          worktree = result.directory;
-          // La corrida pudo descartarse mientras se creaba el worktree.
-          if (!runIsActive()) {
-            await releaseOrphan(null, worktree);
-            return;
-          }
-        }
-        update((current) => prepareRun(current, run.id, { directory, worktree }));
-        if (!runIsActive()) {
-          await releaseOrphan(null, worktree);
-          return;
-        }
-        const session = await client.session.create({
-          location: { directory },
-          title: `Arena · ${run.model.name}`,
-          agent,
-          model: { id: run.model.id, providerID: run.model.providerID },
-        });
-        sessionID = session.id;
-        if (!runIsActive()) {
-          await releaseOrphan(sessionID, worktree);
-          return;
-        }
-        update((current) => startRun(current, run.id, session.id, Date.now()));
-        if (!runIsActive()) {
-          await releaseOrphan(sessionID, worktree);
-          return;
-        }
-        await client.session.prompt({ sessionID: session.id, text: created.prompt });
-      } catch (err) {
-        if (runIsActive()) {
-          update((current) => failRun(current, run.id, errorText(err), Date.now()));
-        } else {
-          await releaseOrphan(sessionID, worktree);
-        }
-      }
-    },
-    [client, update, workspace.projectPath],
+    ) =>
+      launchRaceRun(
+        { client, baseDirectory: workspace.projectPath, raceRef, update },
+        created,
+        run,
+        index,
+        baseBranch,
+        projectID,
+        parent,
+        agent,
+      ),
+    [client, raceRef, update, workspace.projectPath],
   );
 
   const startRace = useCallback(
@@ -467,142 +319,18 @@ export function useRace({
     ],
   );
 
-  function missingSession(error: unknown): boolean {
-    return /session not found|sesi[oó]n no encontrada/i.test(errorText(error));
-  }
-
-  const cleanupRun = useCallback(
-    async (run: RaceRun, projectID: string | null, interrupt: boolean) => {
-      const errors: string[] = [];
-      if (interrupt && (run.status === "running" || run.status === "waiting") && run.sessionId) {
-        await client.session.interrupt({ sessionID: run.sessionId }).catch((err: unknown) => {
-          if (!missingSession(err)) errors.push(`interrumpir: ${errorText(err)}`);
-        });
-      }
-      if (run.sessionId) {
-        await client.session.remove({ sessionID: run.sessionId }).catch((err: unknown) => {
-          // Una sesión que ya no existe (contexto reiniciado) es limpieza
-          // idempotente, no un fallo que deba quedar en la tarjeta.
-          if (!missingSession(err)) errors.push(`cerrar sesión: ${errorText(err)}`);
-        });
-      }
-      if (run.worktree && projectID) {
-        await client.worktree
-          .remove({ projectID, directory: run.worktree, force: true })
-          .catch((err: unknown) => {
-            errors.push(`worktree: ${errorText(err)}`);
-          });
-      }
-      update((current) =>
-        markCleaned(current, run.id, errors.length > 0 ? errors.join(" · ") : null, Date.now()),
-      );
-    },
-    [client, update],
-  );
-
-  const attemptMerge = useCallback(
-    async (current: Race, run: RaceRun): Promise<Race | null> => {
-      if (!run.worktree) return current;
-      setMerging(true);
-      setMergeError(null);
-      try {
-        const result = await git.mergeWorktree(workspace.projectPath, run.worktree, run.branch);
-        const merged = recordMerge(raceRef.current ?? current, result, Date.now());
-        update(() => merged);
-        return merged;
-      } catch (err) {
-        const message = errorText(err);
-        const failed = recordMerge(
-          raceRef.current ?? current,
-          {
-            status: "failed",
-            files: 0,
-            additions: 0,
-            deletions: 0,
-            conflicts: [],
-            message,
-          },
-          Date.now(),
-        );
-        update(() => failed);
-        setMergeError(message);
-        return failed;
-      } finally {
-        setMerging(false);
-      }
-    },
-    [git, update, workspace.projectPath],
-  );
-
-  const cleanLosers = useCallback(
-    async (next: Race) => {
-      await Promise.all(
-        runsNeedingCleanup(next).map((run) => cleanupRun(run, catalog?.projectID ?? null, true)),
-      );
-    },
-    [catalog?.projectID, cleanupRun],
-  );
-
-  const keepWinner = useCallback(
-    async (runId: string) => {
-      const current = raceRef.current;
-      if (!current) return;
-      const next = chooseWinner(current, runId, Date.now());
-      if (next === current) return;
-      update(() => next);
-      let settled = next;
-      const winner = mergeableWinner(next);
-      if (winner) {
-        const merged = await attemptMerge(next, winner);
-        if (!merged || merged.merge?.status === "conflict" || merged.merge?.status === "failed") {
-          return;
-        }
-        settled = merged;
-      }
-      await cleanLosers(settled);
-    },
-    [attemptMerge, cleanLosers, update],
-  );
-
-  const retryMerge = useCallback(async () => {
-    const current = raceRef.current;
-    if (!current) return;
-    const winner = mergeableWinner(current);
-    if (!winner) return;
-    const merged = await attemptMerge(current, winner);
-    if (!merged || merged.merge?.status === "conflict" || merged.merge?.status === "failed") {
-      return;
-    }
-    await cleanLosers(merged);
-  }, [attemptMerge, cleanLosers]);
-
-  const discard = useCallback(
-    async (runId: string) => {
-      const current = raceRef.current;
-      if (!current) return;
-      const next = discardRun(current, runId, Date.now());
-      if (next === current) return;
-      update(() => next);
-      const run = next.runs.find((item) => item.id === runId);
-      if (run) await cleanupRun(run, catalog?.projectID ?? null, true);
-    },
-    [catalog?.projectID, cleanupRun, update],
-  );
-
-  const clearRace = useCallback(async () => {
-    const current = raceRef.current;
-    if (!current) return;
-    if (raceIsLive(current)) return;
-    // Una carrera terminada puede dejar sesiones/worktrees sin limpiar (p. ej.
-    // corridas fallidas o recuperadas tras cerrar la app): se liberan antes de
-    // olvidarla, salvo la ganadora.
-    await Promise.all(
-      runsNeedingCleanup(current).map((run) => cleanupRun(run, catalog?.projectID ?? null, false)),
-    );
-    commit(null);
-    setLaunchError(null);
-    setMergeError(null);
-  }, [catalog?.projectID, cleanupRun, commit]);
+  const { keepWinner, retryMerge, discard, clearRace } = useRaceCleanup({
+    client,
+    git,
+    workspace,
+    projectID: catalog?.projectID ?? null,
+    raceRef,
+    update,
+    commit,
+    setMerging,
+    setMergeError,
+    setLaunchError,
+  });
 
   return {
     race,
