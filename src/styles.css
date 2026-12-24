@@ -6348,6 +6348,10 @@ p {
   background: color-mix(in srgb, var(--surface-2) 55%, transparent);
 }
 
+.preview-frame-scroll.preview-fullwidth {
+  padding: 0;
+}
+
 .preview-frame {
   position: relative;
   flex: none;
@@ -6358,6 +6362,11 @@ p {
   border: 1px solid var(--line-strong);
   border-radius: 10px;
   background: var(--surface);
+}
+
+.preview-frame-scroll.preview-fullwidth .preview-frame {
+  border: 0;
+  border-radius: 0;
 }
 
 .preview-frame iframe {

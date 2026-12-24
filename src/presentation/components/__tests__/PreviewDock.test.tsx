@@ -146,6 +146,55 @@ describe("PreviewDock — URL, dispositivo y navegador", () => {
   });
 });
 
+describe("PreviewDock — ancho completo", () => {
+  function frame(): HTMLIFrameElement {
+    return screen.getByTitle("Aplicación en marcha") as HTMLIFrameElement;
+  }
+
+  test("el toggle ocupa todo el ancho y guarda la preferencia por workspace", async () => {
+    const user = userEvent.setup();
+    const { store } = setup();
+    await screen.findByTitle("Aplicación en marcha");
+
+    const toggle = screen.getByRole("button", { name: "Ancho completo" });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(frame().parentElement).toHaveStyle({ width: "1440px" });
+
+    await user.click(toggle);
+
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(store.get("opentemplates:preview-fullwidth:w1")).toBe("1");
+    expect(frame().parentElement).toHaveStyle({ width: "100%" });
+    expect(frame().parentElement?.parentElement).toHaveClass("preview-fullwidth");
+
+    await user.click(toggle);
+
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(store.get("opentemplates:preview-fullwidth:w1")).toBe("0");
+    expect(frame().parentElement).toHaveStyle({ width: "1440px" });
+    expect(frame().parentElement?.parentElement).not.toHaveClass("preview-fullwidth");
+  });
+
+  test("restaura la preferencia guardada y elegir un dispositivo la desactiva", async () => {
+    const user = userEvent.setup();
+    const { store } = setup({
+      initialPrefs: { "opentemplates:preview-fullwidth:w1": "1" },
+    });
+    await screen.findByTitle("Aplicación en marcha");
+
+    const toggle = screen.getByRole("button", { name: "Ancho completo" });
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(frame().parentElement).toHaveStyle({ width: "100%" });
+
+    await user.click(screen.getByRole("button", { name: "Móvil" }));
+
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(store.get("opentemplates:preview-fullwidth:w1")).toBe("0");
+    expect(screen.getByRole("button", { name: "Móvil" })).toHaveAttribute("aria-pressed", "true");
+    expect(frame().parentElement).toHaveStyle({ width: "390px" });
+  });
+});
+
 describe("PreviewDock — enviar al agente", () => {
   test("compone y manda un prompt numerado con URL, ruta, tamaño y petición", async () => {
     const user = userEvent.setup();

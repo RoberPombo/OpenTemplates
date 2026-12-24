@@ -322,13 +322,25 @@ export function PreviewDock({
             <Button
               key={device}
               size="small"
-              className={preview.device === device ? "active" : ""}
-              aria-pressed={preview.device === device}
-              onClick={() => preview.setDevice(device)}
+              className={!preview.fullWidth && preview.device === device ? "active" : ""}
+              aria-pressed={!preview.fullWidth && preview.device === device}
+              onClick={() => {
+                if (preview.fullWidth) preview.setFullWidth(false);
+                preview.setDevice(device);
+              }}
             >
               {PREVIEW_DEVICES[device].label}
             </Button>
           ))}
+          <Button
+            size="small"
+            className={preview.fullWidth ? "active" : ""}
+            aria-pressed={preview.fullWidth}
+            title="Ocupar todo el ancho del panel en lugar del tamaño de dispositivo"
+            onClick={() => preview.setFullWidth(!preview.fullWidth)}
+          >
+            Ancho completo
+          </Button>
         </div>
       </div>
 
@@ -404,8 +416,11 @@ export function PreviewDock({
               {selectionError}
             </div>
           )}
-          <div className="preview-frame-scroll">
-            <div className="preview-frame" style={{ width: size.width }}>
+          <div className={`preview-frame-scroll${preview.fullWidth ? " preview-fullwidth" : ""}`}>
+            <div
+              className="preview-frame"
+              style={{ width: preview.fullWidth ? "100%" : size.width }}
+            >
               {/* El preview corre en otro origen (localhost), no en el de la app:
                   allow-same-origin le da su propio origen para storage/cookies,
                   no acceso al contexto de Tauri. En modo selección se sirve por
