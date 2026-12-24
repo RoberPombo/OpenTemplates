@@ -399,6 +399,7 @@ export function useInspectorData({
     // analizador no distingue ese límite y marca la llamada como síncrona.
     // oxlint-disable-next-line react/set-state-in-effect -- primer ciclo de sondeo
     void loadSnapshot();
+    // oxlint-disable-next-line react/set-state-in-effect -- sin sesión limpia estado de forma síncrona
     void refreshSession();
     void refreshStats();
     if (contextActive) void refreshContext();

@@ -75,12 +75,12 @@ export function useAppShellState({ ws, clearFeatureSelection }: ShellInput) {
   // El gateway se recrea solo cuando cambian los datos de conexión del servidor,
   // igual que en WorkspaceView: `settingsServer` cambia de identidad en cada
   // sondeo y recrearlo reiniciaría efectos del diálogo.
-  // oxlint-disable react-hooks/exhaustive-deps -- gateway estable por URL/contraseña
+  // oxlint-disable react/memo-dependencies, react-hooks/exhaustive-deps -- gateway estable por URL/contraseña
   const settingsClient = useMemo(
     () => (settingsServer ? root.provideChatGateway(settingsServer) : null),
     [root, settingsServer?.baseUrl, settingsServer?.password],
   );
-  // oxlint-enable react-hooks/exhaustive-deps
+  // oxlint-enable react/memo-dependencies, react-hooks/exhaustive-deps
 
   const paletteCommands = useMemo(
     () =>
@@ -140,6 +140,7 @@ export function useAppShellState({ ws, clearFeatureSelection }: ShellInput) {
   useEffect(() => {
     // La lista desplegada pertenece al workspace seleccionado: si la selección
     // cambia por otra vía (paleta, alta, borrado), el acordeón se pliega.
+    // oxlint-disable-next-line react/set-state-in-effect -- reset intencional al cambiar de selección
     if (expandedId && expandedId !== selectedId) setExpandedId(null);
   }, [expandedId, selectedId]);
 

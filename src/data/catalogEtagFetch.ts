@@ -158,7 +158,9 @@ export function createCatalogEtagFetch(options: CatalogEtagFetchOptions): typeof
     while (cache.size > maxEntries || totalBytes > maxTotalBytes) {
       const oldest = cache.keys().next().value;
       if (oldest === undefined) break;
-      forget(oldest);
+      const evicted = cache.get(oldest);
+      if (evicted) totalBytes -= evicted.size;
+      cache.delete(oldest);
     }
   };
 

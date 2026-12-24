@@ -3,6 +3,7 @@
  * reparar y eliminar sin llenar la cabecera de botones. Implementación propia
  * (sin Base UI) para no meter el menú y su posición en el bundle inicial.
  */
+// oxlint-disable jsx-a11y/no-static-element-interactions -- el wrapper delega el menú contextual y el teclado al botón hijo.
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { Workspace } from "../../types";
@@ -82,10 +83,11 @@ export function WorkspaceContextMenu({
     });
   }
 
+  const firstEnabledIndex = items.findIndex((item) => !item.disabled);
+
   useEffect(() => {
     if (!position) return;
-    const first = items.findIndex((item) => !item.disabled);
-    itemRefs.current[first]?.focus();
+    itemRefs.current[firstEnabledIndex]?.focus();
 
     function onPointerDown(event: PointerEvent) {
       if (!menuRef.current?.contains(event.target as Node)) setPosition(null);
@@ -101,9 +103,7 @@ export function WorkspaceContextMenu({
       window.removeEventListener("resize", onWindowChange);
       window.removeEventListener("blur", onWindowChange);
     };
-    // `items` se recrea en cada render; la apertura solo depende de la posición.
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies
-  }, [position]);
+  }, [position, firstEnabledIndex]);
 
   function onTriggerKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;

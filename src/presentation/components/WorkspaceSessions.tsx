@@ -62,12 +62,14 @@ export function WorkspaceSessions({
   onOpenSession,
 }: Props) {
   const root = useAppContext();
-  // oxlint-disable react-hooks/exhaustive-deps -- gateway estable por URL/contraseña
+  // El gateway solo depende de la conexión (URL y contraseña), no de la
+  // identidad de `server` que se renueva en cada sondeo.
+  // oxlint-disable react/memo-dependencies, react-hooks/exhaustive-deps -- gateway estable por URL/contraseña
   const client = useMemo(
     () => root.provideChatGateway(server),
     [root, server.baseUrl, server.password],
   );
-  // oxlint-enable react-hooks/exhaustive-deps
+  // oxlint-enable react/memo-dependencies, react-hooks/exhaustive-deps
 
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const sessionsRef = useRef<SessionSummary[]>([]);
@@ -125,6 +127,7 @@ export function WorkspaceSessions({
       alive = false;
       abort.abort();
     };
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- falso positivo con IIFE async
   }, [client, refreshSessions]);
 
   const openSession = useCallback(
