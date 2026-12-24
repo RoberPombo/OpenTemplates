@@ -61,6 +61,22 @@ describe("useChatRequests", () => {
     expect(result.current.requestBusy).toBeNull();
   });
 
+  test("envía la nota solo al rechazar un permiso", async () => {
+    const { client, result } = setup({ permissions: [pendingPermission] });
+    await waitFor(() => expect(result.current.permissions).toHaveLength(1));
+
+    await act(async () => {
+      await result.current.replyPermission(pendingPermission, "reject", "  no toques dist  ");
+    });
+
+    expect(client.permission.reply).toHaveBeenCalledWith({
+      sessionID: "s1",
+      requestID: "per_1",
+      decision: "reject",
+      message: "no toques dist",
+    });
+  });
+
   test("responde un formulario y lo retira de los pendientes", async () => {
     const { client, result } = setup({ forms: [pendingForm] });
     await waitFor(() => expect(result.current.forms).toHaveLength(1));

@@ -20,6 +20,7 @@ import {
 } from "../../domain/chat/forms";
 import {
   permissionMessage,
+  permissionReplyNote,
   permissionResources,
   permissionTitle,
   type PermissionDecision,
@@ -32,7 +33,7 @@ type Props = {
   forms: AgentForm[];
   busy: string | null;
   error: string | null;
-  onPermission: (request: PermissionRequest, decision: PermissionDecision) => void;
+  onPermission: (request: PermissionRequest, decision: PermissionDecision, note?: string) => void;
   onFormReply: (form: AgentForm, answer: FormAnswer) => void;
   onFormCancel: (form: AgentForm) => void;
 };
@@ -79,8 +80,9 @@ function PermissionCard({
 }: {
   request: PermissionRequest;
   busy: string | null;
-  onPermission: (request: PermissionRequest, decision: PermissionDecision) => void;
+  onPermission: (request: PermissionRequest, decision: PermissionDecision, note?: string) => void;
 }) {
+  const [note, setNote] = useState("");
   const resources = permissionResources(request);
   const message = permissionMessage(request);
   const disabled = busy !== null;
@@ -108,6 +110,15 @@ function PermissionCard({
 
       {message && <p className="request-message">{message}</p>}
 
+      <TextInput
+        className="request-note"
+        value={note}
+        disabled={disabled}
+        aria-label="Nota para el rechazo (opcional)"
+        placeholder="Explica el rechazo al agente (opcional)"
+        onChange={(event) => setNote(event.target.value)}
+      />
+
       <div className="request-actions">
         <Button
           variant="primary"
@@ -124,7 +135,7 @@ function PermissionCard({
           variant="danger"
           size="small"
           disabled={disabled}
-          onClick={() => onPermission(request, "reject")}
+          onClick={() => onPermission(request, "reject", permissionReplyNote(note))}
         >
           Rechazar
         </Button>

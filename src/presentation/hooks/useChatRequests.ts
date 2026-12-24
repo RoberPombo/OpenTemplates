@@ -15,6 +15,7 @@ import {
   type FormAnswer,
 } from "../../domain/chat/forms";
 import {
+  permissionReplyNote,
   removePermissionRequest,
   upsertPermissionRequest,
   type PermissionDecision,
@@ -85,13 +86,15 @@ export function useChatRequests({ client, sessionId }: UseChatRequestsInput) {
   }, []);
 
   const replyPermission = useCallback(
-    async (request: PermissionRequest, decision: PermissionDecision) => {
+    async (request: PermissionRequest, decision: PermissionDecision, note?: string) => {
       setRequestBusy(request.id);
+      const message = decision === "reject" && note ? permissionReplyNote(note) : undefined;
       try {
         await client.permission.reply({
           sessionID: request.sessionID,
           requestID: request.id,
           decision,
+          ...(message ? { message } : {}),
         });
         setPermissions((prev) => removePermissionRequest(prev, request.id));
         setRequestError(null);

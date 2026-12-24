@@ -369,7 +369,7 @@ export function Chat({
           forms={forms}
           busy={requestBusy}
           error={requestError}
-          onPermission={(request, decision) => void replyPermission(request, decision)}
+          onPermission={(request, decision, note) => void replyPermission(request, decision, note)}
           onFormReply={(form, answer) => void replyForm(form, answer)}
           onFormCancel={(form) => void cancelForm(form)}
         />

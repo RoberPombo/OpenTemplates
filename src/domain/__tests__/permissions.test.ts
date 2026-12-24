@@ -2,6 +2,7 @@
 import { describe, expect, test } from "vitest";
 import {
   permissionMessage,
+  permissionReplyNote,
   permissionResources,
   permissionTitle,
   removePermissionRequest,
@@ -38,6 +39,11 @@ describe("etiquetas del permiso", () => {
     expect(
       permissionResources(request({ resources: ["  git status ", "", "  ", "npm test"] })),
     ).toEqual(["git status", "npm test"]);
+  });
+
+  test("recorta la nota del rechazo y descarta la vacía", () => {
+    expect(permissionReplyNote("  mejor usa otro comando  ")).toBe("mejor usa otro comando");
+    expect(permissionReplyNote("   ")).toBeUndefined();
   });
 });
 
