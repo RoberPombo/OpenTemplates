@@ -1781,3 +1781,25 @@ Rama `feature/provider-discovery` desde `develop` (`0060956`). Tarea T5 de
 - **Pendiente**: prueba manual contra `opencode serve` v2.6.x con un proveedor
   propio real (la máquina tiene v2.4.5); los tests usan fakes y configs
   renderizadas.
+
+## Preview con ancho completo (2026-12-24)
+
+Rama `feature/preview-fullwidth` desde `develop` `0060956`. Sin release.
+
+- **Ancho completo**: toggle persistente por workspace en el dock de preview
+  (`opentemplates:preview-fullwidth:<workspaceId>`, `usePreview` + `PreviewDock`)
+  que hace que el iframe ocupe todo el ancho del panel sin padding ni marco;
+  elegir un dispositivo lo desactiva. Tests de UI y de restauración de la
+  preferencia en `PreviewDock.test.tsx`.
+- **HTML inline local**: valorado y **no implementado**. El dock solo
+  previsualiza URLs `http(s)` de loopback mediante iframe + sondeo; un HTML local
+  requeriría un comando Tauri nuevo y un servidor loopback dedicado con allowlist
+  de rutas, límites y ticket (o inyectarlo con `srcdoc`/innerHTML, heredando el
+  origen/CSP de Tauri y obligando a relajar `script-src`/`style-src` o exponer
+  IPC). No se cambia CSP, capabilities ni sandbox; motivo y decisión en
+  `docs/handoff.md`.
+- **Verificación**: `pnpm check` 1034 tests en 113 ficheros; `pnpm build`
+  correcto con chunk inicial **416,31 kB (121,08 kB gzip) / 515**; `pnpm
+  check:bundle` dentro del presupuesto. Sin cambios en Rust (no aplican cargo
+  test/clippy/fmt). No usa `opencode` 2.6.x; comprobación visual del toggle en
+  ventana Tauri pendiente junto al resto de verificación manual de preview/CSP.

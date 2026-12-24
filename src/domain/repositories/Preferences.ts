@@ -30,6 +30,7 @@ export const prefKeys = {
   previewOpen: "opentemplates:preview",
   previewUrl: (workspaceId: string) => `opentemplates:preview-url:${workspaceId}`,
   previewDevice: (workspaceId: string) => `opentemplates:preview-device:${workspaceId}`,
+  previewFullWidth: (workspaceId: string) => `opentemplates:preview-fullwidth:${workspaceId}`,
   model: (workspaceId: string, scope?: string) =>
     scope ? `opentemplates:model:${workspaceId}:${scope}` : `opentemplates:model:${workspaceId}`,
   agent: (workspaceId: string, scope?: string) =>

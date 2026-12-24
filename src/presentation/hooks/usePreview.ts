@@ -1,6 +1,6 @@
 /**
  * Estado del preview de un workspace: URL recordada, sondeo del servidor,
- * tamaño de dispositivo y remontaje del iframe al recargar.
+ * tamaño de dispositivo, ancho completo y remontaje del iframe al recargar.
  *
  * El iframe es de otro origen, así que el estado no se deduce de su DOM: lo
  * dice el sondeo del backend. Mientras no hay resultado no se pinta un iframe
@@ -30,6 +30,7 @@ type UsePreviewInput = {
 export function usePreview({ gateway, preferences, workspaceId }: UsePreviewInput) {
   const urlKey = prefKeys.previewUrl(workspaceId);
   const deviceKey = prefKeys.previewDevice(workspaceId);
+  const fullWidthKey = prefKeys.previewFullWidth(workspaceId);
 
   const [url, setUrl] = useState(() => {
     const saved = preferences.get(urlKey);
@@ -43,6 +44,7 @@ export function usePreview({ gateway, preferences, workspaceId }: UsePreviewInpu
     const saved = preferences.get(deviceKey);
     return isPreviewDevice(saved) ? saved : "desktop";
   });
+  const [fullWidth, setFullWidthState] = useState(() => preferences.get(fullWidthKey) === "1");
   const [status, setStatus] = useState<PreviewStatus>("loading");
   const [probe, setProbe] = useState<PreviewProbe | null>(null);
   const [probeError, setProbeError] = useState<string | null>(null);
@@ -116,6 +118,14 @@ export function usePreview({ gateway, preferences, workspaceId }: UsePreviewInpu
     [deviceKey, preferences],
   );
 
+  const setFullWidth = useCallback(
+    (next: boolean) => {
+      setFullWidthState(next);
+      preferences.set(fullWidthKey, next ? "1" : "0");
+    },
+    [fullWidthKey, preferences],
+  );
+
   const onFrameLoad = useCallback(() => setFrameLoading(false), []);
 
   const message =
@@ -135,6 +145,8 @@ export function usePreview({ gateway, preferences, workspaceId }: UsePreviewInpu
     applyUrl,
     device,
     setDevice,
+    fullWidth,
+    setFullWidth,
     status,
     message,
     probe,

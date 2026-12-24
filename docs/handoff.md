@@ -264,6 +264,17 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
   script en la página; valida el `postMessage`, restaura con Escape y no cambia
   CSP ni capabilities. La fase 2 (screenshot, consola y HMR por WebSocket) no está
   autorizada.
+- **Ancho completo**: el dock tiene un toggle persistente por workspace
+  (`opentemplates:preview-fullwidth:<workspaceId>`) que hace que el iframe ocupe
+  todo el ancho del panel (sin padding ni marco) en lugar del tamaño de
+  dispositivo; elegir un dispositivo lo desactiva. No cambia CSP ni sandbox.
+- **HTML inline local**: no implementado. El preview actual solo embebe URLs
+  `http(s)` de loopback con iframe + sondeo; un fichero HTML local exigiría un
+  comando Tauri nuevo para leerlo y servirlo aislado (p. ej. un servidor loopback
+  dedicado con allowlist de rutas, límites y ticket) o inyectarlo en la app
+  (`srcdoc`/innerHTML), lo que heredaría el origen/CSP de Tauri y obligaría a
+  relajar `script-src`/`style-src` o exponer IPC. Se pospone hasta tener ese
+  servidor local; no se relaja CSP ni el aislamiento.
 
 ### Ajustes, atajos y temas
 
