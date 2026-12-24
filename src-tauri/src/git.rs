@@ -65,6 +65,31 @@ fn run_raw(dir: &Path, args: &[&str]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&output.stdout).to_string())
 }
 
+/// Valida un nombre de rama antes de pasarlo a git: no vacío, sin guion
+/// inicial (no puede colarse como opción) y aceptado por
+/// `git check-ref-format --branch`.
+pub fn validate_branch_name(repo: &Path, branch: &str) -> Result<String, String> {
+    let value = branch.trim();
+    if value.is_empty() {
+        return Err("La rama está vacía.".into());
+    }
+    if value.starts_with('-') {
+        return Err(format!("La rama «{value}» no puede empezar por «-»."));
+    }
+    if value.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(format!(
+            "La rama «{value}» no puede llevar espacios ni caracteres de control."
+        ));
+    }
+    let output = git_output(repo, &["check-ref-format", "--branch", value])?;
+    if !output.status.success() {
+        return Err(format!(
+            "La rama «{value}» no es un nombre de referencia válido."
+        ));
+    }
+    Ok(value.to_string())
+}
+
 fn succeeds(dir: &Path, args: &[&str]) -> bool {
     git_output(dir, args)
         .map(|output| output.status.success())
@@ -126,6 +151,9 @@ pub fn main_branch(repo: &Path) -> String {
 }
 
 pub fn local_branch_exists(repo: &Path, branch: &str) -> bool {
+    let Ok(branch) = validate_branch_name(repo, branch) else {
+        return false;
+    };
     succeeds(
         repo,
         &[
@@ -138,6 +166,9 @@ pub fn local_branch_exists(repo: &Path, branch: &str) -> bool {
 }
 
 pub fn remote_branch_exists(repo: &Path, branch: &str) -> bool {
+    let Ok(branch) = validate_branch_name(repo, branch) else {
+        return false;
+    };
     succeeds(
         repo,
         &[
@@ -151,7 +182,13 @@ pub fn remote_branch_exists(repo: &Path, branch: &str) -> bool {
 
 /// `true` si la referencia (rama, remota, tag o commit-ish) se resuelve en el repo.
 pub fn ref_exists(repo: &Path, reference: &str) -> bool {
-    succeeds(repo, &["rev-parse", "--verify", "--quiet", reference])
+    let Ok(reference) = validate_branch_name(repo, reference) else {
+        return false;
+    };
+    succeeds(
+        repo,
+        &["rev-parse", "--verify", "--quiet", reference.as_str()],
+    )
 }
 
 pub fn fetch(repo: &Path) -> Result<(), String> {
@@ -168,15 +205,25 @@ pub fn worktree_add(
     base: &str,
     use_existing_branch: bool,
 ) -> Result<(), String> {
+    let branch = validate_branch_name(repo, branch)?;
+    let base = if use_existing_branch {
+        String::new()
+    } else {
+        validate_branch_name(repo, base)?
+    };
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|e| format!("No se pudo crear {}: {e}", parent.display()))?;
     }
     let path_str = path.to_string_lossy().to_string();
     if use_existing_branch {
-        run(repo, &["worktree", "add", &path_str, branch]).map(|_| ())
+        run(repo, &["worktree", "add", "--", &path_str, &branch]).map(|_| ())
     } else {
-        run(repo, &["worktree", "add", "-b", branch, &path_str, base]).map(|_| ())
+        run(
+            repo,
+            &["worktree", "add", "-b", &branch, "--", &path_str, &base],
+        )
+        .map(|_| ())
     }
 }
 
@@ -196,7 +243,8 @@ pub fn worktree_prune(repo: &Path) {
 
 /// Borra una rama local (solo para deshacer una creación a medias).
 pub fn delete_branch(repo: &Path, branch: &str) -> Result<(), String> {
-    run(repo, &["branch", "-D", branch]).map(|_| ())
+    let branch = validate_branch_name(repo, branch)?;
+    run(repo, &["branch", "-D", "--", &branch]).map(|_| ())
 }
 
 /// Worktree registrado y, si tiene una rama checkouteada, su nombre.
@@ -234,14 +282,18 @@ pub fn worktrees(repo: &Path) -> Vec<WorktreeEntry> {
 
 /// Ruta del worktree que tiene checkouteada la rama, si hay alguno.
 pub fn branch_in_use(repo: &Path, branch: &str) -> Option<PathBuf> {
+    let branch = validate_branch_name(repo, branch).ok()?;
     worktrees(repo)
         .into_iter()
-        .find(|entry| entry.branch.as_deref() == Some(branch))
+        .find(|entry| entry.branch.as_deref() == Some(branch.as_str()))
         .map(|entry| entry.path)
 }
 
 /// `true` si la rama local sigue una rama remota (se publicó al menos una vez).
 pub fn branch_has_upstream(repo: &Path, branch: &str) -> bool {
+    let Ok(branch) = validate_branch_name(repo, branch) else {
+        return false;
+    };
     succeeds(
         repo,
         &[
@@ -408,7 +460,7 @@ fn commit_args(message: &str) -> Vec<&str> {
 fn push_args(branch: &str, set_upstream: bool) -> Vec<&str> {
     // Nunca `--force` ni `-f`. La única variante es publicar con `-u`.
     if set_upstream {
-        vec!["push", "-u", "origin", branch]
+        vec!["push", "-u", "--", "origin", branch]
     } else {
         vec!["push"]
     }
@@ -436,14 +488,11 @@ fn upstream_matches_branch(repo: &Path, branch: &str) -> bool {
 }
 
 pub fn push(repo: &Path, branch: &str, set_upstream: bool) -> Result<GitPushResult, String> {
-    let branch = branch.trim();
-    if branch.is_empty() {
-        return Err("No hay una rama para publicar.".into());
-    }
+    let branch = validate_branch_name(repo, branch)?;
     // Un upstream heredado de la rama base (p. ej. `origin/main` en una rama
     // nueva) hace fallar `git push`; en ese caso se publica con `-u`.
-    let set_upstream = set_upstream || !upstream_matches_branch(repo, branch);
-    let args = push_args(branch, set_upstream);
+    let set_upstream = set_upstream || !upstream_matches_branch(repo, &branch);
+    let args = push_args(&branch, set_upstream);
     run(repo, &args).map_err(|error| format!("El push falló:\n{error}"))?;
     let upstream = upstream_name(repo);
     let remote = if set_upstream {
@@ -456,7 +505,7 @@ pub fn push(repo: &Path, branch: &str, set_upstream: bool) -> Result<GitPushResu
             .to_string()
     };
     Ok(GitPushResult {
-        branch: branch.to_string(),
+        branch,
         remote,
         upstream,
     })
@@ -559,12 +608,15 @@ pub fn merge_worktree(
     if common_dir(&destination)? != common_dir(&source)? {
         return Err("El worktree de origen no pertenece al mismo repositorio.".into());
     }
-
-    run(&source, &["add", "-A"])?;
     let base = base
         .map(str::trim)
         .filter(|branch| !branch.is_empty())
-        .and_then(|branch| run(&source, &["merge-base", "HEAD", branch]).ok())
+        .map(|branch| validate_branch_name(&source, branch))
+        .transpose()?;
+
+    run(&source, &["add", "-A"])?;
+    let base = base
+        .and_then(|branch| run(&source, &["merge-base", "HEAD", &branch]).ok())
         .filter(|commit| !commit.is_empty())
         .unwrap_or_else(|| "HEAD".to_string());
     let raw_stat = run_raw(&source, &["diff", "--cached", "--numstat", "-z", &base])?;
@@ -656,13 +708,10 @@ pub fn commits(
 ) -> Result<Vec<GitCommitSummary>, String> {
     let limit = limit.unwrap_or(30).clamp(1, 100);
     let max = format!("--max-count={limit}");
-    let range = format!("{}..HEAD", base.trim());
-    let raw = if base.trim().is_empty() {
-        run_raw(repo, &["log", COMMIT_FORMAT, &max, "HEAD"])?
-    } else {
-        run_raw(repo, &["log", COMMIT_FORMAT, &max, &range])
-            .or_else(|_| run_raw(repo, &["log", COMMIT_FORMAT, &max, "HEAD"]))?
-    };
+    let base = validate_branch_name(repo, base)?;
+    let range = format!("{base}..HEAD");
+    let raw = run_raw(repo, &["log", COMMIT_FORMAT, &max, &range])
+        .or_else(|_| run_raw(repo, &["log", COMMIT_FORMAT, &max, "HEAD"]))?;
     Ok(parse_commit_log(&raw))
 }
 
@@ -751,7 +800,7 @@ mod tests {
     fn los_argumentos_del_push_nunca_fuerzan() {
         assert_eq!(
             push_args("feat/x", true),
-            vec!["push", "-u", "origin", "feat/x"]
+            vec!["push", "-u", "--", "origin", "feat/x"]
         );
         assert_eq!(push_args("feat/x", false), vec!["push"]);
         for arg in push_args("feat/x", true)
@@ -1047,6 +1096,38 @@ mod tests {
         assert!(error.contains("misma carpeta"), "{error}");
         fs::remove_dir_all(repo.parent().unwrap()).ok();
         fs::remove_dir_all(other.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn rechaza_refs_vacias_o_que_empiezan_por_guion() {
+        let repo = init_repo("refs-peligrosas");
+        let root = repo.parent().unwrap();
+        for bad in ["", "  ", "-n1", "-f", "--force", "a..b", "feat x"] {
+            assert!(
+                validate_branch_name(&repo, bad).is_err(),
+                "aceptó rama {bad:?}"
+            );
+            assert!(!local_branch_exists(&repo, bad), "local {bad:?}");
+            assert!(!remote_branch_exists(&repo, bad), "remota {bad:?}");
+            assert!(!ref_exists(&repo, bad), "ref {bad:?}");
+            assert!(!branch_has_upstream(&repo, bad), "upstream {bad:?}");
+            assert!(push(&repo, bad, false).is_err(), "push {bad:?}");
+            assert!(delete_branch(&repo, bad).is_err(), "branch -D {bad:?}");
+            assert!(commits(&repo, bad, None).is_err(), "commits {bad:?}");
+            let target = root.join(format!("wt-bad-{}", bad.replace(' ', "_")));
+            assert!(
+                worktree_add(&repo, &target, bad, "main", false).is_err(),
+                "worktree {bad:?}"
+            );
+            assert!(!target.exists(), "no debe crear {bad:?}");
+        }
+        let branch = current_branch(&repo).expect("rama actual");
+        let target = root.join("wt-base-mala");
+        assert!(worktree_add(&repo, &target, "feature/ok", "-n1", false).is_err());
+        assert!(!target.exists());
+        assert!(merge_worktree(&repo, &repo, Some("-n1")).is_err());
+        assert!(commits(&repo, &branch, Some(5)).is_ok());
+        std::fs::remove_dir_all(root).ok();
     }
 
     #[test]

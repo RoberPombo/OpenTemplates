@@ -390,6 +390,29 @@ mod tests {
     }
 
     #[test]
+    fn rechaza_ramas_y_bases_con_guion_al_provisionar() {
+        let root = std::env::temp_dir().join(format!("ot-feature-{}", uuid::Uuid::new_v4()));
+        let meta = root.join("meta-main");
+        let sub = root.join("sub-main");
+        init_repo(&meta);
+        init_repo(&sub);
+
+        let mut bad_branch = feature(&root, &meta, &sub);
+        bad_branch.root.as_mut().unwrap().branch = "-f".into();
+        let err = provision(&bad_branch).unwrap_err();
+        assert!(err.contains("empezar por «-»"), "{err}");
+        assert!(!root.join("feature/meta").exists());
+
+        let mut bad_base = feature(&root, &meta, &sub);
+        bad_base.root.as_mut().unwrap().base_branch = "-n1".into();
+        let err = provision(&bad_base).unwrap_err();
+        assert!(err.contains("empezar por «-»"), "{err}");
+        assert!(!root.join("feature/meta").exists());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn no_provisiona_un_borrador() {
         let root = std::env::temp_dir().join(format!("ot-feature-{}", uuid::Uuid::new_v4()));
         let mut feature = feature(&root, &root.join("meta"), &root.join("sub"));
