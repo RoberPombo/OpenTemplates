@@ -133,6 +133,7 @@ export function ProfilesSection({
         <div className="profile-cards">
           {profiles.map((profile) => {
             const codeMode = codeModeEnabled(profile.permissions ?? []);
+            const discoveryCount = Object.keys(profile.providerDiscovery ?? {}).length;
             return (
               <article key={profile.id} className="profile-card">
                 <div className="profile-card-head">
@@ -161,6 +162,12 @@ export function ProfilesSection({
                   <span className="tool-chip">
                     {profile.model ? `modelo: ${profile.model}` : "sin modelo por defecto"}
                   </span>
+                  {discoveryCount > 0 && (
+                    <span className="tool-chip">
+                      {discoveryCount} proveedor{discoveryCount === 1 ? "" : "es"} con
+                      descubrimiento
+                    </span>
+                  )}
                 </div>
               </article>
             );

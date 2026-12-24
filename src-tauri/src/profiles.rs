@@ -470,6 +470,7 @@ pub fn freeze_with(
             .model
             .clone()
             .or_else(|| manifest.models.first().cloned()),
+        provider_discovery: manifest.provider_discovery.clone(),
         tools: manifest.tools.clone(),
         permissions: manifest.permissions.clone(),
         agent_filters: manifest.agent_filters.clone(),
@@ -553,12 +554,50 @@ mod tests {
             plugin_packages: vec![],
             models: vec!["provider/model".into()],
             model: Some("provider/model".into()),
+            provider_discovery: BTreeMap::new(),
             tools: None,
             permissions: vec![],
             agent_filters: BTreeMap::new(),
             created_at: 0,
             updated_at: 0,
         }
+    }
+
+    #[test]
+    fn provider_discovery_is_optional_and_frozen_with_the_profile() {
+        let legacy: ProfileManifest =
+            serde_json::from_str(r#"{"id":"viejo","name":"Viejo"}"#).unwrap();
+        assert!(legacy.provider_discovery.is_empty());
+        let serialized = serde_json::to_value(&legacy).unwrap();
+        assert!(serialized.get("providerDiscovery").is_none());
+
+        let root = temp_dir("provider-discovery");
+        let mut manifest = manifest();
+        manifest.provider_discovery = BTreeMap::from([
+            (
+                "ollama".into(),
+                crate::model::ProviderDiscoveryFormat::Openai,
+            ),
+            (
+                "gateway".into(),
+                crate::model::ProviderDiscoveryFormat::Openrouter,
+            ),
+        ]);
+
+        let (lock, _warnings) = freeze_with(&manifest, &root, &library()).unwrap();
+
+        assert_eq!(
+            lock.provider_discovery.get("ollama"),
+            Some(&crate::model::ProviderDiscoveryFormat::Openai)
+        );
+        assert_eq!(
+            lock.provider_discovery.get("gateway"),
+            Some(&crate::model::ProviderDiscoveryFormat::Openrouter)
+        );
+        let value = serde_json::to_value(&lock).unwrap();
+        assert_eq!(value["providerDiscovery"]["ollama"], "openai");
+        assert_eq!(value["providerDiscovery"]["gateway"], "openrouter");
+        fs::remove_dir_all(root).ok();
     }
 
     #[test]

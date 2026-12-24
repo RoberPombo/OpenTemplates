@@ -1747,3 +1747,37 @@ Rama `feature/media-session-assets` desde `develop`. Sin release.
   `cargo fmt --check` limpio; `cargo test --locked` 189 pasan + 3 ignorados;
   `cargo clippy --all-targets --locked -- -D warnings` limpio. Pendiente:
   verificación manual contra `opencode serve` 2.6.x.
+
+## Descubrimiento de modelos en proveedores propios (2026-12-24)
+
+Rama `feature/provider-discovery` desde `develop` (`0060956`). Tarea T5 de
+`docs/tareas-opencode-2.6-fase2-2026-12-24.md`. Sin release.
+
+- **Superficie**: campo opcional `providerDiscovery` en `ProfileManifest` y
+  `ProfileLock` (mapa `proveedor → openai|openrouter|litellm`). El editor de
+  perfiles (pestaña Modelos) lista los ids de `providers` de la config global
+  vía el nuevo comando Tauri `list_provider_ids` y permite activar o quitar el
+  formato por proveedor; la tarjeta del perfil resume cuántos van activos.
+- **Config**: `render_config` inyecta `providers.<id>.discovery.format` sobre el
+  proveedor heredado de la config global, preservando el resto de campos y un
+  `discovery.path` existente. Si el proveedor no existe en la config global,
+  emite warning y no lo crea. El campo se omite al serializar si está vacío para
+  no romper perfiles ni locks antiguos, y entra en la huella del contexto (los
+  workspaces existentes actualizan base para aplicarlo).
+- **Dominio/UI**: `domain/profiles/providerDiscovery` valida y limpia el mapa;
+  `ModelCatalogGateway` añade `providers()` y el adaptador Tauri lo conecta al
+  comando. Tests de dominio, configuración Rust, freeze/serialización, comando
+  de ids y UI del editor y la lista.
+- **Decisión**: no se abre editor de config global ni se define el proveedor
+  propio desde la app; se enlaza el descubrimiento al perfil porque los modelos
+  y el resto del contexto ya viven ahí y así el ajuste se congela por worktree.
+  Un workspace ad-hoc sin perfil sigue heredando `providers` tal cual de la
+  config global.
+- **Verificación**: `pnpm check` 1037 tests en 114 ficheros; `pnpm build` con
+  chunk inicial **416,33 kB (121,08 kB gzip) / 515**; `pnpm check:bundle` dentro
+  de presupuesto; `cargo test --locked` 192 pasan + 3 ignorados;
+  `cargo clippy --all-targets --locked -- -D warnings` y `cargo fmt --check`
+  limpios.
+- **Pendiente**: prueba manual contra `opencode serve` v2.6.x con un proveedor
+  propio real (la máquina tiene v2.4.5); los tests usan fakes y configs
+  renderizadas.

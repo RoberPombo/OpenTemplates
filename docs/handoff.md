@@ -51,6 +51,16 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
   desplegable. Cada pestaña de catálogo escanea sus fuentes e instala
   skills/MCPs al marcarlos; los plugins del catálogo viajan como
   `pluginPackages` en el perfil sin tocar la config global.
+- **Descubrimiento de modelos en proveedores propios**: cada perfil admite
+  `providerDiscovery` (proveedor → `openai`/`openrouter`/`litellm`), editable en
+  Biblioteca → Perfiles → Modelos → «Descubrimiento de modelos». La lista sale de
+  los ids de `providers` de la config global (`list_provider_ids`); el mapa se
+  congela en `profile.lock.json` y `render_config` inyecta
+  `providers.<id>.discovery.format` conservando el resto del proveedor y su
+  `discovery.path`. Si el proveedor ya no existe en la config global, avisa y no
+  lo inventa. Cambia la huella del contexto, así que un workspace existente debe
+  actualizar su base para estrenarlo. Campo opcional, omitido al serializar vacío
+  para no invalidar perfiles ni locks anteriores.
 - **Perfiles por repo y subperfiles**: `Repo.profileId` elige el perfil que fija
   la base de todos sus worktrees (catálogo + AGENTS.md + agentes). Cada
   `FeatureTarget` lleva `subprofileId`: un subperfil solo añade su capa AGENTS.md.
@@ -477,6 +487,12 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
    fuentes JSON e instalación de package specs. No se añade catálogo por API HTTP.
    Fuera de alcance: tareas programadas (#16), acceso remoto y móvil, voz,
    walkthrough del diff y marketplace de templates.
+5. **Verificación manual con opencode 2.6.x**: probar contra `opencode serve`
+   v2.6.x el descubrimiento de modelos de `providers.<id>.discovery`
+   (`openai`/`openrouter`/`litellm`) desde Ajustes → Perfiles → Modelos y
+   comprobar que el catálogo del chat lista los modelos descubiertos. La máquina
+   de desarrollo tiene v2.4.5; los tests cubren render, lock, comando de ids y
+   UI con fakes.
 
 ## Verificación
 

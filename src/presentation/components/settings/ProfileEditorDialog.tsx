@@ -13,7 +13,19 @@ import { errorText } from "../../../domain/shared";
 import { slugify } from "../../../domain/shared/paths";
 import { parseModelRef } from "../../../domain/chat/selection";
 import { codeModeEnabled, withCodeMode } from "../../../domain/profiles/codeMode";
-import type { AssetInfo, Library, ProfileManifest, Repo } from "../../../types";
+import {
+  PROVIDER_DISCOVERY_OPTIONS,
+  cleanProviderDiscovery,
+  isProviderDiscoveryFormat,
+  withProviderDiscovery,
+} from "../../../domain/profiles/providerDiscovery";
+import type {
+  AssetInfo,
+  Library,
+  ProfileManifest,
+  ProviderDiscoveryFormat,
+  Repo,
+} from "../../../types";
 import type { ModelDetails } from "../../../domain/models/details";
 import { ModelInfoCard } from "../ModelInfoCard";
 import { AsyncMultiSearchableSelect, Button, Select } from "../ui";
@@ -53,6 +65,7 @@ function emptyProfile(): ProfileManifest {
     pluginPackages: [],
     models: [],
     model: null,
+    providerDiscovery: {},
     permissions: [],
     agentFilters: {},
     createdAt: now,
@@ -187,6 +200,8 @@ export function ProfileEditorDialog({
   const [error, setError] = useState<string | null>(null);
   const [catalogModels, setCatalogModels] = useState<ModelDetails[]>([]);
   const [catalogStatus, setCatalogStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [providerIds, setProviderIds] = useState<string[]>([]);
+  const [providerStatus, setProviderStatus] = useState<"loading" | "ready" | "error">("loading");
   const [subscriptionFilter, setSubscriptionFilter] = useState("");
   const [tab, setTab] = useState("base");
 
@@ -308,9 +323,37 @@ export function ProfileEditorDialog({
     };
   }, [composition]);
 
+  useEffect(() => {
+    let alive = true;
+    composition.modelCatalog
+      .providers()
+      .then((ids) => {
+        if (alive) {
+          setProviderIds(ids);
+          setProviderStatus("ready");
+        }
+        return undefined;
+      })
+      .catch(() => {
+        if (alive) setProviderStatus("error");
+        return undefined;
+      });
+    return () => {
+      alive = false;
+    };
+  }, [composition]);
+
   const catalogIndex = useMemo(
     () => new Map(catalogModels.map((model) => [model.key, model])),
     [catalogModels],
+  );
+
+  const discoveryProviders = useMemo(
+    () =>
+      [...new Set([...providerIds, ...Object.keys(draft.providerDiscovery ?? {})])].sort((a, b) =>
+        a.localeCompare(b),
+      ),
+    [providerIds, draft.providerDiscovery],
   );
 
   const subscriptionOptions = useMemo<SelectEntry[]>(() => {
@@ -420,6 +463,16 @@ export function ProfileEditorDialog({
     }));
   }
 
+  function setProviderDiscovery(providerId: string, rawFormat: string) {
+    const format: ProviderDiscoveryFormat | "" = isProviderDiscoveryFormat(rawFormat)
+      ? rawFormat
+      : "";
+    setDraft((prev) => ({
+      ...prev,
+      providerDiscovery: withProviderDiscovery(prev.providerDiscovery, providerId, format),
+    }));
+  }
+
   async function save() {
     const name = draft.name.trim();
     if (!name) {
@@ -455,6 +508,7 @@ export function ProfileEditorDialog({
         agentFilters,
         directMcps,
         pluginPackages,
+        providerDiscovery: cleanProviderDiscovery(draft.providerDiscovery),
       });
       await composition.profiles.saveAgentsMd(saved.id, profileRepoMd);
       await composition.profiles.saveGlobalAgentsMd(saved.id, profileGlobalMd);
@@ -792,6 +846,48 @@ export function ProfileEditorDialog({
           <p className="muted small-text">
             El modelo por defecto se aplica a los agentes que no traen uno asignado.
           </p>
+
+          <section className="profile-provider-discovery">
+            <div className="section-head">
+              <h3>Descubrimiento de modelos</h3>
+              <span className="muted">
+                {Object.keys(draft.providerDiscovery ?? {}).length} activos
+              </span>
+            </div>
+            <p className="muted small-text">
+              Lista los modelos de un proveedor propio declarado en <code>providers</code> de la
+              configuración global de opencode sin escribirlos a mano. Cambiarlo modifica la config
+              del contexto: los workspaces existentes deben actualizar su base para estrenarlo.
+            </p>
+            {providerStatus === "loading" && discoveryProviders.length === 0 ? (
+              <p className="muted small-text">Cargando proveedores…</p>
+            ) : providerStatus === "error" && discoveryProviders.length === 0 ? (
+              <p className="muted small-text">
+                No se pudo leer la configuración global de opencode.
+              </p>
+            ) : discoveryProviders.length === 0 ? (
+              <p className="muted small-text">
+                No hay proveedores propios en <code>providers</code> de la configuración global.
+              </p>
+            ) : (
+              <div className="profile-provider-discovery-list">
+                {discoveryProviders.map((providerId) => (
+                  <div key={providerId} className="profile-provider-discovery-row">
+                    <span className="profile-provider-discovery-name">{providerId}</span>
+                    <Select
+                      aria-label={`Descubrimiento de ${providerId}`}
+                      value={draft.providerDiscovery?.[providerId] ?? ""}
+                      placeholder="Sin descubrimiento"
+                      options={PROVIDER_DISCOVERY_OPTIONS}
+                      variant="field"
+                      className="profile-provider-discovery-format"
+                      onValueChange={(value) => setProviderDiscovery(providerId, value)}
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
         </Tabs.Panel>
 
         <Tabs.Panel value="skills" className="profile-tab-panel">

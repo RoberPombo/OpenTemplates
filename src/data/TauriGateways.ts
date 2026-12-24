@@ -339,6 +339,10 @@ export class TauriModelCatalogGateway implements ModelCatalogGateway {
     }
     return this.cached;
   }
+
+  providers(): Promise<string[]> {
+    return call(api.listProviderIds());
+  }
 }
 
 export class TauriContextsGateway implements ContextsGateway {
