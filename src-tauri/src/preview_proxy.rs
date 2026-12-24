@@ -7,9 +7,10 @@
 //! toda petición exige token de sesión + Host correcto + origen loopback; el
 //! contenido remoto no puede invocar IPC de Tauri; la CSP de la app no cambia.
 //!
-//! `SessionFileTicket` (diálogo nativo) sigue intacto; aquí se replica su
-//! patrón con `PreviewProxyTicket` (un solo uso + TTL + origen ligado) y un
-//! token de sesión obligatorio en el listener. Ver `docs/seguridad.md`.
+//! `SessionFileTicket` (diálogo nativo) sigue intacto. Aquí no hay ticket
+//! interno: `preview_proxy_start` valida upstream y `app_origin`, crea el proxy
+//! con un token de sesión aleatorio obligatorio en el listener y lo devuelve.
+//! Ver `docs/seguridad.md`.
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -56,21 +57,6 @@ const STRIP_RESPONSE_HEADERS: &[&str] = &[
     "x-frame-options",
     "content-security-policy-report-only",
 ];
-
-/// TTL del ticket de activación, mismo orden que `SESSION_TICKET_TTL`.
-pub const PREVIEW_TICKET_TTL: Duration = Duration::from_secs(5 * 60);
-
-/// Origen canónico upstream (`scheme://host:port`) para ligar el ticket.
-pub fn canonical_origin(target: &Target) -> String {
-    upstream_origin(target)
-}
-
-/// Ticket de activación de un solo uso, mismo patrón que `SessionFileTicket`.
-#[derive(Debug, Clone)]
-pub struct PreviewProxyTicket {
-    pub origin: String,
-    pub expires_at: std::time::SystemTime,
-}
 
 /// Sesión de proxy activa.
 #[derive(Serialize, Debug, Clone)]

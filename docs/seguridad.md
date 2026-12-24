@@ -181,13 +181,14 @@ cambian**. El contenido remoto sigue sin poder invocar IPC de Tauri.
   **`127.0.0.1:0`**, timeouts, topes de tamaño; hop-by-hop filtradas;
   `X-Frame-Options`/`frame-ancestors` neutralizados; `Set-Cookie` sin `Domain`
   foráneo/`Secure`, `Path=/`; `X-Content-Type-Options: nosniff`.
-- **Ticket del diálogo**: `SessionFileTicket`/`begin_session_file` sin cambios.
-  Patrón replicado con `PreviewProxyTicket` (un solo uso + TTL
-  `PREVIEW_TICKET_TTL`, ligado al **origen upstream canónico**, emitido por
-  Rust tras acción explícita, consumido atómicamente, **no persistido**, no
-  expuesto; **no** se añade diálogo nativo nuevo ni `SessionFileMode`).
-  `preview_proxy_start` solo invocable por el webview de la app. **Token de
-  sesión aleatorio obligatorio** en el listener, llevado en la **ruta**
+- **Ticket del diálogo**: `SessionFileTicket`/`begin_session_file` sin cambios
+  (**no** se añade diálogo nativo nuevo ni `SessionFileMode`).
+  `preview_proxy_start` solo invocable por el webview de la app: valida
+  upstream y `app_origin` (lista blanca) y crea el proxy; **no** hay ticket
+  interno de proxy porque se emitía y consumía en la misma llamada sin
+  consumidor externo, así que no aportaba garantía real. La protección efectiva
+  es el **token de sesión aleatorio obligatorio** en el listener, llevado en
+  la **ruta**
   (`/__ot__/t/<token>/…`, comparación de prefijo; Host check
   `127.0.0.1:<puerto>` anti DNS-rebinding; nuestro token no se reenvía
   upstream). Se usa la ruta y no una cookie porque el iframe es cross-site
