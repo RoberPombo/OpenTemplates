@@ -508,10 +508,8 @@ mod tests {
     #[test]
     fn escribe_log_redactado_con_permisos_0600() {
         use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::temp_dir().join(format!(
-            "opentemplates-log-test-{}",
-            uuid::Uuid::new_v4()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("opentemplates-log-test-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("server.log");
         write_log(&path, "fallo con tok-123", Some("tok-123"));

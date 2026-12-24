@@ -163,7 +163,6 @@ fn normalize_server_name(raw: &str) -> Result<String, String> {
     Ok(value.to_string())
 }
 
-
 fn validate_auth(auth: &McpCatalogAuth) -> Result<(), String> {
     if let McpCatalogAuth::Token {
         header,
@@ -383,13 +382,7 @@ fn installed_names() -> HashSet<String> {
 }
 
 async fn fetch_catalog(url: &str) -> Result<String, String> {
-    fetch_text(
-        url,
-        "application/json",
-        MAX_SOURCE_BYTES,
-        FETCH_TIMEOUT,
-    )
-    .await
+    fetch_text(url, "application/json", MAX_SOURCE_BYTES, FETCH_TIMEOUT).await
 }
 
 pub async fn scan_source(source: &McpCatalogSource) -> Result<Vec<McpCatalogEntry>, String> {

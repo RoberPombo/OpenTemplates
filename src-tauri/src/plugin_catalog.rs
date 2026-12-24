@@ -160,7 +160,6 @@ fn normalize_package_spec(raw: &str) -> Result<String, String> {
     Ok(value.to_string())
 }
 
-
 fn validate_entry(entry: &PluginCatalogEntry) -> Result<(), String> {
     normalize_entry_id(&entry.id)?;
     let name = entry.name.trim();
@@ -348,13 +347,7 @@ pub fn save_sources(
 }
 
 async fn fetch_catalog(url: &str) -> Result<String, String> {
-    fetch_text(
-        url,
-        "application/json",
-        MAX_SOURCE_BYTES,
-        FETCH_TIMEOUT,
-    )
-    .await
+    fetch_text(url, "application/json", MAX_SOURCE_BYTES, FETCH_TIMEOUT).await
 }
 
 pub async fn scan_source(source: &PluginCatalogSource) -> Result<Vec<PluginCatalogEntry>, String> {

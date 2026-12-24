@@ -190,9 +190,7 @@ pub(crate) fn ensure_tls_provider() {
 fn client_builder(timeout: Duration) -> ClientBuilder {
     ensure_tls_provider();
     // Sin redirecciones: el host validado no puede cambiar a uno interno.
-    Client::builder()
-        .timeout(timeout)
-        .redirect(Policy::none())
+    Client::builder().timeout(timeout).redirect(Policy::none())
 }
 
 fn too_big_message(max_bytes: u64) -> String {
@@ -303,7 +301,12 @@ mod tests {
             let ip: IpAddr = raw.parse().unwrap();
             assert!(!is_public_ip(ip), "{raw} debería rechazarse");
         }
-        for raw in ["8.8.8.8", "1.1.1.1", "93.184.216.34", "2606:4700:4700::1111"] {
+        for raw in [
+            "8.8.8.8",
+            "1.1.1.1",
+            "93.184.216.34",
+            "2606:4700:4700::1111",
+        ] {
             let ip: IpAddr = raw.parse().unwrap();
             assert!(is_public_ip(ip), "{raw} debería aceptarse");
         }
@@ -376,9 +379,8 @@ mod tests {
 
     #[tokio::test]
     async fn fetch_lee_cuerpo_dentro_del_tope() {
-        let (url, server) = serve_once(
-            b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhola!",
-        );
+        let (url, server) =
+            serve_once(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhola!");
         let client = client_builder(Duration::from_secs(2)).build().unwrap();
         let parsed = Url::parse(&url).unwrap();
         assert_eq!(

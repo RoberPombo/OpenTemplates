@@ -130,7 +130,8 @@ fn validate_app_origin(app_origin: &str) -> Result<String, String> {
     if value.is_empty() || value.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return Err("Origen de la app no válido.".to_string());
     }
-    let parsed = reqwest::Url::parse(value).map_err(|_| "Origen de la app no válido.".to_string())?;
+    let parsed =
+        reqwest::Url::parse(value).map_err(|_| "Origen de la app no válido.".to_string())?;
     if !parsed.username().is_empty()
         || parsed.password().is_some()
         || parsed.query().is_some()
