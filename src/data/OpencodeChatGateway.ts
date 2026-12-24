@@ -24,6 +24,7 @@ import {
   toServerEvent,
   toSessionContextRaw,
   toSessionContextUsage,
+  toSessionLogLine,
   toSessionMessages,
   toSessionTransfer,
   toUsageLimits,
@@ -105,6 +106,23 @@ export function createChatGateway(server: ServerInfo): ChatServer {
       list: async (input) => ({
         data: toRawSessionSummaries((await sdk.session.list(input)).data),
       }),
+      async *log(input) {
+        const { signal, ...query } = input;
+        if (signal?.aborted) return;
+        try {
+          for await (const item of sdk.experimental.session.log(
+            query,
+            signal ? { signal } : undefined,
+          )) {
+            if (signal?.aborted) return;
+            const line = toSessionLogLine(item);
+            if (line) yield line;
+          }
+        } catch (error) {
+          if (signal?.aborted) return;
+          throw error;
+        }
+      },
     },
     message: {
       list: async (input) => {

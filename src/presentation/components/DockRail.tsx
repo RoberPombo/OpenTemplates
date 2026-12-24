@@ -9,6 +9,7 @@ export type WorkspaceDockTab =
   | "contexto"
   | "cambios"
   | "ficheros"
+  | "logs"
   | "terminal"
   | "vista";
 
@@ -17,14 +18,21 @@ export const DOCK_TABS: readonly { id: WorkspaceDockTab; label: string }[] = [
   { id: "contexto", label: "Contexto" },
   { id: "cambios", label: "Cambios" },
   { id: "ficheros", label: "Ficheros" },
+  { id: "logs", label: "Logs" },
   { id: "terminal", label: "Terminal" },
   { id: "vista", label: "Vista" },
 ];
 
 export function isInspectorTab(
   tab: WorkspaceDockTab,
-): tab is "resumen" | "contexto" | "cambios" | "ficheros" {
-  return tab === "resumen" || tab === "contexto" || tab === "cambios" || tab === "ficheros";
+): tab is "resumen" | "contexto" | "cambios" | "ficheros" | "logs" {
+  return (
+    tab === "resumen" ||
+    tab === "contexto" ||
+    tab === "cambios" ||
+    tab === "ficheros" ||
+    tab === "logs"
+  );
 }
 
 export function dockLabel(tab: WorkspaceDockTab): string {
@@ -54,6 +62,14 @@ const ICONS: Record<WorkspaceDockTab, ReactNode> = {
   ficheros: (
     <>
       <path d="M4 4.5A1.5 1.5 0 0 1 5.5 3H10l2 2.5h6.5A1.5 1.5 0 0 1 20 7v12.5A1.5 1.5 0 0 1 18.5 21h-13A1.5 1.5 0 0 1 4 19.5Z" />
+    </>
+  ),
+  logs: (
+    <>
+      <path d="M5 5h14M5 10h14M5 15h9M5 20h11" />
+      <circle cx="3" cy="10" r="0.6" fill="currentColor" />
+      <circle cx="3" cy="15" r="0.6" fill="currentColor" />
+      <circle cx="3" cy="20" r="0.6" fill="currentColor" />
     </>
   ),
   terminal: (

@@ -13,6 +13,7 @@ import type { ChatCommand, ChatSkill } from "../chat/commands";
 import type { SessionContextRaw, SessionContextUsage } from "../chat/context";
 import type { AgentForm, FormAnswer } from "../chat/forms";
 import type { GoalDecisionRequest, GoalDecisionResult } from "../chat/goals";
+import type { SessionLogLine } from "../chat/logs";
 import type { RawSessionMessage } from "../chat/messages";
 import type { PermissionDecision, PermissionRequest } from "../chat/permissions";
 import type { CatalogAgent, CatalogModel } from "../chat/selection";
@@ -80,6 +81,15 @@ export type MessagePageCursor = {
 export type MessagePage = {
   data: unknown[];
   cursor?: MessagePageCursor;
+};
+
+export type SessionLogStreamInput = {
+  sessionID: string;
+  /** Secuencia durable desde la que continuar; la usa la reconexión. */
+  after?: number;
+  follow?: boolean;
+  /** Cancela el stream (desmontaje, cambio de sesión o pausa). */
+  signal?: AbortSignal;
 };
 
 /**
@@ -162,6 +172,7 @@ export interface ChatGateway {
     }): Promise<unknown>;
     /** Prompt real enviado al modelo; `includePrompt` añade los textos. */
     contextRaw(input: { sessionID: string; includePrompt?: boolean }): Promise<unknown>;
+    log(input: SessionLogStreamInput): AsyncIterable<unknown>;
   };
   message: {
     list(input: {
@@ -255,9 +266,18 @@ export interface ChatGateway {
 export interface ChatServer extends ChatGateway {
   session: Omit<
     ChatGateway["session"],
-    "list" | "diff" | "stats" | "export" | "import" | "get" | "contextUsage" | "contextRaw"
+    | "list"
+    | "diff"
+    | "stats"
+    | "export"
+    | "import"
+    | "get"
+    | "contextUsage"
+    | "contextRaw"
+    | "log"
   > & {
     get(input: { sessionID: string }): Promise<SessionRunInfo | null>;
+    log(input: SessionLogStreamInput): AsyncIterable<SessionLogLine>;
     list(input: {
       directory: string;
       limit?: number;
