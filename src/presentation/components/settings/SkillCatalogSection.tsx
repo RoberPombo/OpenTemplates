@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { useAppContext } from "../../context/AppContext";
 import { errorText } from "../../../domain/shared";
+import { ExternalLink } from "../ExternalLink";
 import {
   catalogGithubUrl,
   catalogInstallLabel,
@@ -365,15 +366,15 @@ export function SkillCatalogSection({ onLibraryChanged }: Props) {
               <span>Enlace</span>
               <strong>
                 {githubUrl ? (
-                  <a
-                    href={githubUrl}
+                  <ExternalLink
+                    url={githubUrl}
                     onClick={(event) => {
                       event.preventDefault();
                       void root.preview.openExternal(githubUrl);
                     }}
                   >
                     Ver en GitHub
-                  </a>
+                  </ExternalLink>
                 ) : (
                   "no disponible"
                 )}

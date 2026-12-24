@@ -5,6 +5,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { errorText } from "../../domain/shared";
+import { ExternalLink } from "./ExternalLink";
 import type { GitHubIssue } from "../../domain/features/issue";
 import { sameIssue, shortIssueText } from "../../domain/features/issue";
 import type { IssueGateway } from "../../domain/repositories/IssueGateway";
@@ -192,9 +193,9 @@ export function FeatureIssuePicker({
           {gh && (!gh.installed || !gh.authenticated) && (
             <div className="callout info">
               <p>{gh.message ?? "GitHub CLI no está disponible."}</p>
-              <a href={gh.docsUrl} target="_blank" rel="noreferrer">
+              <ExternalLink url={gh.docsUrl} target="_blank" rel="noreferrer">
                 Abrir la documentación de GitHub CLI
-              </a>
+              </ExternalLink>
             </div>
           )}
 
@@ -259,9 +260,9 @@ export function FeatureIssuePicker({
                   {value.issue.url && (
                     <>
                       {" · "}
-                      <a href={value.issue.url} target="_blank" rel="noreferrer">
+                      <ExternalLink url={value.issue.url} target="_blank" rel="noreferrer">
                         Abrir en GitHub
-                      </a>
+                      </ExternalLink>
                     </>
                   )}
                   {value.issue.bodyTruncated ? " · cuerpo recortado" : ""}

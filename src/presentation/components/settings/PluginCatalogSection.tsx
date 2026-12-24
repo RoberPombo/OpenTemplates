@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { useAppContext } from "../../context/AppContext";
 import { errorText } from "../../../domain/shared";
+import { ExternalLink } from "../ExternalLink";
 import {
   installedPluginCatalogIds,
   pluginCatalogInstallLabel,
@@ -373,15 +374,15 @@ export function PluginCatalogSection({ onLibraryChanged, onRestartWorkspace }: P
               <span>Fuente</span>
               <strong>
                 {sourceUrl ? (
-                  <a
-                    href={sourceUrl}
+                  <ExternalLink
+                    url={sourceUrl}
                     onClick={(event) => {
                       event.preventDefault();
                       openLink(sourceUrl);
                     }}
                   >
                     {sourceUrl}
-                  </a>
+                  </ExternalLink>
                 ) : (
                   "listado integrado"
                 )}
