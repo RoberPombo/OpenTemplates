@@ -274,6 +274,11 @@ export type FakeClientOptions = {
   exportError?: unknown;
   importError?: unknown;
   forkError?: unknown;
+  /** Corte de revert ya marcado al abrir la sesión (lo devuelve `session.get`). */
+  revertMessageID?: string | null;
+  revertStageError?: unknown;
+  revertClearError?: unknown;
+  revertCommitError?: unknown;
   mcpServers?: McpServerStatus[];
   /** Límites del proveedor que devuelve `usage.limits`. */
   usageLimits?: UsageLimits | null;
@@ -371,6 +376,7 @@ export function makeFakeClient(options: FakeClientOptions = {}) {
   // Sesiones creadas por el cliente, con el input original para inspecciones.
   const createdSessions: Array<{ id: string; input?: unknown }> = [];
   let inboxCounter = 1;
+  let stagedRevert = options.revertMessageID ?? null;
   let worktrees: Array<{ directory: string }> = [];
   const projects = options.projects ?? [{ id: "p1", canonical: "/tmp/demo" }];
 
@@ -455,6 +461,21 @@ export function makeFakeClient(options: FakeClientOptions = {}) {
         ];
         return { id };
       }),
+      revert: {
+        stage: vi.fn(async (input: { sessionID: string; messageID: string; files?: boolean }) => {
+          if (options.revertStageError !== undefined) throw options.revertStageError;
+          stagedRevert = input.messageID;
+          return { messageID: input.messageID };
+        }),
+        clear: vi.fn(async (_input: { sessionID: string }) => {
+          if (options.revertClearError !== undefined) throw options.revertClearError;
+          stagedRevert = null;
+        }),
+        commit: vi.fn(async (_input: { sessionID: string }) => {
+          if (options.revertCommitError !== undefined) throw options.revertCommitError;
+          stagedRevert = null;
+        }),
+      },
       prompt: vi.fn(
         async (input: {
           sessionID: string;
@@ -479,12 +500,13 @@ export function makeFakeClient(options: FakeClientOptions = {}) {
       switchAgent: vi.fn(async () => undefined),
       get: vi.fn(async (input?: { sessionID?: string }) => {
         const info = input?.sessionID ? options.runInfo?.[input.sessionID] : undefined;
-        if (!info && options.sessionCost === undefined) return null;
+        if (!info && options.sessionCost === undefined && !stagedRevert) return null;
         return {
           projectID: info?.projectID ?? projects[0]?.id,
           cost: info?.cost ?? options.sessionCost ?? 0,
           tokens: info?.tokens ?? { input: 0, output: 0 },
           outcome: info?.outcome ?? null,
+          revertMessageID: stagedRevert,
         };
       }),
       diff: vi.fn(async (input?: { sessionID?: string }) => ({

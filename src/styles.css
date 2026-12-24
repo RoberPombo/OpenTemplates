@@ -4527,6 +4527,37 @@ p {
   font-size: 0.7188rem;
 }
 
+/* Rebobinado de conversación */
+
+.reverted-messages {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: min(860px, calc(100% - 48px));
+  margin: 0 auto 8px;
+  padding: 6px 8px 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--info) 35%, transparent);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--info) 8%, var(--surface-hover));
+  font-size: 0.75rem;
+}
+
+.reverted-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.reverted-copy strong {
+  font-weight: 600;
+}
+
+.reverted-copy span {
+  color: var(--muted);
+}
+
 /* Dock de permisos y preguntas del agente */
 
 .request-dock {

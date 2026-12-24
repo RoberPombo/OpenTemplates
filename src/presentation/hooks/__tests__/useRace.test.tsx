@@ -258,6 +258,7 @@ describe("useRace — ejecución", () => {
         cost: 0,
         tokens: { input: 0, output: 0 },
         outcome: "succeeded",
+        revertMessageID: null,
       });
       await vi.advanceTimersByTimeAsync(5_200);
       await waitFor(() =>

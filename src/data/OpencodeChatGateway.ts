@@ -30,6 +30,7 @@ import {
   toSessionContextUsage,
   toSessionLogLine,
   toSessionMessages,
+  toSessionRevert,
   toSessionTransfer,
   toUsageLimits,
   toWorkspaceStats,
@@ -57,6 +58,8 @@ export function createChatGateway(server: ServerInfo): ChatServer {
           idle: session.time?.idle !== undefined,
           agent: session.agent ?? null,
           metadata: session.metadata ?? null,
+          revertMessageID:
+            typeof session.revert?.messageID === "string" ? session.revert.messageID : null,
         };
       },
       diff: async (input) => ({
@@ -108,6 +111,11 @@ export function createChatGateway(server: ServerInfo): ChatServer {
         }
       },
       fork: (input) => sdk.session.fork(input),
+      revert: {
+        stage: async (input) => toSessionRevert(await sdk.session.revert.stage(input)),
+        clear: (input) => sdk.session.revert.clear(input),
+        commit: (input) => sdk.session.revert.commit(input),
+      },
       list: async (input) => ({
         data: toRawSessionSummaries((await sdk.session.list(input)).data),
       }),

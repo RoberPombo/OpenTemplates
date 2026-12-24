@@ -965,3 +965,124 @@ describe("Chat — mensajes pendientes del inbox", () => {
     expect(screen.queryByText("envío normal")).toBeNull();
   });
 });
+
+describe("Chat — rebobinar conversación", () => {
+  test("rebobinar oculta el mensaje y los siguientes y devuelve el texto al composer", async () => {
+    const user = userEvent.setup();
+    const { client } = renderChat({ messages: rawMessages });
+    await ready(client);
+    await screen.findByText("respuesta");
+
+    await user.click(screen.getByRole("button", { name: "Rebobinar aquí" }));
+
+    await waitFor(() =>
+      expect(client.session.revert.stage).toHaveBeenCalledWith({
+        sessionID: "s1",
+        messageID: "u1",
+        files: false,
+      }),
+    );
+    expect(screen.queryByText("respuesta")).toBeNull();
+    expect(screen.getByDisplayValue("hola")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Conversación rebobinada" })).toBeInTheDocument();
+    expect(screen.getByText(/2 mensajes ocultos/)).toBeInTheDocument();
+  });
+
+  test("restaurar llama a revert.clear y devuelve los mensajes a la vista", async () => {
+    const user = userEvent.setup();
+    const { client } = renderChat({ messages: rawMessages });
+    await ready(client);
+    await screen.findByText("respuesta");
+
+    await user.click(screen.getByRole("button", { name: "Rebobinar aquí" }));
+    await screen.findByRole("region", { name: "Conversación rebobinada" });
+
+    await user.click(screen.getByRole("button", { name: "Restaurar" }));
+    await waitFor(() =>
+      expect(client.session.revert.clear).toHaveBeenCalledWith({ sessionID: "s1" }),
+    );
+    expect(await screen.findByText("respuesta")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Conversación rebobinada" })).toBeNull();
+  });
+
+  test("enviar con un revert marcado lo confirma y limpia el tramo antes del prompt", async () => {
+    const user = userEvent.setup();
+    const { client } = renderChat({ messages: rawMessages });
+    await ready(client);
+    await screen.findByText("respuesta");
+
+    await user.click(screen.getByRole("button", { name: "Rebobinar aquí" }));
+    await screen.findByRole("region", { name: "Conversación rebobinada" });
+
+    const textarea = screen.getByPlaceholderText(/Planifica/);
+    await user.clear(textarea);
+    await user.type(textarea, "nuevo prompt");
+    await user.click(screen.getByRole("button", { name: "Enviar" }));
+
+    await waitFor(() =>
+      expect(client.session.revert.commit).toHaveBeenCalledWith({ sessionID: "s1" }),
+    );
+    expect(client.session.prompt).toHaveBeenCalledWith({
+      sessionID: "s1",
+      text: "nuevo prompt",
+    });
+    expect(screen.queryByRole("region", { name: "Conversación rebobinada" })).toBeNull();
+    expect(screen.queryByText("respuesta")).toBeNull();
+    expect(screen.getByText("nuevo prompt")).toBeInTheDocument();
+  });
+
+  test("los eventos staged/cleared mantienen el corte al día", async () => {
+    const { client, hub } = renderChat({ messages: rawMessages });
+    await ready(client);
+    await screen.findByText("respuesta");
+    await waitFor(() => expect(hub.active).toBeGreaterThan(0));
+
+    await act(async () => {
+      hub.push({
+        type: "session.revert.staged",
+        data: { sessionID: "s1", revert: { messageID: "u1" } },
+      });
+    });
+    expect(
+      await screen.findByRole("region", { name: "Conversación rebobinada" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("respuesta")).toBeNull();
+
+    await act(async () => {
+      hub.push({ type: "session.revert.cleared", data: { sessionID: "s1" } });
+    });
+    expect(await screen.findByText("respuesta")).toBeInTheDocument();
+  });
+
+  test("el evento committed limpia el corte y recarga el historial", async () => {
+    const { client, hub } = renderChat({ messages: rawMessages });
+    await ready(client);
+    await screen.findByText("respuesta");
+    await waitFor(() => expect(hub.active).toBeGreaterThan(0));
+
+    await act(async () => {
+      hub.push({
+        type: "session.revert.staged",
+        data: { sessionID: "s1", revert: { messageID: "u1" } },
+      });
+    });
+    await screen.findByRole("region", { name: "Conversación rebobinada" });
+    const calls = client.message.list.mock.calls.length;
+
+    await act(async () => {
+      hub.push({ type: "session.revert.committed", data: { sessionID: "s1", to: "u1" } });
+    });
+    await waitFor(() => expect(client.message.list.mock.calls.length).toBeGreaterThan(calls));
+    expect(screen.queryByRole("region", { name: "Conversación rebobinada" })).toBeNull();
+  });
+
+  test("un corte ya marcado en el servidor se oculta al abrir la sesión", async () => {
+    localStorage.setItem("opentemplates:session:w1", "previa");
+    const { client } = renderChat({ messages: rawMessages, revertMessageID: "u1" });
+    await waitFor(() => expect(client.session.get).toHaveBeenCalled());
+    expect(
+      await screen.findByRole("region", { name: "Conversación rebobinada" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("respuesta")).toBeNull();
+  });
+});
