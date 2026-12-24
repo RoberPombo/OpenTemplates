@@ -266,15 +266,7 @@ export interface ChatGateway {
 export interface ChatServer extends ChatGateway {
   session: Omit<
     ChatGateway["session"],
-    | "list"
-    | "diff"
-    | "stats"
-    | "export"
-    | "import"
-    | "get"
-    | "contextUsage"
-    | "contextRaw"
-    | "log"
+    "list" | "diff" | "stats" | "export" | "import" | "get" | "contextUsage" | "contextRaw" | "log"
   > & {
     get(input: { sessionID: string }): Promise<SessionRunInfo | null>;
     log(input: SessionLogStreamInput): AsyncIterable<SessionLogLine>;
