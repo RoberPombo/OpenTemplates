@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 import type React from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { WorkspaceView } from "../WorkspaceView";
 import { AppProvider } from "../../context/AppContext";
@@ -323,5 +323,45 @@ describe("WorkspaceView — Arena", () => {
     } finally {
       slot.remove();
     }
+  });
+});
+
+describe("WorkspaceView — actualizar base del perfil", () => {
+  test("ofrece actualizar, muestra el estado ocupado y llama al callback", async () => {
+    const user = userEvent.setup();
+    let resolve!: () => void;
+    const pending = new Promise<void>((done) => {
+      resolve = done;
+    });
+    const onUpdateProfile = vi.fn(() => pending);
+    setup([], {
+      workspace: makeWorkspace({ profilePending: true }),
+      server: undefined,
+      onUpdateProfile,
+    });
+
+    expect(screen.getByText(/revisión más nueva/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Actualizar ahora" }));
+    expect(onUpdateProfile).toHaveBeenCalledWith("w1");
+    expect(screen.getByRole("button", { name: "Actualizando…" })).toBeDisabled();
+
+    await act(async () => {
+      resolve();
+      await pending;
+    });
+    expect(screen.getByRole("button", { name: "Actualizar ahora" })).toBeEnabled();
+  });
+
+  test("si actualizar falla muestra el error", async () => {
+    const user = userEvent.setup();
+    setup([], {
+      workspace: makeWorkspace({ profilePending: true }),
+      server: undefined,
+      onUpdateProfile: vi.fn(async () => {
+        throw new Error("perfil roto");
+      }),
+    });
+    await user.click(screen.getByRole("button", { name: "Actualizar ahora" }));
+    expect(await screen.findByText(/No se pudo abrir el perfil: perfil roto/)).toBeInTheDocument();
   });
 });

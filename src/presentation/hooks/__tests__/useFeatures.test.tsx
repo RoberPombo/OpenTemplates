@@ -620,4 +620,409 @@ describe("useFeatures", () => {
     );
     expect(result.current.notice).toBe("Paso en revisión.");
   });
+
+  test("la carga inicial fallida queda como error visible", async () => {
+    const gateway = fakeGateway({
+      list: vi.fn(async () => {
+        throw new Error("backend caído");
+      }),
+    });
+    const { result } = setup(gateway);
+    await waitFor(() => expect(result.current.error).toBe("backend caído"));
+    expect(result.current.features).toEqual([]);
+  });
+
+  test("seleccionar una feature carga coordinador, artefactos y estado de perfiles", async () => {
+    const feature = makeStartedFeature();
+    const runner = makeRunner(feature.id);
+    const status = {
+      targetId: "t1",
+      name: "Web",
+      profileId: "p1",
+      currentRevision: 1,
+      frozenRevision: 1,
+      subprofileId: null,
+      subprofileCurrent: null,
+      subprofileFrozen: null,
+      pending: false,
+    };
+    const gateway = fakeGateway({
+      list: vi.fn(async () => [feature]),
+      runnerStatus: vi.fn(async () => runner),
+      artifacts: vi.fn(async () => [{ name: "BRIEF.md", content: "brief" }]),
+      profileStatus: vi.fn(async () => [status]),
+    });
+    const { result } = setup(gateway);
+    await waitFor(() => expect(result.current.features).toHaveLength(1));
+
+    act(() => result.current.select(feature.id));
+    await waitFor(() => {
+      expect(result.current.coordinator).toEqual(runner);
+      expect(result.current.artifacts).toEqual([{ name: "BRIEF.md", content: "brief" }]);
+      expect(result.current.profileStatus).toEqual([status]);
+    });
+
+    act(() => result.current.clearSelection());
+    expect(result.current.selected).toBeNull();
+    expect(result.current.coordinator).toBeNull();
+    expect(result.current.artifacts).toEqual([]);
+    expect(result.current.profileStatus).toEqual([]);
+  });
+
+  test("si fallan las cargas al seleccionar deja estados vacíos sin romper", async () => {
+    const feature = makeStartedFeature();
+    const gateway = fakeGateway({
+      list: vi.fn(async () => [feature]),
+      runnerStatus: vi.fn(async () => {
+        throw new Error("runner");
+      }),
+      artifacts: vi.fn(async () => {
+        throw new Error("artifacts");
+      }),
+      profileStatus: vi.fn(async () => {
+        throw new Error("profiles");
+      }),
+    });
+    const { result } = setup(gateway);
+    await waitFor(() => expect(result.current.features).toHaveLength(1));
+    act(() => result.current.select(feature.id));
+    await waitFor(() => {
+      expect(gateway.runnerStatus).toHaveBeenCalled();
+      expect(gateway.artifacts).toHaveBeenCalled();
+      expect(gateway.profileStatus).toHaveBeenCalled();
+    });
+    expect(result.current.coordinator).toBeNull();
+    expect(result.current.artifacts).toEqual([]);
+    expect(result.current.profileStatus).toEqual([]);
+  });
+
+  test("leer, guardar instrucciones y capa AGENTS.md actualizan la feature y avisan", async () => {
+    const feature = makeFeature();
+    const savedInstructions = makeFeature({ instructions: "Haz esto" });
+    const savedLayer = makeFeature({ globalInstructions: "Capa global" });
+    const gateway = fakeGateway({
+      list: vi.fn(async () => [feature]),
+      instructions: vi.fn(async () => "Instrucciones actuales"),
+      saveInstructions: vi.fn(async () => savedInstructions),
+      saveAgentsLayer: vi.fn(async () => savedLayer),
+    });
+    const { result } = setup(gateway);
+    await waitFor(() => expect(result.current.features).toHaveLength(1));
+
+    await expect(result.current.readInstructions(feature.id)).resolves.toBe(
+      "Instrucciones actuales",
+    );
+    await act(async () => {
+      await result.current.saveInstructions(feature.id, "Haz esto");
+    });
+    expect(result.current.features[0]?.instructions).toBe("Haz esto");
+    expect(result.current.notice).toContain("Instrucciones guardadas");
+
+    await act(async () => {
+      await result.current.saveAgentsLayer(feature.id, "global", null, "Capa global");
+    });
+    expect(gateway.saveAgentsLayer).toHaveBeenCalledWith(feature.id, "global", null, "Capa global");
+    expect(result.current.features[0]?.globalInstructions).toBe("Capa global");
+    expect(result.current.notice).toContain("Capa AGENTS.md guardada");
+  });
+
+  test("updateTargetProfile inserta y luego actualiza la base del target", async () => {
+    const feature = makeStartedFeature();
+    const baseStatus = {
+      targetId: "t1",
+      name: "Web",
+      profileId: "p1",
+      currentRevision: 1,
+      frozenRevision: 1,
+      subprofileId: null,
+      subprofileCurrent: null,
+      subprofileFrozen: null,
+      pending: false,
+    };
+    const updatedStatus = { ...baseStatus, name: "Web v2", currentRevision: 2 };
+    const gateway = fakeGateway({
+      list: vi.fn(async () => [feature]),
+      updateTargetProfile: vi
+        .fn()
+        .mockResolvedValueOnce(baseStatus)
+        .mockResolvedValueOnce(updatedStatus),
+    });
+    const { result } = setup(gateway);
+    await waitFor(() => expect(result.current.features).toHaveLength(1));
+    act(() => result.current.select(feature.id));
+    await waitFor(() => expect(result.current.profileStatus).toEqual([]));
+
+    await act(async () => {
+      await result.current.updateTargetProfile(feature.id, "t1");
+    });
+    expect(result.current.profileStatus).toEqual([baseStatus]);
+    expect(result.current.notice).toBe("Base de Web actualizada; se aplicará al arrancar.");
+
+    await act(async () => {
+      await result.current.updateTargetProfile(feature.id, "t1");
+    });
+    expect(result.current.profileStatus).toEqual([updatedStatus]);
+    expect(gateway.updateTargetProfile).toHaveBeenCalledTimes(2);
+  });
+
+  test("parar el coordinador y sus errores", async () => {
+    const feature = startedWithCoordinatorSession();
+    const gateway = fakeGateway({
+      list: vi.fn(async () => [feature]),
+      runnerStatus: vi.fn(async () => makeRunner(feature.id)),
+      stopRunner: vi
+        .fn()
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new Error("no responde")),
+    });
+    const { result } = setup(gateway);
+    await waitFor(() => expect(result.current.features).toHaveLength(1));
+    act(() => result.current.select(feature.id));
+    await waitFor(() => expect(result.current.coordinator).not.toBeNull());
+
+    await act(async () => {
+      await result.current.stopCoordinator(feature.id);
+    });
+    expect(result.current.coordinator).toBeNull();
+    expect(result.current.notice).toBe("Coordinador parado. La sesión queda guardada.");
+    expect(result.current.coordinatorBusy).toBe(false);
+
+    await act(async () => {
+      await result.current.stopCoordinator(feature.id);
+    });
+    expect(result.current.error).toBe("no responde");
+  });
+
+  test("provision propaga el fallo y limpia el busy", async () => {
+    const gateway = fakeGateway({
+      provision: vi.fn(async () => {
+        throw new Error("git bloqueado");
+      }),
+    });
+    const { result } = setup(gateway);
+    await waitFor(() => expect(result.current.features).toHaveLength(1));
+    await act(async () => {
+      await expect(result.current.provision("feat-1")).rejects.toThrow("git bloqueado");
+    });
+    expect(result.current.error).toBe("git bloqueado");
+    expect(result.current.busyId).toBeNull();
+  });
+
+  test("launchStep rechaza inexistentes, evita duplicados y avisa al reabrir con aviso", async () => {
+    const feature = makeStartedFeature({ kind: "chore" });
+    const implement = feature.steps.find((step) => step.type === "implement")!;
+    const existing: Feature = {
+      ...feature,
+      steps: feature.steps.map((step) =>
+        step.id === implement.id
+          ? { ...step, status: "running", sessionId: "ses-prev", contextHash: "h" }
+          : step,
+      ),
+    };
+    let release: ((runner: ReturnType<typeof makeRunner>) => void) | null = null;
+    const runnerPromise = new Promise<ReturnType<typeof makeRunner>>((resolve) => {
+      release = resolve;
+    });
+    const gateway = fakeGateway({
+      list: vi.fn(async () => [existing]),
+      startStepRunner: vi.fn(() => runnerPromise),
+    });
+    const { result } = setup(gateway, { profiles: fakeProfiles() });
+    await waitFor(() => expect(result.current.features).toHaveLength(1));
+
+    await act(async () => {
+      await expect(result.current.launchStep("feat-x", implement.id, null)).rejects.toThrow(
+        "La feature no existe.",
+      );
+      await expect(result.current.finishStep("feat-x", implement.id)).rejects.toThrow(
+        "La feature no existe.",
+      );
+      await expect(result.current.approveStep("feat-x", implement.id)).rejects.toThrow(
+        "La feature no existe.",
+      );
+    });
+
+    act(() => result.current.select(existing.id));
+    let first: Promise<unknown> | undefined;
+    await act(async () => {
+      first = result.current.launchStep(existing.id, implement.id, null);
+      await expect(result.current.launchStep(existing.id, implement.id, null)).resolves.toBeNull();
+      release?.(makeRunner(existing.id, { warnings: ["contexto cambiado"] }));
+      await first;
+    });
+    expect(result.current.notice).toBe("Sesión abierta · contexto cambiado");
+    expect(result.current.stepSession).toMatchObject({ open: true });
+    act(() => result.current.closeStepChat());
+    expect(result.current.stepSession).toMatchObject({ open: false });
+  });
+
+  test("errores de launchStep, finishStep y approveStep se propagan y limpian busy", async () => {
+    const launchFeature = makeStartedFeature({ id: "feat-launch", kind: "chore" });
+    const launchStep = launchFeature.steps.find((step) => step.type === "implement")!;
+    const rawRunning = makeStartedFeature({ id: "feat-run", kind: "chore" });
+    const runningStep = rawRunning.steps.find((step) => step.type === "implement")!;
+    const runningFeature: Feature = {
+      ...rawRunning,
+      steps: rawRunning.steps.map((step) =>
+        step.id === runningStep.id ? { ...step, status: "running" } : step,
+      ),
+    };
+    const rawReview = makeStartedFeature({ id: "feat-review", kind: "chore" });
+    const reviewStep = rawReview.steps.find((step) => step.type === "implement")!;
+    const reviewFeature: Feature = {
+      ...rawReview,
+      steps: rawReview.steps.map((step) =>
+        step.id === reviewStep.id ? { ...step, status: "awaiting-review" } : step,
+      ),
+    };
+    const gateway = fakeGateway({
+      list: vi.fn(async () => [launchFeature, runningFeature, reviewFeature]),
+      startStepRunner: vi.fn(async () => {
+        throw new Error("sin worktree");
+      }),
+      save: vi.fn(async () => {
+        throw new Error("no guarda");
+      }),
+    });
+    const { result } = setup(gateway, { profiles: fakeProfiles() });
+    await waitFor(() => expect(result.current.features).toHaveLength(3));
+
+    await act(async () => {
+      await expect(
+        result.current.launchStep(launchFeature.id, launchStep.id, null),
+      ).rejects.toThrow("sin worktree");
+    });
+    expect(result.current.error).toBe("sin worktree");
+    expect(result.current.stepBusyId).toBeNull();
+
+    await act(async () => {
+      await expect(result.current.finishStep(runningFeature.id, runningStep.id)).rejects.toThrow(
+        "no guarda",
+      );
+    });
+    expect(result.current.error).toBe("no guarda");
+
+    await act(async () => {
+      await expect(result.current.approveStep(reviewFeature.id, reviewStep.id)).rejects.toThrow(
+        "no guarda",
+      );
+    });
+    expect(result.current.error).toBe("no guarda");
+  });
+
+  test("aprobar el paso lo marca como done y avisa", async () => {
+    const feature = makeStartedFeature({ kind: "chore" });
+    const implement = feature.steps.find((step) => step.type === "implement")!;
+    const awaiting: Feature = {
+      ...feature,
+      steps: feature.steps.map((step) =>
+        step.id === implement.id ? { ...step, status: "awaiting-review" } : step,
+      ),
+    };
+    const gateway = fakeGateway({ list: vi.fn(async () => [awaiting]) });
+    const { result } = setup(gateway);
+    await waitFor(() => expect(result.current.features).toHaveLength(1));
+
+    await act(async () => {
+      await result.current.approveStep(feature.id, implement.id);
+    });
+    expect(result.current.notice).toBe("Paso aprobado.");
+    expect(result.current.features[0]?.steps.find((step) => step.id === implement.id)?.status).toBe(
+      "done",
+    );
+  });
+
+  test("saveArtifact añade, actualiza y exige selección", async () => {
+    const feature = makeStartedFeature();
+    const gateway = fakeGateway({
+      list: vi.fn(async () => [feature]),
+      writeArtifact: vi.fn(async (_id, name, content) => ({ name, content })),
+    });
+    const { result } = setup(gateway);
+    await waitFor(() => expect(result.current.features).toHaveLength(1));
+
+    await expect(result.current.saveArtifact("BRIEF.md", "x")).rejects.toThrow(
+      "No hay una feature seleccionada.",
+    );
+    act(() => result.current.select(feature.id));
+    await waitFor(() => expect(result.current.artifacts).toEqual([]));
+
+    await act(async () => {
+      await result.current.saveArtifact("BRIEF.md", "v1");
+    });
+    expect(result.current.artifacts).toEqual([{ name: "BRIEF.md", content: "v1" }]);
+    await act(async () => {
+      await result.current.saveArtifact("BRIEF.md", "v2");
+    });
+    expect(result.current.artifacts).toEqual([{ name: "BRIEF.md", content: "v2" }]);
+  });
+
+  test("errores al pedir preview de borrado y al borrar quedan visibles", async () => {
+    const gateway = fakeGateway({
+      deletePreview: vi
+        .fn()
+        .mockRejectedValueOnce(new Error("preview rota"))
+        .mockResolvedValueOnce(deletePreview()),
+      delete: vi.fn(async () => {
+        throw new Error("disco ocupado");
+      }),
+    });
+    const { result } = setup(gateway);
+    await waitFor(() => expect(result.current.features).toHaveLength(1));
+
+    await act(async () => {
+      await result.current.requestDelete("feat-1");
+    });
+    expect(result.current.error).toBe("preview rota");
+    expect(result.current.deletion).toBeNull();
+
+    await act(async () => {
+      await result.current.requestDelete("feat-1");
+    });
+    expect(result.current.deletion).not.toBeNull();
+
+    let resultOutcome: unknown;
+    await act(async () => {
+      resultOutcome = await result.current.confirmDelete(false);
+    });
+    expect(resultOutcome).toBeNull();
+    expect(result.current.deletion?.error).toBe("disco ocupado");
+    expect(result.current.deletion?.busy).toBe(false);
+  });
+
+  test("confirmDelete sin preview devuelve null y borrar con selección limpia la selección", async () => {
+    const feature = makeStartedFeature();
+    const gateway = fakeGateway({
+      list: vi.fn(async () => [feature]),
+      deletePreview: vi.fn(async () => deletePreview()),
+      delete: vi.fn(async () => ({
+        featureDeleted: true,
+        removedWorktrees: [],
+        removedBranches: [],
+        keptBranches: [],
+        errors: [],
+        warnings: [],
+      })),
+    });
+    const { result } = setup(gateway);
+    await waitFor(() => expect(result.current.features).toHaveLength(1));
+
+    await expect(result.current.confirmDelete(false)).resolves.toBeNull();
+
+    act(() => result.current.select(feature.id));
+    await act(async () => {
+      await result.current.requestDelete(feature.id);
+    });
+    act(() => result.current.cancelDelete());
+    expect(result.current.deletion).toBeNull();
+
+    await act(async () => {
+      await result.current.requestDelete(feature.id);
+    });
+    await act(async () => {
+      await result.current.confirmDelete(false);
+    });
+    expect(result.current.features).toHaveLength(0);
+    expect(result.current.selectedId).toBeNull();
+  });
 });
