@@ -3,6 +3,7 @@ use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 /// Salida completa de un proceso externo.
+#[derive(Debug)]
 pub struct Output {
     pub status: ExitStatus,
     pub stdout: Vec<u8>,
@@ -37,6 +38,10 @@ pub fn execute(mut command: Command, label: &str, timeout: Duration) -> Result<O
     });
 
     let started = Instant::now();
+    // La biblioteca estándar no tiene `wait_timeout` portable: se sondea con
+    // espera creciente para no despertar el hilo cada 20 ms en procesos cortos.
+    let mut wait = Duration::from_millis(1);
+    const MAX_WAIT: Duration = Duration::from_millis(20);
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -49,7 +54,8 @@ pub fn execute(mut command: Command, label: &str, timeout: Duration) -> Result<O
                         timeout.as_secs()
                     ));
                 }
-                std::thread::sleep(Duration::from_millis(20));
+                std::thread::sleep(wait);
+                wait = (wait * 2).min(MAX_WAIT);
             }
             Err(error) => {
                 let _ = child.kill();
@@ -70,4 +76,27 @@ pub fn execute(mut command: Command, label: &str, timeout: Duration) -> Result<O
         stdout,
         stderr,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn captura_stdout_stderr_y_codigo_de_salida() {
+        let mut command = Command::new("sh");
+        command.args(["-c", "printf hola; printf oops >&2; exit 3"]);
+        let output = execute(command, "sh", Duration::from_secs(5)).unwrap();
+        assert_eq!(output.status.code(), Some(3));
+        assert_eq!(output.stdout, b"hola");
+        assert_eq!(output.stderr, b"oops");
+    }
+
+    #[test]
+    fn corta_un_proceso_que_supera_el_timeout() {
+        let mut command = Command::new("sh");
+        command.args(["-c", "sleep 5"]);
+        let error = execute(command, "sleep", Duration::from_millis(50)).unwrap_err();
+        assert!(error.contains("se canceló"), "{error}");
+    }
 }
