@@ -14,6 +14,7 @@ import {
   type GoalDecisionResult,
   type GoalVerdict,
 } from "../domain/chat/goals";
+import { isInboxDelivery, type QueuedMessage } from "../domain/chat/inbox";
 import type { RawPart, RawSessionMessage } from "../domain/chat/messages";
 import {
   isSessionAssetType,
@@ -578,6 +579,29 @@ export function toPermissionRequests(payload: unknown): PermissionRequest[] {
   });
 }
 
+/** Un elemento pendiente del inbox (`session.inbox.*`), o `null` si no es un usuario válido. */
+export function toQueuedMessage(
+  payload: unknown,
+  override: { id?: string } = {},
+): QueuedMessage | null {
+  const item = record(payload);
+  if (!item || text(item.type) !== "user") return null;
+  const id = text(item.id) ?? override.id;
+  const value = text(record(item.payload)?.text);
+  const delivery = item.delivery;
+  if (!id || value === undefined || !value.trim() || !isInboxDelivery(delivery)) return null;
+  return { id, text: value, delivery };
+}
+
+/** Lista de pendientes de una sesión (`session.inbox.list`). */
+export function toQueuedMessages(payload: unknown): QueuedMessage[] {
+  const entries = Array.isArray(payload) ? payload : list(record(payload)?.data);
+  return entries.flatMap((item) => {
+    const message = toQueuedMessage(item);
+    return message ? [message] : [];
+  });
+}
+
 /** Datos de `permission.replied`: qué petición quedó resuelta. */
 export function toPermissionReply(
   payload: unknown,
@@ -881,6 +905,30 @@ export function toServerEvent(event: { type: string; data?: unknown }): ChatServ
       const assetID = text(data?.assetID);
       if (!sessionID || !assetID) return event;
       return { ...event, sessionAssetRemoved: { sessionID, assetID } };
+    }
+    case "session.inbox.enqueued": {
+      const data = record(event.data);
+      const sessionID = text(data?.sessionID);
+      const inboxID = text(data?.inboxID);
+      const item = toQueuedMessage(data?.item, { id: inboxID });
+      if (!sessionID || !inboxID || !item) return event;
+      return { ...event, inboxEnqueued: { sessionID, item } };
+    }
+    case "session.inbox.delivered":
+    case "session.inbox.cancelled": {
+      const data = record(event.data);
+      const sessionID = text(data?.sessionID);
+      const inboxID = text(data?.inboxID);
+      if (!sessionID || !inboxID) return event;
+      return { ...event, inboxRemoved: { sessionID, id: inboxID } };
+    }
+    case "session.inbox.delivery.changed": {
+      const data = record(event.data);
+      const sessionID = text(data?.sessionID);
+      const inboxID = text(data?.inboxID);
+      const delivery = data?.delivery;
+      if (!sessionID || !inboxID || !isInboxDelivery(delivery)) return event;
+      return { ...event, inboxDelivery: { sessionID, id: inboxID, delivery } };
     }
     default:
       return event;

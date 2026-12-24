@@ -169,6 +169,25 @@ function byCreated(a: ChatMessage, b: ChatMessage): number {
 }
 
 /**
+ * Sustituye el id local de un mensaje recién enviado por el id que devolvió el
+ * servidor, para que la recarga incremental lo reconcilie sin duplicarlo.
+ */
+export function replaceChatMessageId(
+  messages: ChatMessage[],
+  fromId: string,
+  toId: string,
+): ChatMessage[] {
+  if (fromId === toId) return messages;
+  const index = messages.findIndex((message) => message.id === fromId);
+  if (index === -1) return messages;
+  const next = messages.slice();
+  const current = next[index];
+  if (!current) return messages;
+  next[index] = { ...current, id: toId };
+  return next;
+}
+
+/**
  * Fusiona una página incremental con el historial visible. Sustituye por id
  * (el servidor puede reenviar un mensaje actualizado) y conserva las
  * referencias de los mensajes ya presentes para que las filas memoizadas no se

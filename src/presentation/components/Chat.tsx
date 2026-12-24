@@ -17,6 +17,7 @@ import { useCommandAction } from "../context/CommandActions";
 import { Markdown } from "./Markdown";
 import { ModelInfoCard } from "./ModelInfoCard";
 import { RequestDock } from "./RequestDock";
+import { QueuedMessages } from "./QueuedMessages";
 import { GoalChip } from "./GoalChip";
 import { GoalDialog } from "./GoalDialog";
 import { TodoPill } from "./TodoPill";
@@ -82,6 +83,9 @@ export function Chat({
     forms,
     requestError,
     requestBusy,
+    inbox,
+    inboxBusy,
+    inboxError,
     goal,
     goalError,
     decisionModel,
@@ -122,6 +126,9 @@ export function Chat({
     replyPermission,
     replyForm,
     cancelForm,
+    editInboxItem,
+    removeInboxItem,
+    changeInboxDelivery,
     saveGoal,
     pauseGoal,
     resumeGoal,
@@ -364,6 +371,15 @@ export function Chat({
 
         {error && <div className="inline-error">{error}</div>}
 
+        <QueuedMessages
+          inbox={inbox}
+          busy={inboxBusy}
+          error={inboxError}
+          onEdit={(item) => void editInboxItem(item)}
+          onRemove={(item) => void removeInboxItem(item.id)}
+          onChangeDelivery={(item, delivery) => void changeInboxDelivery(item.id, delivery)}
+        />
+
         <RequestDock
           permissions={permissions}
           forms={forms}
@@ -550,7 +566,7 @@ export function Chat({
                   />
                 </div>
 
-                {busy ? (
+                {busy && (
                   <button
                     type="button"
                     className="send-button stop"
@@ -560,17 +576,16 @@ export function Chat({
                   >
                     <StopIcon />
                   </button>
-                ) : (
-                  <button
-                    type="submit"
-                    className="send-button"
-                    title="Enviar"
-                    aria-label="Enviar"
-                    disabled={!canSend}
-                  >
-                    <ArrowUpIcon />
-                  </button>
                 )}
+                <button
+                  type="submit"
+                  className="send-button"
+                  title={busy ? "Enviar como mensaje pendiente" : "Enviar"}
+                  aria-label="Enviar"
+                  disabled={!canSend}
+                >
+                  <ArrowUpIcon />
+                </button>
               </div>
             </div>
           </div>

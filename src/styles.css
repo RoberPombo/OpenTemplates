@@ -4463,6 +4463,70 @@ p {
   }
 }
 
+/* Mensajes pendientes del inbox */
+
+.queued-messages {
+  width: min(860px, calc(100% - 48px));
+  margin: 0 auto 8px;
+}
+
+.queued-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.queued-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 7px 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface-hover);
+  font-size: 0.75rem;
+}
+
+.queued-badge {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  color: var(--text-soft);
+  font-size: 0.5938rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.queued-badge.steer {
+  border-color: color-mix(in srgb, var(--info) 40%, transparent);
+  color: var(--info-text);
+}
+
+.queued-text {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  color: var(--text-soft);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.queued-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 2px;
+}
+
+.queued-error {
+  margin: 5px 2px 0;
+  color: var(--danger-text);
+  font-size: 0.7188rem;
+}
+
 /* Dock de permisos y preguntas del agente */
 
 .request-dock {

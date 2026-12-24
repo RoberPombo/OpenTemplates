@@ -15,6 +15,8 @@ import {
   toMcpServerStatuses,
   toPermissionRequest,
   toPermissionRequests,
+  toQueuedMessage,
+  toQueuedMessages,
   toRawSessionSummaries,
   toServerEvent,
   toSessionAsset,
@@ -1010,6 +1012,98 @@ describe("assets de sesión (session.asset)", () => {
     expect(
       toServerEvent({ type: "session.asset.removed", data: { sessionID: "s1" } })
         .sessionAssetRemoved,
+    ).toBeUndefined();
+  });
+});
+
+describe("toQueuedMessages y eventos de session.inbox", () => {
+  const item = {
+    id: "msg_1",
+    sessionID: "s1",
+    type: "user",
+    delivery: "steer",
+    payload: { text: "sigue con esto" },
+    time: { created: 10 },
+  };
+
+  test("mapea los pendientes de usuario y descarta lo inválido", () => {
+    expect(
+      toQueuedMessages([
+        item,
+        { ...item, id: "msg_2", delivery: "queue", payload: { text: "en cola" } },
+        { ...item, id: "msg_3", type: "compaction", payload: {} },
+        { ...item, id: "msg_4", delivery: "otra" },
+        { ...item, id: "msg_5", payload: { text: "   " } },
+        { ...item, id: undefined },
+        null,
+      ]),
+    ).toEqual([
+      { id: "msg_1", text: "sigue con esto", delivery: "steer" },
+      { id: "msg_2", text: "en cola", delivery: "queue" },
+    ]);
+
+    expect(toQueuedMessage({ ...item, type: "synthetic" })).toBeNull();
+    expect(toQueuedMessage(null)).toBeNull();
+    expect(toQueuedMessages(null)).toEqual([]);
+  });
+
+  test("recibe el item de enqueued con el inboxID del evento", () => {
+    const event = toServerEvent({
+      type: "session.inbox.enqueued",
+      data: {
+        sessionID: "s1",
+        inboxID: "msg_9",
+        item: {
+          type: "user",
+          delivery: "steer",
+          payload: { text: "mensaje" },
+        },
+      },
+    });
+    expect(event.inboxEnqueued).toEqual({
+      sessionID: "s1",
+      item: { id: "msg_9", text: "mensaje", delivery: "steer" },
+    });
+
+    expect(
+      toServerEvent({
+        type: "session.inbox.enqueued",
+        data: { sessionID: "s1", inboxID: "msg_9", item: { type: "user" } },
+      }).inboxEnqueued,
+    ).toBeUndefined();
+  });
+
+  test("delivered, cancelled y delivery.changed se estrechan con sessionID", () => {
+    const delivered = toServerEvent({
+      type: "session.inbox.delivered",
+      data: { sessionID: "s1", inboxID: "msg_9" },
+    });
+    expect(delivered.inboxRemoved).toEqual({ sessionID: "s1", id: "msg_9" });
+
+    const cancelled = toServerEvent({
+      type: "session.inbox.cancelled",
+      data: { sessionID: "s1", inboxID: "msg_9" },
+    });
+    expect(cancelled.inboxRemoved).toEqual({ sessionID: "s1", id: "msg_9" });
+
+    const changed = toServerEvent({
+      type: "session.inbox.delivery.changed",
+      data: { sessionID: "s1", inboxID: "msg_9", delivery: "queue" },
+    });
+    expect(changed.inboxDelivery).toEqual({
+      sessionID: "s1",
+      id: "msg_9",
+      delivery: "queue",
+    });
+
+    expect(
+      toServerEvent({ type: "session.inbox.delivered", data: { sessionID: "s1" } }).inboxRemoved,
+    ).toBeUndefined();
+    expect(
+      toServerEvent({
+        type: "session.inbox.delivery.changed",
+        data: { sessionID: "s1", inboxID: "msg_9", delivery: "otra" },
+      }).inboxDelivery,
     ).toBeUndefined();
   });
 });

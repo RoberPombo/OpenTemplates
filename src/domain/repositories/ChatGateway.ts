@@ -13,6 +13,7 @@ import type { ChatCommand, ChatSkill } from "../chat/commands";
 import type { SessionContextRaw, SessionContextUsage } from "../chat/context";
 import type { AgentForm, FormAnswer } from "../chat/forms";
 import type { GoalDecisionRequest, GoalDecisionResult } from "../chat/goals";
+import type { InboxDelivery, QueuedMessage } from "../chat/inbox";
 import type { SessionLogLine } from "../chat/logs";
 import type { SessionAsset, SessionAssetListInput, SessionAssetPage } from "../chat/media";
 import type { RawSessionMessage } from "../chat/messages";
@@ -106,6 +107,9 @@ export type ChatServerEvent = ChatGatewayEvent & {
   mcp?: { server: string };
   sessionAsset?: { action: "added" | "updated"; asset: SessionAsset };
   sessionAssetRemoved?: { sessionID: string; assetID: string };
+  inboxEnqueued?: { sessionID: string; item: QueuedMessage };
+  inboxRemoved?: { sessionID: string; id: string };
+  inboxDelivery?: { sessionID: string; id: string; delivery: InboxDelivery };
 };
 
 export interface ChatGateway {
@@ -154,12 +158,18 @@ export interface ChatGateway {
       location: ServerLocation;
     }): Promise<unknown>;
     fork(input: { sessionID: string; before?: string }): Promise<{ id: string }>;
-    prompt(input: { sessionID: string; text: string; skills?: { id: string }[] }): Promise<unknown>;
+    prompt(input: {
+      sessionID: string;
+      text: string;
+      skills?: { id: string }[];
+      delivery?: InboxDelivery;
+    }): Promise<unknown>;
     command(input: {
       sessionID: string;
       name: string;
       text: string;
       skills?: { id: string }[];
+      delivery?: InboxDelivery;
     }): Promise<unknown>;
     interrupt(input: { sessionID: string }): Promise<unknown>;
     switchModel(input: {
@@ -249,6 +259,16 @@ export interface ChatGateway {
       message?: string;
     }): Promise<unknown>;
   };
+  /** Mensajes pendientes del agente (`session.inbox.*`, opencode 2.6+). */
+  inbox: {
+    list(input: { sessionID: string }): Promise<unknown>;
+    cancel(input: { sessionID: string; inboxID: string }): Promise<unknown>;
+    update(input: {
+      sessionID: string;
+      inboxID: string;
+      delivery: InboxDelivery;
+    }): Promise<unknown>;
+  };
   form: {
     list(input: { sessionID: string }): Promise<{ data: unknown[] }>;
     reply(input: { sessionID: string; formID: string; answer: FormAnswer }): Promise<unknown>;
@@ -280,10 +300,26 @@ export interface ChatGateway {
 export interface ChatServer extends ChatGateway {
   session: Omit<
     ChatGateway["session"],
-    "list" | "diff" | "stats" | "export" | "import" | "get" | "contextUsage" | "contextRaw" | "log"
+    | "list"
+    | "diff"
+    | "stats"
+    | "export"
+    | "import"
+    | "get"
+    | "prompt"
+    | "contextUsage"
+    | "contextRaw"
+    | "log"
   > & {
     get(input: { sessionID: string }): Promise<SessionRunInfo | null>;
     log(input: SessionLogStreamInput): AsyncIterable<SessionLogLine>;
+    /** Respuesta del servidor con el mensaje admitido en su inbox. */
+    prompt(input: {
+      sessionID: string;
+      text: string;
+      skills?: { id: string }[];
+      delivery?: InboxDelivery;
+    }): Promise<QueuedMessage | null>;
     list(input: {
       directory: string;
       limit?: number;
@@ -376,6 +412,9 @@ export interface ChatServer extends ChatGateway {
   };
   permission: Omit<ChatGateway["permission"], "list"> & {
     list(input: { sessionID: string }): Promise<{ data: PermissionRequest[] }>;
+  };
+  inbox: Omit<ChatGateway["inbox"], "list"> & {
+    list(input: { sessionID: string }): Promise<QueuedMessage[]>;
   };
   form: Omit<ChatGateway["form"], "list"> & {
     list(input: { sessionID: string }): Promise<{ data: AgentForm[] }>;

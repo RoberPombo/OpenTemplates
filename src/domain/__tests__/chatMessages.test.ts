@@ -2,6 +2,7 @@
 import { describe, expect, test } from "vitest";
 import {
   mergeChatMessages,
+  replaceChatMessageId,
   toChatMessages,
   toToolActivity,
   toolDetail,
@@ -234,6 +235,31 @@ describe("toChatMessages", () => {
     expect(mapped.agent).toBeUndefined();
     expect(mapped.model).toBeUndefined();
     expect(mapped.completed).toBeUndefined();
+  });
+});
+
+describe("replaceChatMessageId", () => {
+  const item = (id: string, created: number, text: string) => ({
+    id,
+    role: "user" as const,
+    text,
+    reasoning: "",
+    tools: [],
+    created,
+  });
+
+  test("cambia el id local por el del servidor sin mutar la lista", () => {
+    const current = [item("local-1", 100, "hola"), item("a1", 200, "respuesta")];
+    const replaced = replaceChatMessageId(current, "local-1", "srv-1");
+    expect(replaced.map((entry) => entry.id)).toEqual(["srv-1", "a1"]);
+    expect(replaced[0]?.text).toBe("hola");
+    expect(current[0]?.id).toBe("local-1");
+  });
+
+  test("devuelve la misma referencia si no encuentra el id o ya coincide", () => {
+    const current = [item("local-1", 100, "hola")];
+    expect(replaceChatMessageId(current, "otro", "srv-1")).toBe(current);
+    expect(replaceChatMessageId(current, "local-1", "local-1")).toBe(current);
   });
 });
 

@@ -21,6 +21,8 @@ import {
   toGoalDecisionResult,
   toMcpServerStatuses,
   toPermissionRequests,
+  toQueuedMessage,
+  toQueuedMessages,
   toRawSessionSummaries,
   toServerEvent,
   toSessionAssetList,
@@ -63,7 +65,7 @@ export function createChatGateway(server: ServerInfo): ChatServer {
       stats: async (input) => ({
         data: toWorkspaceStats(await sdk.session.stats(input)),
       }),
-      prompt: (input) => sdk.session.prompt(input),
+      prompt: async (input) => toQueuedMessage(await sdk.session.prompt(input)),
       command: (input) => sdk.session.command(input),
       interrupt: (input) => sdk.session.interrupt(input),
       switchModel: (input) => sdk.session.switchModel(input),
@@ -205,6 +207,11 @@ export function createChatGateway(server: ServerInfo): ChatServer {
         data: toPermissionRequests(await sdk.permission.list(input)),
       }),
       reply: (input) => sdk.permission.reply(input),
+    },
+    inbox: {
+      list: async (input) => toQueuedMessages(await sdk.session.inbox.list(input)),
+      cancel: (input) => sdk.session.inbox.cancel(input),
+      update: (input) => sdk.session.inbox.update(input),
     },
     form: {
       list: async (input) => ({
