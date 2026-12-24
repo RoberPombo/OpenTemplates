@@ -2,7 +2,7 @@
  * Mapeo de mensajes del servidor opencode al modelo de chat de la UI.
  * Contrato estructural en la frontera: el payload crudo se tipa aquí, sin `any`.
  */
-import { toAgentTodos, type AgentTodo } from "./todos";
+import { toAgentTodos, type AgentTodo } from "./agentTodos";
 
 export type ToolStatus = "running" | "completed" | "error";
 
