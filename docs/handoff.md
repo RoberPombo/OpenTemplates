@@ -6,13 +6,14 @@ agrupa la configuración que opencode carga al arrancar (MCPs, skills, plugins e
 instrucciones) y sirve a todos los workspaces que producen la misma huella; los
 perfiles definen esa configuración por sesión.
 
-Última actualización: 2026-12-24, rama `feature/logs-sesion`: visor de logs de
-sesión con `experimental.session.log`. En `develop` la entrega anterior es
-`@opencode/client` 2.6.7 y la exportación Markdown (`0060956`); antes, el editor
-de perfiles con pestañas y catálogo integrado. La verificación manual anterior
-está en **PASS** (V-WAY, V-SEL, V-ARCH, V-PROF, V-KEY, V-TODO, V-GH-01,
-V-FEAT-01, V-GH-02, V-GC-01 y V-RACE-01); V-SUSP-01 y los logs contra
-opencode 2.6.x quedan como escenarios manuales nuevos. Versión `0.2.2`.
+Última actualización: 2026-12-24: visor de logs de sesión
+(`experimental.session.log`) y caché condicional ETag/304 en los GET de
+catálogos. En `develop` la entrega anterior es `@opencode/client` 2.6.7 y la
+exportación Markdown (`0060956`); antes, el editor de perfiles con pestañas y
+catálogo integrado. La verificación manual anterior está en **PASS** (V-WAY,
+V-SEL, V-ARCH, V-PROF, V-KEY, V-TODO, V-GH-01, V-FEAT-01, V-GH-02, V-GC-01 y
+V-RACE-01); V-SUSP-01, los logs y el ETag/304 contra opencode 2.6.x quedan como
+escenarios manuales nuevos. Versión `0.2.2`.
 
 Este documento contiene **solo lo vigente**. La cronología de entregas está en
 [`historial-entregas.md`](historial-entregas.md); el cierre del plan de paridad y
@@ -174,6 +175,19 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
   `experimental.full_codemode` por workspace para meterlas en `execute`. Falta
   verificarlo en una sesión real con una part `execute`; plan y evidencia en
   [`analisis-code-mode-2026-12-06.md`](analisis-code-mode-2026-12-06.md).
+
+### Caché condicional de catálogos
+
+- `createChatGateway` envuelve `fetch` con `createCatalogEtagFetch` para los GET
+  de `/api/config`, `/api/config/shell`, `/api/model`, `/api/provider`,
+  `/api/agent`, `/api/skill`, `/api/project` y `/api/location`. La caché en
+  memoria (64 entradas, desalojo de la más antigua) se separa por URL y
+  credenciales, guarda cuerpo + ETag + cabeceras relevantes y reenvía
+  `If-None-Match`; ante un 304 reconstruye una `Response` 200 con el cuerpo
+  cacheado.
+- No cachea errores, respuestas sin ETag, streams (`/api/event`), peticiones
+  no-GET, otros orígenes ni credenciales distintas. Pendiente de verificación
+  manual contra `opencode serve` 2.6.x (la máquina tiene v2.4.5).
 
 ### Inspector, git y PR
 
@@ -449,16 +463,16 @@ cargo test --locked
 cargo clippy --all-targets --locked -- -D warnings
 ```
 
-Última puerta registrada (2026-12-24, `feature/logs-sesion`):
-`pnpm check` 1058 tests en 117 ficheros, `pnpm build` correcto con chunk inicial
-**421,36 kB (122,49 kB gzip) / 515 kB** y `pnpm check:bundle` en verde. Sin
-cambios en Rust en esta entrega; la última puerta de Rust fue `cargo test
---locked` 188 pasan + 3 ignorados y `cargo clippy --all-targets --locked -- -D
-warnings` limpio. `pnpm audit` y `cargo audit` sin vulnerabilidades (4 crates
-*unmaintained* sin fix); `pnpm analyze` se comprobó en el mantenimiento del
-2026-11-30 con `rollup-plugin-visualizer` 7.3.0. Los escenarios que necesitan
-GUI y servicios reales no están cubiertos por esa puerta: van al checklist
-manual, incluido V-SUSP-01 y los logs con opencode 2.6.x.
+Última puerta registrada (2026-12-24):
+`pnpm check` y `pnpm build` en verde con `pnpm check:bundle` dentro del
+presupuesto. Sin cambios en Rust en estas entregas; la última puerta de Rust fue
+`cargo test --locked` 188 pasan + 3 ignorados y `cargo clippy --all-targets
+--locked -- -D warnings` limpio. `pnpm audit` y `cargo audit` sin
+vulnerabilidades (4 crates *unmaintained* sin fix); `pnpm analyze` se comprobó
+en el mantenimiento del 2026-11-30 con `rollup-plugin-visualizer` 7.3.0. Los
+escenarios que necesitan GUI y servicios reales no están cubiertos por esa
+puerta: van al checklist manual, incluido V-SUSP-01, los logs y el ETag/304 con
+opencode 2.6.x (la máquina tiene v2.4.5).
 
 ### Verificación manual cerrada (2026-12-02)
 

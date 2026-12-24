@@ -1686,3 +1686,28 @@ de opencode 2.6; sin release.
   verde. Sin cambios en Rust.
 - **Pendiente**: validar el visor contra `opencode serve` 2.6.x real
   (`experimental.session.log` con `follow` y `after`); la máquina tiene v2.4.5.
+
+## Caché condicional ETag/304 en catálogos (2026-12-24)
+
+Rama `feature/etag-catalogos` desde `develop` (`0060956`)
+([PR #169](https://github.com/RoberPombo/OpenTemplates/pull/169)). Sin release.
+
+- **Envoltorio de fetch**: `createCatalogEtagFetch` en
+  `src/data/catalogEtagFetch.ts`, conectado en `createChatGateway`. Cachea en
+  memoria (64 entradas, desalojo FIFO/LRU simple) los GET de `/api/config`,
+  `/api/config/shell`, `/api/model`, `/api/provider`, `/api/agent`, `/api/skill`,
+  `/api/project` y `/api/location`. La clave separa por URL y credenciales;
+  guarda cuerpo + ETag + cabeceras relevantes, reenvía `If-None-Match` y ante un
+  304 reconstruye una `Response` 200 con el cuerpo cacheado.
+- **No cachea**: errores, respuestas sin ETag, streams (`/api/event`), peticiones
+  no-GET, rutas no permitidas, otros orígenes ni credenciales distintas. Si un
+  200 cambia de cuerpo/ETag, actualiza la entrada; si viene sin ETag, la invalida.
+- **Tests**: 9 unitarios del envoltorio con `fetch` falso (200+ETag, 304, cambio
+  de cuerpo/ETag, sin ETag, error, no-GET/ruta no permitida, límite de entradas,
+  `/api/event`, auth/origen y `Request`) y 1 de integración del gateway con el
+  SDK y `fetch` global falso.
+- **Gate**: `pnpm check` 1042 tests en 115 ficheros; `pnpm build` con chunk
+  inicial **418,55 kB (121,79 kB gzip) / 515**; `pnpm check:bundle` dentro del
+  presupuesto. Sin cambios en Rust.
+- **Pendiente**: verificación manual del 304 con `opencode serve` 2.6.x (la
+  máquina tiene v2.4.5).
