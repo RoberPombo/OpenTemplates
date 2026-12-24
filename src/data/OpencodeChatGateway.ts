@@ -22,6 +22,8 @@ import {
   toPermissionRequests,
   toRawSessionSummaries,
   toServerEvent,
+  toSessionContextRaw,
+  toSessionContextUsage,
   toSessionMessages,
   toSessionTransfer,
   toUsageLimits,
@@ -81,6 +83,23 @@ export function createChatGateway(server: ServerInfo): ChatServer {
           input as unknown as Parameters<typeof sdk.session.import>[0],
         );
         return { id: session.id };
+      },
+      // Los endpoints de contexto son experimentales y solo existen en
+      // servidores 2.6+; si fallan (404, método ausente) el inspector sigue
+      // funcionando sin desglose.
+      contextUsage: async (input) => {
+        try {
+          return toSessionContextUsage(await sdk.experimental.session.contextUsage(input));
+        } catch {
+          return null;
+        }
+      },
+      contextRaw: async (input) => {
+        try {
+          return toSessionContextRaw(await sdk.experimental.session.contextRaw(input));
+        } catch {
+          return null;
+        }
       },
       fork: (input) => sdk.session.fork(input),
       list: async (input) => ({

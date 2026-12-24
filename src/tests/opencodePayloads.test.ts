@@ -17,6 +17,8 @@ import {
   toPermissionRequests,
   toRawSessionSummaries,
   toServerEvent,
+  toSessionContextRaw,
+  toSessionContextUsage,
   toSessionMessages,
   toSessionTransfer,
   toTerminalInfo,
@@ -760,5 +762,70 @@ describe("toRawSessionSummaries", () => {
     const metadata = { "opentemplates.profile": { id: "backend", name: "Backend" } };
     const [session] = toRawSessionSummaries([{ id: "s1", title: "Chat", metadata }]);
     expect(session?.metadata).toEqual(metadata);
+  });
+});
+
+describe("contexto de sesión", () => {
+  test("estrecha `contextUsage` con ventana, buckets, caché y compactaciones", () => {
+    const usage = toSessionContextUsage({
+      sessionID: "s1",
+      throughSeq: 9,
+      compacted: false,
+      compactionCount: 1,
+      estimatedTotal: 12_000,
+      window: {
+        measured: 12_000,
+        limit: 200_000,
+        compactionTrigger: 160_000,
+        lastOutput: 0,
+        lastReasoning: 0,
+      },
+      cache: {
+        last: { input: 1, cacheRead: 2, cacheWrite: 3 },
+        session: { input: 4, cacheRead: 5, cacheWrite: 6 },
+        misses: 0,
+      },
+      media: { count: 0, bytes: 0 },
+      prompt: { source: "live", system: [], tools: [] },
+      buckets: [{ id: "files", tokens: 12_000, count: 1, items: [] }],
+      steps: [],
+    });
+
+    expect(usage?.window).toMatchObject({ measured: 12_000, limit: 200_000 });
+    expect(usage?.buckets[0]).toMatchObject({ id: "files", tokens: 12_000 });
+    expect(usage?.cache.session.cacheRead).toBe(5);
+    expect(usage?.compactionCount).toBe(1);
+  });
+
+  test("estrecha `contextRaw` y degrada payloads inválidos a null", () => {
+    const raw = toSessionContextRaw({
+      sessionID: "s1",
+      throughSeq: 9,
+      source: "live",
+      measuredPrompt: 12_000,
+      parts: [
+        {
+          index: 0,
+          slot: "messages",
+          wire: "messages",
+          role: "assistant",
+          category: "chat",
+          title: "Respuesta",
+          chars: 5,
+          tokens: 2,
+          offsetTokens: 10,
+          text: "Hola.",
+        },
+      ],
+    });
+
+    expect(raw?.parts[0]).toMatchObject({
+      slot: "messages",
+      role: "assistant",
+      title: "Respuesta",
+      text: "Hola.",
+    });
+    expect(toSessionContextUsage(null)).toBeNull();
+    expect(toSessionContextRaw("nope")).toBeNull();
   });
 });

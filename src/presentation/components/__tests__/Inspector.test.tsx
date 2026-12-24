@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Inspector } from "../Inspector";
+import { Inspector, type InspectorTab } from "../Inspector";
 import { AppProvider } from "../../context/AppContext";
 import { CompositionRoot } from "../../../CompositionRoot";
 import type { ChatServer } from "../../../domain/repositories/ChatGateway";
@@ -9,7 +9,13 @@ import { prefKeys } from "../../../domain/repositories/Preferences";
 import type { UsageLimits, WorkspaceStats } from "../../../domain/chat/usage";
 import type { McpServerStatus } from "../../../domain/chat/mcp";
 import type { ResourceUsage, ServerInfo, Workspace } from "../../../types";
-import { makeFakeClient, makeNotificationGateway, makeWorkspace } from "../../../tests/fakes";
+import {
+  makeContextRaw,
+  makeContextUsage,
+  makeFakeClient,
+  makeNotificationGateway,
+  makeWorkspace,
+} from "../../../tests/fakes";
 
 // Caracterización del Inspector con el puerto opencode y los puertos del
 // CompositionRoot inyectados como fakes: sesión, proyecto, uso y toggles.
@@ -110,6 +116,11 @@ function setup(
     stats?: WorkspaceStats | null;
     notifications?: ReturnType<typeof makeNotificationGateway>;
     mcpServers?: McpServerStatus[];
+    tab?: InspectorTab;
+    contextUsage?: ReturnType<typeof makeContextUsage> | null;
+    contextRaw?: ReturnType<typeof makeContextRaw> | null;
+    contextUsageError?: unknown;
+    contextRawError?: unknown;
   } = {},
 ) {
   const setDisabled = vi.fn(
@@ -140,6 +151,10 @@ function setup(
     mcpServers: options.mcpServers ?? [{ name: "mcp-a", state: "connected" }],
     vcsStatus,
     usageLimits,
+    contextUsage: options.contextUsage,
+    contextRaw: options.contextRaw,
+    contextUsageError: options.contextUsageError,
+    contextRawError: options.contextRawError,
   });
   const client = fakeClient as unknown as ChatServer;
   const view = render(
@@ -149,6 +164,7 @@ function setup(
         client={client}
         server={server}
         sessionId={sessionId}
+        tab={options.tab}
         onUpdated={onUpdated}
       />
     </AppProvider>,
@@ -379,5 +395,116 @@ describe("Inspector — consumo del workspace", () => {
     } finally {
       focus.mockRestore();
     }
+  });
+});
+
+describe("Inspector — pestaña Contexto", () => {
+  test("pinta ventana, trigger, aviso, buckets, caché y compactaciones", async () => {
+    const base = makeContextUsage();
+    const usage = makeContextUsage({
+      window: { ...base.window, measured: 150_000 },
+      compactionCount: 3,
+    });
+    setup(workspaceWithSources(), "s1", { tab: "contexto", contextUsage: usage });
+
+    expect(await screen.findByText("150.0k / 200.0k")).toBeInTheDocument();
+    // Coincide el uso de la ventana (150k/200k) y el acierto de caché (30k/40k).
+    expect(screen.getAllByText("75.0%")).toHaveLength(2);
+    expect(screen.getByText("Trigger de compactación")).toBeInTheDocument();
+    expect(screen.getByText("Cerca del trigger de compactación.")).toBeInTheDocument();
+    expect(screen.getByRole("meter", { name: "Ventana de contexto" })).toHaveValue(75);
+    expect(screen.getByText("Ficheros")).toBeInTheDocument();
+    expect(screen.getByText("12.0k")).toBeInTheDocument();
+    expect(screen.getByText("Caché")).toBeInTheDocument();
+    expect(screen.getByText("Acierto (última)")).toBeInTheDocument();
+    expect(screen.getByText("Compactaciones")).toBeInTheDocument();
+    expect(screen.getByText("3")).toBeInTheDocument();
+  });
+
+  test("avisa cuando se alcanza el trigger de compactación", async () => {
+    const base = makeContextUsage();
+    setup(workspaceWithSources(), "s1", {
+      tab: "contexto",
+      contextUsage: makeContextUsage({
+        window: { ...base.window, measured: 165_000 },
+      }),
+    });
+
+    expect(await screen.findByText("Se alcanzó el trigger de compactación.")).toBeInTheDocument();
+    expect(screen.queryByText("Cerca del trigger de compactación.")).not.toBeInTheDocument();
+  });
+
+  test("el prompt crudo es opt-in, se agrupa por slot/rol y recorta textos enormes", async () => {
+    const user = userEvent.setup();
+    const long = "x".repeat(2500);
+    const raw = makeContextRaw({
+      parts: [
+        {
+          index: 0,
+          slot: "system",
+          wire: "system",
+          role: "system",
+          category: "baseline",
+          title: "Sistema",
+          chars: 2500,
+          tokens: 10,
+          offsetTokens: 0,
+          text: long,
+        },
+        {
+          index: 1,
+          slot: "messages",
+          wire: "messages",
+          role: "user",
+          category: "chat",
+          title: "Petición",
+          chars: 5,
+          tokens: 2,
+          offsetTokens: 10,
+          text: "Hola.",
+        },
+      ],
+    });
+    const { client } = setup(workspaceWithSources(), "s1", { tab: "contexto", contextRaw: raw });
+
+    expect(client.session.contextRaw).not.toHaveBeenCalled();
+    await user.click(await screen.findByRole("button", { name: "Mostrar prompt crudo" }));
+
+    await waitFor(() =>
+      expect(client.session.contextRaw).toHaveBeenCalledWith({
+        sessionID: "s1",
+        includePrompt: true,
+      }),
+    );
+    expect(await screen.findByText("Sistema · Sistema")).toBeInTheDocument();
+    expect(screen.getByText("Mensajes · Usuario")).toBeInTheDocument();
+
+    await user.click(screen.getByText("Sistema"));
+    expect(await screen.findByText(/recortado: 2,500 caracteres en total/)).toBeInTheDocument();
+    expect(screen.getByText(/x{2000}/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Ocultar prompt crudo" }));
+    expect(screen.queryByText("Sistema · Sistema")).not.toBeInTheDocument();
+  });
+
+  test("sin sesión no pide contexto", async () => {
+    const { client } = setup(workspaceWithSources(), null, { tab: "contexto" });
+
+    expect(
+      await screen.findByText("Abre una sesión para ver su ventana de contexto."),
+    ).toBeInTheDocument();
+    expect(client.session.contextUsage).not.toHaveBeenCalled();
+  });
+
+  test("si el servidor no expone el endpoint la pestaña sigue funcionando", async () => {
+    setup(workspaceWithSources(), "s1", {
+      tab: "contexto",
+      contextUsageError: new Error("Not Found"),
+      contextRawError: new Error("Not Found"),
+    });
+
+    expect(await screen.findByText(/Sin desglose de contexto/)).toBeInTheDocument();
+    expect(screen.getByText("Not Found")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Mostrar prompt crudo" })).toBeInTheDocument();
   });
 });

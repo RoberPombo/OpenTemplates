@@ -1625,3 +1625,29 @@ Rama `feature/opencode-2-6-novedades` desde `develop`. Sin release.
   limpio. `cargo fmt --check` sigue señalando `git.rs` (ajeno a este cambio).
   Pendiente: prueba manual contra `opencode serve` v2.6.x (la máquina tiene
   v2.4.5).
+
+## Inspector de contexto de sesión (2026-12-24)
+
+Rama `feature/contexto-inspector` desde `develop` `0060956`. T1 de la fase 2 de
+opencode 2.6.
+
+- **Dominio** (`src/domain/chat/context.ts`): tipos estructurales de
+  `SessionContextUsageInfo` y `SessionContextUsageRawInfo`, normalización
+  tolerante, ratios de ventana/trigger/caché, aviso de compactación cercana,
+  etiquetas de buckets y de slot/rol, agrupación del prompt crudo y recorte de
+  textos a 2.000 caracteres.
+- **Puerto y adaptador**: `session.contextUsage` y `session.contextRaw` en
+  `ChatGateway`/`ChatServer`; `OpencodeChatGateway` estrecha en
+  `opencodePayloads` y degrada a `null` si el endpoint no existe o falla.
+- **UI**: nueva pestaña «Contexto» en el riel derecho (Resumen, Contexto,
+  Cambios, Ficheros, Terminal y Vista) con barra medido/límite y marca del
+  trigger, aviso cerca/al alcanzar el trigger, buckets legibles con top items,
+  caché, compactaciones, pasos y media; prompt crudo opt-in agrupado por
+  slot/rol y recortado. El hook lo pide solo con la pestaña activa y el crudo
+  bajo demanda.
+- **Tests**: dominio, payloads, hook, Inspector, WorkspaceView y fake con
+  payloads válidos por defecto.
+- **Gate**: `pnpm check` 1049 tests en 114 ficheros; `pnpm build` con chunk
+  inicial **421,38 kB (122,62 kB gzip) / 515**; `pnpm check:bundle` dentro del
+  presupuesto. Sin cambios en Rust. Pendiente: verificación manual contra
+  `opencode serve` v2.6.x (la máquina tiene v2.4.5).

@@ -176,11 +176,15 @@ describe("WorkspaceView — panel de cambios", () => {
     expect(store.get("opentemplates:panel-tab:w1")).toBe("cambios");
   });
 
-  test("el riel cambia entre resumen, cambios y ficheros", async () => {
+  test("el riel cambia entre resumen, contexto, cambios y ficheros", async () => {
     const user = userEvent.setup();
-    const { client } = setup();
+    const { client, store } = setup();
     await user.click(screen.getByRole("button", { name: "Resumen" }));
     expect(await screen.findByLabelText("Panel: Resumen")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Contexto" }));
+    expect(await screen.findByLabelText("Panel: Contexto")).toBeInTheDocument();
+    await waitFor(() => expect(client.session.contextUsage).toHaveBeenCalled());
+    expect(store.get("opentemplates:panel-tab:w1")).toBe("contexto");
     await user.click(screen.getByRole("button", { name: "Ficheros" }));
     expect(await screen.findByLabelText("Panel: Ficheros")).toBeInTheDocument();
     await waitFor(() => expect(client.file.list).toHaveBeenCalled());

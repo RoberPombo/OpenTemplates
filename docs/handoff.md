@@ -177,11 +177,19 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
 ### Inspector, git y PR
 
 - Inspector y paneles del workspace en un riel vertical a la derecha: Resumen,
-  Cambios, Ficheros, Terminal y Vista. Un único panel abierto a la izquierda del
-  riel; terminal y vista ya no se abren como docks inferiores. La terminal se
-  autoinicia al abrir su panel si no hay ninguna viva.
+  Contexto, Cambios, Ficheros, Terminal y Vista. Un único panel abierto a la
+  izquierda del riel; terminal y vista ya no se abren como docks inferiores. La
+  terminal se autoinicia al abrir su panel si no hay ninguna viva.
 - Inspector con pestañas de consumo (`session.stats`, rangos, desglose por modelo
   y presupuesto), estado de git, diff, ficheros, MCPs y recursos.
+- **Contexto de sesión**: pestaña «Contexto» con
+  `experimental.session.contextUsage` (ventana medido/límite, marca del trigger
+  de compactación, aviso al acercarse o alcanzarlo, buckets con top items,
+  caché, compactaciones, pasos y media) y, bajo demanda, el prompt crudo con
+  `experimental.session.contextRaw` agrupado por slot/rol y con los textos
+  recortados a 2.000 caracteres. Si el servidor no expone el endpoint (antiguo o
+  error), el inspector muestra el aviso y sigue funcionando. Pendiente de
+  verificación manual contra `opencode serve` 2.6.x (la máquina tiene v2.4.5).
 - Flujo git sobre el panel de cambios: stage selectivo, commit asistido (mensaje
   generado del diff staged), push y tarjeta de PR con `gh`. La tarjeta permite
   editar base, título, cuerpo y borrador, ver checks, revisiones y comentarios, y
@@ -408,7 +416,10 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
    persona»).
 3. **Verificación manual de la suspensión** (V-SUSP-01) y, si se pide, GC
    automático. La suspensión está entregada; el GC sigue siendo manual.
-4. **Huecos de producto conscientes**: OAuth de MCPs remotos desde la UI, logs
+4. **Verificación manual del inspector de contexto** contra `opencode serve`
+   2.6.x: `contextUsage` y `contextRaw` con sesión real; la máquina tiene v2.4.5
+   y la entrega solo se verificó con tests y fakes.
+5. **Huecos de producto conscientes**: OAuth de MCPs remotos desde la UI, logs
    en la UI y empaquetar opencode como sidecar. Los catálogos entregan skills con
    fuentes Git, MCPs con fuentes JSON e instalación `none`/`token`, y plugins con
    fuentes JSON e instalación de package specs. No se añade catálogo por API HTTP.
