@@ -137,7 +137,7 @@ pub(crate) fn delete_feature_inner(
         }
         previous
     };
-    if let Err(err) = state.save() {
+    if let Err(err) = state.save_features() {
         let mut features = state.features.lock().map_err(|_| "estado bloqueado")?;
         *features = previous;
         return Err(format!(
@@ -180,7 +180,7 @@ pub fn provision_feature(
             None => features.push(feature.clone()),
         }
     }
-    state.save()?;
+    state.save_features()?;
     Ok(FeatureProvisionOutcome {
         feature,
         worktrees,

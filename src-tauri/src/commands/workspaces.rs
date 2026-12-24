@@ -357,7 +357,7 @@ pub fn update_workspace(
     let mut outcome = outcome(workspace, materialized);
     warnings.append(&mut outcome.warnings);
     outcome.warnings = warnings;
-    state.save()?;
+    state.save_workspaces()?;
     Ok(outcome)
 }
 
@@ -389,7 +389,7 @@ pub fn set_workspace_disabled(
     let workspace_dir = ensure_workspace_dir(&state.data_dir, &id);
     let (workspace, materialized) = materialize_and_remember(&state, &workspace, &workspace_dir)?;
     let outcome = outcome(workspace, materialized);
-    state.save()?;
+    state.save_workspaces()?;
     Ok(outcome)
 }
 
@@ -466,7 +466,7 @@ pub fn reapply_profile(state: State<'_, AppState>, id: String) -> Result<ConfigO
     let mut outcome = outcome(refreshed, materialized);
     warnings.append(&mut outcome.warnings);
     outcome.warnings = warnings;
-    state.save()?;
+    state.save_workspaces()?;
     Ok(outcome)
 }
 
@@ -557,7 +557,7 @@ pub async fn update_workspace_profile(
     let mut outcome = outcome(refreshed, materialized);
     warnings.append(&mut outcome.warnings);
     outcome.warnings = warnings;
-    state.save()?;
+    state.save_workspaces()?;
 
     if was_running {
         runner::stop_owner(state.clone(), Owner::Workspace(id.clone())).await?;
@@ -606,7 +606,7 @@ pub fn save_worktree_md(
         "Las instrucciones del worktree cambian su contexto; reinicia el workspace para aplicarlas."
             .into(),
     );
-    state.save()?;
+    state.save_workspaces()?;
     Ok(outcome)
 }
 
@@ -743,5 +743,5 @@ pub async fn delete_workspace(
         let mut workspaces = state.workspaces.lock().map_err(|_| "estado bloqueado")?;
         workspaces.retain(|workspace| workspace.id != id);
     }
-    state.save()
+    state.save_workspaces()
 }

@@ -864,7 +864,7 @@ pub fn save_feature_instructions(
             *existing = feature.clone();
         }
     }
-    state.save()?;
+    state.save_features()?;
     Ok(feature)
 }
 
@@ -922,7 +922,7 @@ pub fn save_feature_agents_layer(
             *existing = feature.clone();
         }
     }
-    state.save()?;
+    state.save_features()?;
     Ok(feature)
 }
 

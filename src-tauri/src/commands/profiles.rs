@@ -109,7 +109,7 @@ pub(crate) fn persist_profile(
         }
         stored.sort_by_key(|a| a.name.to_lowercase());
     }
-    state.save()?;
+    state.save_profiles()?;
     Ok(manifest)
 }
 
@@ -158,7 +158,7 @@ pub fn delete_profile(state: State<'_, AppState>, id: String) -> Result<(), Stri
         let mut stored = state.profiles.lock().map_err(|_| "estado bloqueado")?;
         stored.retain(|item| item.id != id);
     }
-    state.save()
+    state.save_profiles()
 }
 
 #[tauri::command]
@@ -270,7 +270,7 @@ pub(crate) fn persist_subprofile(
     }
     stored.sort_by_key(|a| a.name.to_lowercase());
     drop(stored);
-    state.save()?;
+    state.save_subprofiles()?;
     Ok(subprofile)
 }
 
@@ -301,5 +301,5 @@ pub fn delete_subprofile(state: State<'_, AppState>, id: String) -> Result<(), S
         return Err(format!("El subperfil '{id}' no existe"));
     }
     drop(stored);
-    state.save()
+    state.save_subprofiles()
 }

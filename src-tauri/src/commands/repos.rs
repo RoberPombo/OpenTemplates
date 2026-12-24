@@ -37,7 +37,7 @@ pub fn add_repo(state: State<'_, AppState>, path: String) -> Result<Repo, String
         .lock()
         .map_err(|_| "estado bloqueado")?
         .push(repo.clone());
-    state.save()?;
+    state.save_repos()?;
     Ok(repo)
 }
 
@@ -67,7 +67,7 @@ pub fn refresh_repo(state: State<'_, AppState>, id: String) -> Result<Repo, Stri
     repos[index].updated_at = now_ms();
     let repo = repos[index].clone();
     drop(repos);
-    state.save()?;
+    state.save_repos()?;
     Ok(repo)
 }
 
@@ -98,7 +98,7 @@ pub fn update_repo_profile(
     repo.updated_at = now_ms();
     let repo = repo.clone();
     drop(repos);
-    state.save()?;
+    state.save_repos()?;
     Ok(repo)
 }
 
@@ -124,5 +124,5 @@ pub fn remove_repo(state: State<'_, AppState>, id: String) -> Result<(), String>
             return Err(format!("El repositorio '{id}' no existe"));
         }
     }
-    state.save()
+    state.save_repos()
 }

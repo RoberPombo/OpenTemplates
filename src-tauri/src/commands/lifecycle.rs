@@ -103,7 +103,7 @@ pub async fn start_profile(
         eprintln!("[opentemplates] {}", warning);
     }
     remember_context(&state, &workspace_id, &hash)?;
-    state.save()?;
+    state.save_workspaces()?;
     context::attach(&state.data_dir, &hash, &root, &workspace_id)?;
     let mut info = runner::ensure_server(
         &state,
@@ -221,7 +221,7 @@ pub async fn start_workspace(state: State<'_, AppState>, id: String) -> Result<S
         Owner::Workspace(id.clone()),
     )
     .await?;
-    state.save()?;
+    state.save_workspaces()?;
     Ok(info)
 }
 
@@ -594,7 +594,7 @@ pub(crate) fn repair_workspace_inner(state: &AppState, id: &str) -> Result<Confi
 
     let workspace_dir = ensure_workspace_dir(&state.data_dir, &workspace.id);
     let (refreshed, materialized) = materialize_and_remember(state, &workspace, &workspace_dir)?;
-    state.save()?;
+    state.save_workspaces()?;
     Ok(outcome(refreshed, materialized))
 }
 

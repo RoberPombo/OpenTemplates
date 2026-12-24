@@ -57,6 +57,6 @@ pub fn save_settings(
         let mut current = state.settings.lock().map_err(|_| "estado bloqueado")?;
         *current = stored.clone();
     }
-    state.save()?;
+    state.save_settings()?;
     Ok(stored)
 }
