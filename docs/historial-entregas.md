@@ -34,7 +34,7 @@ PR y su fecha; no se reescribe el pasado salvo que una afirmación sea falsa.
 | #141 | Catálogo de MCPs con fuentes JSON | [Catálogo de MCPs](#catálogo-de-mcps-2026-12-08) |
 | #142 | Catálogo de plugins con fuentes JSON | [Catálogo de plugins](#catálogo-de-plugins-2026-12-08) |
 | #155 | Mantenimiento de dependencias (2026-12-18) | [Mantenimiento](#mantenimiento-de-dependencias-2026-12-18) |
-| — | Visor de logs de sesión (T2 opencode 2.6) | [Logs de sesión](#visor-de-logs-de-sesión-2026-12-24) |
+| #168 | Visor de logs de sesión (T2 opencode 2.6) | [Logs de sesión](#visor-de-logs-de-sesión-2026-12-24) |
 
 ## Plan original (histórico)
 
@@ -1655,7 +1655,8 @@ opencode 2.6.
 
 ## Visor de logs de sesión (2026-12-24)
 
-Rama `feature/logs-sesion` desde `develop` (`0060956`). Tarea T2 de la fase 2
+Rama `feature/logs-sesion` desde `develop` (`0060956`). [PR
+#168](https://github.com/RoberPombo/OpenTemplates/pull/168). Tarea T2 de la fase 2
 de opencode 2.6; sin release.
 
 - **Puerto y adaptador**: `ChatGateway.session.log` / `ChatServer.session.log`
