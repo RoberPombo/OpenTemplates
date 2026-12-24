@@ -120,6 +120,7 @@ pub fn run() {
             plugin_catalog::plugin_catalog_scan,
             plugin_catalog::plugin_catalog_install,
             commands::list_profiles,
+            commands::list_provider_ids,
             commands::save_profile,
             commands::duplicate_profile,
             commands::delete_profile,

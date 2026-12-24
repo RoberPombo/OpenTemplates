@@ -6,4 +6,6 @@ import type { ModelDetails } from "../models/details";
 
 export interface ModelCatalogGateway {
   list(): Promise<ModelDetails[]>;
+  /** Ids de proveedores propios declarados en `providers` de la config global. */
+  providers(): Promise<string[]>;
 }

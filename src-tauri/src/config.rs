@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -5,7 +6,7 @@ use serde_json::{Map, Value, json};
 use walkdir::WalkDir;
 
 use crate::library;
-use crate::model::{McpInfo, ProfileLock, SkillRef, Workspace};
+use crate::model::{McpInfo, ProfileLock, ProviderDiscoveryFormat, SkillRef, Workspace};
 use crate::profiles;
 
 pub fn global_config_dir() -> PathBuf {
@@ -85,6 +86,57 @@ pub fn list_mcps() -> Vec<McpInfo> {
         .collect();
     items.sort_by_key(|a| a.name.to_lowercase());
     items
+}
+
+/// Identificadores de proveedores propios declarados en `providers` de la
+/// configuración global, ordenados para el selector de perfiles.
+pub fn provider_ids(global: &Value) -> Vec<String> {
+    let mut ids: Vec<String> = global
+        .get("providers")
+        .and_then(Value::as_object)
+        .map(|providers| providers.keys().cloned().collect())
+        .unwrap_or_default();
+    ids.sort();
+    ids
+}
+
+/// Aplica el descubrimiento de modelos del perfil sobre los proveedores que ya
+/// vienen de la config global (`providers.<id>.discovery.format`). Conserva el
+/// resto de campos del proveedor y de su `discovery` (p. ej. `path`).
+fn apply_provider_discovery(
+    root: &mut Value,
+    discovery: &BTreeMap<String, ProviderDiscoveryFormat>,
+    warnings: &mut Vec<String>,
+) {
+    if discovery.is_empty() {
+        return;
+    }
+    let Some(providers) = root.get_mut("providers").and_then(Value::as_object_mut) else {
+        for provider_id in discovery.keys() {
+            warnings.push(format!(
+                "El proveedor '{provider_id}' del descubrimiento no existe en la config global"
+            ));
+        }
+        return;
+    };
+    for (provider_id, format) in discovery {
+        let Some(provider) = providers
+            .get_mut(provider_id)
+            .and_then(Value::as_object_mut)
+        else {
+            warnings.push(format!(
+                "El proveedor '{provider_id}' del descubrimiento no existe en la config global"
+            ));
+            continue;
+        };
+        let mut settings = provider
+            .get("discovery")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        settings.insert("format".into(), json!(format.as_str()));
+        provider.insert("discovery".into(), Value::Object(settings));
+    }
 }
 
 /// Nombre normalizado que opencode da a las tools de un servidor MCP:
@@ -263,6 +315,9 @@ pub fn render_config(
     }
     if let Some(tools) = lock.and_then(|lock| lock.tools.clone()) {
         root["tools"] = tools;
+    }
+    if let Some(lock) = lock {
+        apply_provider_discovery(&mut root, &lock.provider_discovery, &mut warnings);
     }
 
     // Los flags experimentales son por workspace y opt-in: solo se escriben
@@ -824,6 +879,72 @@ mod tests {
         assert_eq!(config["experimental"]["artifacts"], true);
         assert!(config["experimental"].get("todo").is_none());
         assert!(config["experimental"].get("full_codemode").is_none());
+    }
+
+    #[test]
+    fn applies_provider_discovery_from_the_frozen_profile() {
+        let global = json!({
+            "providers": {
+                "ollama": {
+                    "name": "Ollama",
+                    "package": "@ai-sdk/openai-compatible",
+                    "discovery": { "path": "/v1/models" }
+                },
+                "vllm": { "name": "vLLM" },
+                "untouched": { "name": "Sin tocar" }
+            }
+        });
+        let lock = ProfileLock {
+            provider_discovery: BTreeMap::from([
+                ("ollama".into(), ProviderDiscoveryFormat::Openai),
+                ("vllm".into(), ProviderDiscoveryFormat::Openrouter),
+            ]),
+            ..ProfileLock::default()
+        };
+
+        let (config, warnings) = render_config(&workspace(), Some(&lock), &global);
+
+        assert!(warnings.is_empty());
+        assert_eq!(config["providers"]["ollama"]["name"], "Ollama");
+        assert_eq!(
+            config["providers"]["ollama"]["discovery"]["format"],
+            "openai"
+        );
+        assert_eq!(
+            config["providers"]["ollama"]["discovery"]["path"],
+            "/v1/models"
+        );
+        assert_eq!(
+            config["providers"]["vllm"]["discovery"]["format"],
+            "openrouter"
+        );
+        assert!(config["providers"]["untouched"].get("discovery").is_none());
+    }
+
+    #[test]
+    fn warns_when_discovery_targets_a_missing_provider() {
+        let lock = ProfileLock {
+            provider_discovery: BTreeMap::from([(
+                "fantasma".into(),
+                ProviderDiscoveryFormat::Litellm,
+            )]),
+            ..ProfileLock::default()
+        };
+
+        let (config, warnings) = render_config(&workspace(), Some(&lock), &json!({}));
+
+        assert!(config.get("providers").is_none());
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].contains("fantasma"), "{warnings:?}");
+    }
+
+    #[test]
+    fn lists_sorted_provider_ids_from_the_global_config() {
+        let global = json!({ "providers": { "zeta": {}, "alpha": {} } });
+
+        assert_eq!(provider_ids(&global), vec!["alpha", "zeta"]);
+        assert!(provider_ids(&json!({})).is_empty());
+        assert!(provider_ids(&json!({ "providers": [] })).is_empty());
     }
 
     #[test]

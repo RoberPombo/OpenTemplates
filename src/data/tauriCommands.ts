@@ -148,6 +148,7 @@ export const api = {
   stopFeatureRunner: (id: string) => invoke<void>("stop_feature_runner", { featureId: id }),
 
   listAvailableModels: () => invoke<ModelDetails[]>("list_available_models"),
+  listProviderIds: () => invoke<string[]>("list_provider_ids"),
   listProfiles: () => invoke<ProfileManifest[]>("list_profiles"),
   saveProfile: (manifest: ProfileManifest) => invoke<ProfileManifest>("save_profile", { manifest }),
   duplicateProfile: (sourceId: string, manifest: ProfileManifest) =>

@@ -51,6 +51,7 @@ function setup(
   profiles: ProfileManifest[] = [profile],
   initialSection: SettingsSectionId = "repos",
   models?: () => Promise<Array<Record<string, unknown>>>,
+  providers?: () => Promise<string[]>,
 ) {
   let stored = [...profiles];
   const reposList = vi.fn(async () => [repo]);
@@ -131,6 +132,7 @@ function setup(
       ]),
   );
 
+  const listProviders = vi.fn(providers ?? (async () => ["ollama"]));
   const root = new CompositionRoot({
     repos: { list: reposList, add, refresh, remove } as never,
     profiles: {
@@ -147,7 +149,7 @@ function setup(
       saveRepoAgentsMd,
     } as never,
     settings: { get: getSettings, save: saveSettings } as never,
-    modelCatalog: { list: listModels } as never,
+    modelCatalog: { list: listModels, providers: listProviders } as never,
     confirm: { confirm } as never,
     folderPicker: { pickDirectory } as never,
     contexts: {
@@ -194,6 +196,8 @@ function setup(
     refresh,
     remove,
     listRepos: reposList,
+    listModels,
+    listProviders,
     save,
     saveAgentsMd,
     saveGlobalAgentsMd,
@@ -413,6 +417,54 @@ describe("SettingsDialog — perfiles", () => {
           permissions: [
             expect.objectContaining({ action: "execute", resource: "*", effect: "deny" }),
           ],
+        }),
+      ),
+    );
+  });
+
+  test("configura el descubrimiento de un proveedor propio y lo guarda en el perfil", async () => {
+    const user = userEvent.setup();
+    const { save, listProviders } = setup([profile], "profiles");
+
+    await user.click(screen.getByRole("button", { name: "Editar perfil Plantilla" }));
+    await user.click(screen.getByRole("tab", { name: "Modelos" }));
+    const select = await screen.findByRole("combobox", { name: "Descubrimiento de ollama" });
+    expect(listProviders).toHaveBeenCalled();
+    await user.click(select);
+    await user.click(await screen.findByRole("option", { name: "OpenAI" }));
+    await user.click(screen.getByRole("button", { name: "Guardar perfil" }));
+
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          providerDiscovery: { ollama: "openai" },
+        }),
+      ),
+    );
+  });
+
+  test("quitar el descubrimiento de un proveedor guardado limpia el mapa", async () => {
+    const user = userEvent.setup();
+    const conDiscovery: ProfileManifest = {
+      ...profile,
+      id: "con-discovery",
+      name: "Con discovery",
+      providerDiscovery: { ollama: "litellm" },
+    };
+    const { save } = setup([conDiscovery], "profiles");
+
+    expect(screen.getByText("1 proveedor con descubrimiento")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Editar perfil Con discovery" }));
+    await user.click(screen.getByRole("tab", { name: "Modelos" }));
+    const select = await screen.findByRole("combobox", { name: "Descubrimiento de ollama" });
+    await user.click(select);
+    await user.click(await screen.findByRole("option", { name: "Sin descubrimiento" }));
+    await user.click(screen.getByRole("button", { name: "Guardar perfil" }));
+
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          providerDiscovery: {},
         }),
       ),
     );

@@ -230,6 +230,10 @@ pub struct ProfileManifest {
     /// Modelo por defecto; se aplica a los agentes sin modelo asignado.
     #[serde(default)]
     pub model: Option<String>,
+    /// Formato de descubrimiento de modelos por proveedor propio. Se inyecta
+    /// en `providers.<id>.discovery` de la config del contexto.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub provider_discovery: BTreeMap<String, ProviderDiscoveryFormat>,
     #[serde(default)]
     pub tools: Option<Value>,
     #[serde(default)]
@@ -246,6 +250,26 @@ pub struct ProfileManifest {
 
 fn default_version() -> u32 {
     1
+}
+
+/// Formato de descubrimiento de modelos de un proveedor propio
+/// (`providers.<id>.discovery` en opencode 2.6+).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProviderDiscoveryFormat {
+    Openai,
+    Openrouter,
+    Litellm,
+}
+
+impl ProviderDiscoveryFormat {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Openai => "openai",
+            Self::Openrouter => "openrouter",
+            Self::Litellm => "litellm",
+        }
+    }
 }
 
 /// Selección congelada de un template para un workspace concreto.
@@ -299,6 +323,9 @@ pub struct ProfileLock {
     pub models: Vec<String>,
     #[serde(default)]
     pub model: Option<String>,
+    /// Descubrimiento de modelos por proveedor propio congelado con el perfil.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub provider_discovery: BTreeMap<String, ProviderDiscoveryFormat>,
     #[serde(default)]
     pub tools: Option<Value>,
     #[serde(default)]

@@ -579,6 +579,13 @@ fn normalize_profile_id(raw: &str) -> Result<String, String> {
     Ok(id.to_string())
 }
 
+/// Proveedores propios declarados en `providers` de la config global.
+#[tauri::command]
+pub fn list_provider_ids() -> Vec<String> {
+    let (global, _) = config::read_global_config();
+    config::provider_ids(&global)
+}
+
 #[tauri::command]
 pub fn list_profiles(state: State<'_, AppState>) -> Vec<ProfileManifest> {
     let mut items = state
@@ -626,6 +633,14 @@ fn persist_profile(
     if manifest.model.is_none() {
         manifest.model = manifest.models.first().cloned();
     }
+    manifest.provider_discovery = manifest
+        .provider_discovery
+        .into_iter()
+        .filter_map(|(provider, format)| {
+            let provider = provider.trim().to_string();
+            (!provider.is_empty()).then_some((provider, format))
+        })
+        .collect();
     let root = state.profiles_root();
     manifest.created_at = existing
         .as_ref()

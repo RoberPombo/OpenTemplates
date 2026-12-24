@@ -127,6 +127,8 @@ export type AgentFilter = {
   mcps?: string[] | null;
 };
 
+export type ProviderDiscoveryFormat = "openai" | "openrouter" | "litellm";
+
 export type ProfileManifest = {
   id: string;
   name: string;
@@ -143,6 +145,8 @@ export type ProfileManifest = {
   pluginPackages?: string[];
   models: string[];
   model?: string | null;
+  /** Descubrimiento de modelos por proveedor propio (`providers.<id>.discovery`). */
+  providerDiscovery?: Record<string, ProviderDiscoveryFormat>;
   tools?: unknown;
   permissions: unknown[];
   agentFilters?: Record<string, AgentFilter>;
