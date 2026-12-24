@@ -78,7 +78,7 @@ pub fn execute(mut command: Command, label: &str, timeout: Duration) -> Result<O
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
