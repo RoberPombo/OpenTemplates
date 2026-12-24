@@ -4,6 +4,7 @@ import {
   INSPECTOR_POLL_FAST_MS,
   INSPECTOR_POLL_FAST_WINDOW_MS,
   INSPECTOR_POLL_SLOW_MS,
+  INSPECTOR_SLOW_POLL_MS,
   useInspectorData,
 } from "../useInspectorData";
 import { CompositionRoot } from "../../../CompositionRoot";
@@ -68,13 +69,14 @@ function setup({
 } = {}) {
   const { client, hub } = makeFakeClient(clientOptions);
   configure?.(client as unknown as ChatServer);
+  const resourcesUsage = vi.fn(usage);
   const root = new CompositionRoot({
     preferences: {
       get: (key) => (key === prefKeys.budget("w1") ? "10" : null),
       set: vi.fn(),
       remove: vi.fn(),
     },
-    resources: { usage: vi.fn(usage) } as never,
+    resources: { usage: resourcesUsage } as never,
   });
   const view = renderHook(() =>
     useInspectorData({
@@ -88,7 +90,7 @@ function setup({
       contextActive,
     }),
   );
-  return { client, hub, ...view };
+  return { client, hub, resourcesUsage, ...view };
 }
 
 describe("useInspectorData", () => {
@@ -286,6 +288,23 @@ describe("useInspectorData · sondeo", () => {
     expect(polls(client as unknown as ChatServer)).toBe(25);
     await advance(INSPECTOR_POLL_SLOW_MS - INSPECTOR_POLL_FAST_MS);
     expect(polls(client as unknown as ChatServer)).toBe(26);
+  });
+
+  test("límites y recursos se leen con cadencia separada de 30 s", async () => {
+    stubWindow();
+    const { client, resourcesUsage } = setup();
+    const limits = vi.mocked(client.usage.limits);
+    expect(limits).toHaveBeenCalledTimes(1);
+    expect(resourcesUsage).toHaveBeenCalledTimes(1);
+
+    await advance(INSPECTOR_POLL_FAST_MS);
+    expect(polls(client as unknown as ChatServer)).toBe(2);
+    expect(limits).toHaveBeenCalledTimes(1);
+    expect(resourcesUsage).toHaveBeenCalledTimes(1);
+
+    await advance(INSPECTOR_SLOW_POLL_MS - INSPECTOR_POLL_FAST_MS);
+    expect(limits).toHaveBeenCalledTimes(2);
+    expect(resourcesUsage).toHaveBeenCalledTimes(2);
   });
 
   test("sin foco no sondea y al recuperarlo refresca una sola vez de inmediato", async () => {
