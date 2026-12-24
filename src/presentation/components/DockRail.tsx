@@ -4,18 +4,27 @@
  */
 import type { ReactNode } from "react";
 
-export type WorkspaceDockTab = "resumen" | "cambios" | "ficheros" | "terminal" | "vista";
+export type WorkspaceDockTab =
+  | "resumen"
+  | "contexto"
+  | "cambios"
+  | "ficheros"
+  | "terminal"
+  | "vista";
 
 export const DOCK_TABS: readonly { id: WorkspaceDockTab; label: string }[] = [
   { id: "resumen", label: "Resumen" },
+  { id: "contexto", label: "Contexto" },
   { id: "cambios", label: "Cambios" },
   { id: "ficheros", label: "Ficheros" },
   { id: "terminal", label: "Terminal" },
   { id: "vista", label: "Vista" },
 ];
 
-export function isInspectorTab(tab: WorkspaceDockTab): tab is "resumen" | "cambios" | "ficheros" {
-  return tab === "resumen" || tab === "cambios" || tab === "ficheros";
+export function isInspectorTab(
+  tab: WorkspaceDockTab,
+): tab is "resumen" | "contexto" | "cambios" | "ficheros" {
+  return tab === "resumen" || tab === "contexto" || tab === "cambios" || tab === "ficheros";
 }
 
 export function dockLabel(tab: WorkspaceDockTab): string {
@@ -27,6 +36,11 @@ const ICONS: Record<WorkspaceDockTab, ReactNode> = {
     <>
       <rect x="3" y="4" width="18" height="16" rx="2.5" />
       <path d="M3 9h18M9 9v11" />
+    </>
+  ),
+  contexto: (
+    <>
+      <path d="M4 18V9M9.5 18V5M15 18v-7M20 18V7" />
     </>
   ),
   cambios: (

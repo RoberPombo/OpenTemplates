@@ -2666,6 +2666,85 @@ p {
   background: var(--accent);
 }
 
+.context-bar {
+  position: relative;
+  overflow: visible;
+}
+
+.context-bar > span {
+  position: relative;
+  z-index: 1;
+}
+
+.context-trigger {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--warning, var(--danger));
+  border-radius: 2px;
+}
+
+.context-warning {
+  display: block;
+  margin: 4px 0 2px;
+  color: var(--warning, var(--danger));
+  font-size: 0.6875rem;
+}
+
+.context-bucket {
+  padding: 4px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+}
+
+.context-bucket:last-child {
+  border-bottom: none;
+}
+
+.context-bucket-items,
+.context-raw-part {
+  margin-top: 3px;
+}
+
+.context-bucket-items summary,
+.context-raw-part summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 0.6875rem;
+  cursor: pointer;
+}
+
+.context-bucket-item {
+  padding-left: 8px;
+  font-size: 0.6875rem;
+}
+
+.context-raw {
+  margin-top: 8px;
+}
+
+.context-raw-group {
+  margin-top: 8px;
+}
+
+.context-raw-text {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 0.6875rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .inspector-add {
   color: var(--accent);
 }

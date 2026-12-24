@@ -10,6 +10,7 @@
  * configuración MCP) siguen en `unknown`.
  */
 import type { ChatCommand, ChatSkill } from "../chat/commands";
+import type { SessionContextRaw, SessionContextUsage } from "../chat/context";
 import type { AgentForm, FormAnswer } from "../chat/forms";
 import type { GoalDecisionRequest, GoalDecisionResult } from "../chat/goals";
 import type { RawSessionMessage } from "../chat/messages";
@@ -153,6 +154,14 @@ export interface ChatGateway {
       model: { id: string; providerID: string; variant?: string };
     }): Promise<unknown>;
     switchAgent(input: { sessionID: string; agent: string }): Promise<unknown>;
+    /** Desglose real de la ventana de contexto (requiere opencode 2.6+). */
+    contextUsage(input: {
+      sessionID: string;
+      topItems?: number;
+      includeText?: boolean;
+    }): Promise<unknown>;
+    /** Prompt real enviado al modelo; `includePrompt` añade los textos. */
+    contextRaw(input: { sessionID: string; includePrompt?: boolean }): Promise<unknown>;
   };
   message: {
     list(input: {
@@ -244,7 +253,10 @@ export interface ChatGateway {
 
 /** Payloads estrechados por el adaptador opencode para la presentación. */
 export interface ChatServer extends ChatGateway {
-  session: Omit<ChatGateway["session"], "list" | "diff" | "stats" | "export" | "import" | "get"> & {
+  session: Omit<
+    ChatGateway["session"],
+    "list" | "diff" | "stats" | "export" | "import" | "get" | "contextUsage" | "contextRaw"
+  > & {
     get(input: { sessionID: string }): Promise<SessionRunInfo | null>;
     list(input: {
       directory: string;
@@ -267,6 +279,15 @@ export interface ChatServer extends ChatGateway {
       messages: SessionTransferMessage[];
       location: ServerLocation;
     }): Promise<{ id: string }>;
+    contextUsage(input: {
+      sessionID: string;
+      topItems?: number;
+      includeText?: boolean;
+    }): Promise<SessionContextUsage | null>;
+    contextRaw(input: {
+      sessionID: string;
+      includePrompt?: boolean;
+    }): Promise<SessionContextRaw | null>;
   };
   message: {
     list(input: {

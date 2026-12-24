@@ -59,10 +59,12 @@ function setup({
   client: clientOptions = {},
   usage = async () => resources,
   configure,
+  contextActive = false,
 }: {
   client?: FakeClientOptions;
   usage?: () => Promise<ResourceUsage>;
   configure?: (client: ChatServer) => void;
+  contextActive?: boolean;
 } = {}) {
   const { client, hub } = makeFakeClient(clientOptions);
   configure?.(client as unknown as ChatServer);
@@ -83,6 +85,7 @@ function setup({
       sessionId: "s1",
       usageRange: "30d",
       active: true,
+      contextActive,
     }),
   );
   return { client, hub, ...view };
@@ -168,6 +171,62 @@ describe("useInspectorData", () => {
     await waitFor(() => expect(result.current.statuses["mcp-a"]?.state).toBe("failed"));
     expect(result.current.statuses["mcp-a"]?.error).toBe("boom");
     expect(client.mcp.list).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("useInspectorData · contexto", () => {
+  test("pide el uso de contexto solo con la pestaña activa y carga el prompt crudo bajo demanda", async () => {
+    const { result, client } = setup({ contextActive: true });
+
+    await waitFor(() => expect(result.current.contextUsage).not.toBeNull());
+    expect(client.session.contextUsage).toHaveBeenCalledWith({
+      sessionID: "s1",
+      topItems: 8,
+      includeText: false,
+    });
+    expect(result.current.contextUsage?.window.measured).toBe(42_000);
+    expect(client.session.contextRaw).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await result.current.loadContextRaw();
+    });
+    expect(client.session.contextRaw).toHaveBeenCalledWith({
+      sessionID: "s1",
+      includePrompt: true,
+    });
+    expect(result.current.contextRaw?.parts.length).toBeGreaterThan(0);
+    expect(result.current.contextRawError).toBeNull();
+    expect(result.current.contextRawLoading).toBe(false);
+  });
+
+  test("no pide contexto con la pestaña de resumen", async () => {
+    const { result, client } = setup({
+      client: { stats, messages: [assistantMessage], sessionCost: 0.5 },
+    });
+    await waitFor(() => expect(result.current.stats).not.toBeNull());
+    await waitFor(() => expect(result.current.session).not.toBeNull());
+    expect(client.session.contextUsage).not.toHaveBeenCalled();
+    expect(result.current.contextUsage).toBeNull();
+  });
+
+  test("degrada si el servidor antiguo no tiene el endpoint de contexto", async () => {
+    const { result } = setup({
+      contextActive: true,
+      client: {
+        contextUsageError: new Error("Not Found"),
+        contextRawError: new Error("Not Found"),
+      },
+    });
+
+    await waitFor(() => expect(result.current.contextError).toBe("Not Found"));
+    expect(result.current.contextUsage).toBeNull();
+    expect(result.current.contextRaw).toBeNull();
+
+    await act(async () => {
+      await result.current.loadContextRaw();
+    });
+    expect(result.current.contextRawError).toBe("Not Found");
+    expect(result.current.contextRaw).toBeNull();
   });
 });
 

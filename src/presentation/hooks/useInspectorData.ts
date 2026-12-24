@@ -13,6 +13,7 @@ import { prefKeys } from "../../domain/repositories/Preferences";
 import { errorText } from "../../domain/shared";
 import type { CatalogModel } from "../../domain/chat/selection";
 import type { McpServerStatus } from "../../domain/chat/mcp";
+import type { SessionContextRaw, SessionContextUsage } from "../../domain/chat/context";
 import {
   parseBudgetUsd,
   toSessionUsage,
@@ -46,8 +47,10 @@ export type UseInspectorDataInput = {
   sessionId: string | null;
   /** Rango de consumo elegido en la vista; forma parte de la consulta. */
   usageRange: UsageRange;
-  /** El sondeo solo corre mientras la pestaña de resumen está visible. */
+  /** El sondeo solo corre mientras una pestaña del inspector está visible. */
   active: boolean;
+  /** Pide el desglose de contexto en cada ciclo de sondeo (pestaña Contexto). */
+  contextActive?: boolean;
 };
 
 function safe<T>(call: () => Promise<T>): Promise<T> {
@@ -81,6 +84,7 @@ export function useInspectorData({
   sessionId,
   usageRange,
   active,
+  contextActive = false,
 }: UseInspectorDataInput) {
   const [project, setProject] = useState<InspectorProjectSummary | null>(null);
   const [session, setSession] = useState<SessionUsage | null>(null);
@@ -91,6 +95,11 @@ export function useInspectorData({
   const [resources, setResources] = useState<ResourceUsage | null>(null);
   const [stats, setStats] = useState<WorkspaceStats | null>(null);
   const [statsError, setStatsError] = useState<string | null>(null);
+  const [contextUsage, setContextUsage] = useState<SessionContextUsage | null>(null);
+  const [contextError, setContextError] = useState<string | null>(null);
+  const [contextRaw, setContextRaw] = useState<SessionContextRaw | null>(null);
+  const [contextRawLoading, setContextRawLoading] = useState(false);
+  const [contextRawError, setContextRawError] = useState<string | null>(null);
   // El presupuesto vive en preferencias: se deriva del workspace activo en vez
   // de copiarlo a estado y sincronizarlo con un efecto.
   const monthlyBudget = useMemo(
@@ -120,6 +129,17 @@ export function useInspectorData({
     setStatsError(null);
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- deps de reset, no de lectura
   }, [root, workspace.id]);
+
+  useEffect(() => {
+    // Al cambiar de sesión no deben verse el contexto ni el prompt crudo de la
+    // anterior; el refresco los vuelve a pedir si la pestaña está activa.
+    // oxlint-disable-next-line react/set-state-in-effect -- reset al cambiar de sesión
+    setContextUsage(null);
+    setContextError(null);
+    setContextRaw(null);
+    setContextRawError(null);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- deps de reset, no de lectura
+  }, [sessionId]);
 
   useEffect(() => {
     let alive = true;
@@ -262,6 +282,47 @@ export function useInspectorData({
     }
   }, [client, timeZone, usageRange]);
 
+  const refreshContext = useCallback(async () => {
+    if (!sessionId) {
+      setContextUsage(null);
+      setContextError(null);
+      return;
+    }
+    try {
+      const result = await client.session.contextUsage({
+        sessionID: sessionId,
+        topItems: 8,
+        includeText: false,
+      });
+      setContextUsage(result);
+      setContextError(null);
+    } catch (err) {
+      // El adaptador ya degrada servidores sin el método a `null`; si algo más
+      // falla, la pestaña muestra el aviso sin romper el resto del inspector.
+      setContextUsage(null);
+      setContextError(errorText(err));
+    }
+  }, [client, sessionId]);
+
+  /** Carga el prompt crudo bajo demanda (opt-in del usuario); no se sondea. */
+  const loadContextRaw = useCallback(async () => {
+    if (!sessionId) {
+      setContextRaw(null);
+      return;
+    }
+    setContextRawLoading(true);
+    setContextRawError(null);
+    try {
+      const raw = await client.session.contextRaw({ sessionID: sessionId, includePrompt: true });
+      setContextRaw(raw);
+    } catch (err) {
+      setContextRaw(null);
+      setContextRawError(errorText(err));
+    } finally {
+      setContextRawLoading(false);
+    }
+  }, [client, sessionId]);
+
   // Sondeo adaptativo: primer ciclo inmediato y luego 5 s durante la ventana
   // reciente, 15 s cuando el inspector lleva un rato abierto. Solo corre con la
   // ventana enfocada y la pestaña visible; al recuperar el foco se refresca una
@@ -293,6 +354,7 @@ export function useInspectorData({
       void loadSnapshot();
       void refreshSession();
       void refreshStats();
+      if (contextActive) void refreshContext();
       schedule();
     };
 
@@ -302,6 +364,7 @@ export function useInspectorData({
       void loadSnapshot();
       void refreshSession();
       void refreshStats();
+      if (contextActive) void refreshContext();
       schedule();
     };
 
@@ -319,6 +382,7 @@ export function useInspectorData({
     void loadSnapshot();
     void refreshSession();
     void refreshStats();
+    if (contextActive) void refreshContext();
     if (canPoll()) schedule();
 
     restartPolling.current = () => {
@@ -339,7 +403,7 @@ export function useInspectorData({
       window.removeEventListener("focus", onFocusChanged);
       window.removeEventListener("blur", onFocusChanged);
     };
-  }, [active, loadSnapshot, refreshSession, refreshStats]);
+  }, [active, loadSnapshot, refreshSession, refreshStats, contextActive, refreshContext]);
 
   return {
     project,
@@ -351,6 +415,11 @@ export function useInspectorData({
     resources,
     stats,
     statsError,
+    contextUsage,
+    contextError,
+    contextRaw,
+    contextRawLoading,
+    contextRawError,
     monthlyBudget,
     location,
     timeZone,
@@ -358,5 +427,7 @@ export function useInspectorData({
     refreshMcp,
     refreshSession,
     refreshStats,
+    refreshContext,
+    loadContextRaw,
   };
 }

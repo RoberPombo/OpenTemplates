@@ -42,6 +42,11 @@ import { decodeFileContent } from "../domain/workspace/changes";
 import type { TerminalInfo } from "../domain/terminal/terminals";
 import type { ChatServerEvent } from "../domain/repositories/ChatGateway";
 
+// El uso de contexto se normaliza en dominio, sin depender del SDK; se
+// reexporta aquí para que el adaptador consuma todo el estrechado por el
+// mismo módulo de frontera.
+export { toSessionContextRaw, toSessionContextUsage } from "../domain/chat/context";
+
 function record(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
