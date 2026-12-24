@@ -118,9 +118,11 @@ describe("ChangesPanel — cambios de la sesión", () => {
     expect(client.session.diff).toHaveBeenCalledWith({ sessionID: "s1" });
 
     await user.click(screen.getByRole("button", { name: /notas\.txt/ }));
-    expect(screen.getByText("dos cambiado")).toBeInTheDocument();
     expect(screen.queryByText("- dos")).not.toBeInTheDocument();
     const diff = screen.getByLabelText("Diff de notas.txt");
+    const added = diff.querySelector(".diff-line.add");
+    expect(added).toHaveTextContent("dos cambiado");
+    expect(added?.querySelector(".diff-inline")).toHaveTextContent("cambiado");
     expect(diff.querySelectorAll(".diff-line.add")).toHaveLength(1);
     expect(diff.querySelectorAll(".diff-line.delete")).toHaveLength(1);
     expect(diff.querySelectorAll(".diff-line.hunk")).toHaveLength(1);

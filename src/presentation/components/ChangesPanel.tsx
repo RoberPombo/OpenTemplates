@@ -17,6 +17,7 @@ import {
   isTurnEndEvent,
   parsePatch,
   summarizeChanges,
+  type DiffLine,
   type FileChange,
   type FileChangeSummary,
 } from "../../domain/workspace/changes";
@@ -167,6 +168,22 @@ function GitChangeRow({
   );
 }
 
+function DiffText({ line }: { line: DiffLine }) {
+  const text = line.text || " ";
+  const highlight = line.highlight;
+  if (!highlight) return <>{text}</>;
+  const before = text.slice(0, highlight.start);
+  const changed = text.slice(highlight.start, highlight.end);
+  const after = text.slice(highlight.end);
+  return (
+    <>
+      {before}
+      <mark className="diff-inline">{changed}</mark>
+      {after}
+    </>
+  );
+}
+
 function DiffView({ change }: { change: FileChange }) {
   const lines = useMemo(() => parsePatch(change.patch), [change.patch]);
   return (
@@ -191,7 +208,9 @@ function DiffView({ change }: { change: FileChange }) {
               <span className="diff-number" aria-hidden="true">
                 {line.newLine ?? ""}
               </span>
-              <code>{line.text || " "}</code>
+              <code>
+                <DiffText line={line} />
+              </code>
             </div>
           ))}
         </section>

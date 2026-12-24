@@ -82,6 +82,46 @@ describe("etiquetas y rutas", () => {
   });
 });
 
+describe("parsePatch — tramos intra-línea", () => {
+  test("marca solo el trozo cambiado en parejas borrar/añadir", () => {
+    const lines = parsePatch(
+      "@@ -1,2 +1,2 @@\n-alfa beta gamma\n+alfa BETA gamma\n-color: red;\n+color: blue;\n",
+    );
+    expect(lines.find((line) => line.text === "alfa beta gamma")?.highlight).toEqual({
+      start: 5,
+      end: 9,
+    });
+    expect(lines.find((line) => line.text === "alfa BETA gamma")?.highlight).toEqual({
+      start: 5,
+      end: 9,
+    });
+    expect(lines.find((line) => line.text === "color: red;")?.highlight).toEqual({
+      start: 7,
+      end: 10,
+    });
+    expect(lines.find((line) => line.text === "color: blue;")?.highlight).toEqual({
+      start: 7,
+      end: 11,
+    });
+  });
+
+  test("una inserción pura solo resalta en la línea añadida y un alta sin pareja no resalta", () => {
+    const lines = parsePatch("@@ -1 +1 @@\n-foo\n+foobar\n+independiente\n");
+    expect(lines.find((line) => line.text === "foo")?.highlight).toBeUndefined();
+    expect(lines.find((line) => line.text === "foobar")?.highlight).toEqual({ start: 3, end: 6 });
+    expect(lines.find((line) => line.text === "independiente")?.highlight).toBeUndefined();
+  });
+
+  test("contexto, metadatos y hunks no se resaltan", () => {
+    const lines = parsePatch("@@ -1 +1 @@\n mismo\n-viejo\n+nuevo\n");
+    for (const line of lines.filter(
+      (item) => item.kind === "context" || item.kind === "meta" || item.kind === "hunk",
+    )) {
+      expect(line.highlight).toBeUndefined();
+    }
+  });
+});
+
 describe("parsePatch", () => {
   test("mapea metadatos, hunk, contexto, altas y bajas con numeración", () => {
     const lines = parsePatch(patch);
@@ -90,7 +130,13 @@ describe("parsePatch", () => {
     expect(lines.slice(5)).toEqual([
       { kind: "context", text: "uno", oldLine: 1, newLine: 1 },
       { kind: "delete", text: "dos", oldLine: 2, newLine: null },
-      { kind: "add", text: "dos cambiado", oldLine: null, newLine: 2 },
+      {
+        kind: "add",
+        text: "dos cambiado",
+        oldLine: null,
+        newLine: 2,
+        highlight: { start: 3, end: 12 },
+      },
       { kind: "context", text: "tres", oldLine: 3, newLine: 3 },
       { kind: "add", text: "cuatro", oldLine: null, newLine: 4 },
     ]);
@@ -99,8 +145,20 @@ describe("parsePatch", () => {
     const lines = parsePatch("@@ -10 +20 @@\r\n-viejo\r\n+nuevo\r\n");
     expect(lines).toEqual([
       { kind: "hunk", text: "@@ -10 +20 @@", oldLine: null, newLine: null },
-      { kind: "delete", text: "viejo", oldLine: 10, newLine: null },
-      { kind: "add", text: "nuevo", oldLine: null, newLine: 20 },
+      {
+        kind: "delete",
+        text: "viejo",
+        oldLine: 10,
+        newLine: null,
+        highlight: { start: 0, end: 4 },
+      },
+      {
+        kind: "add",
+        text: "nuevo",
+        oldLine: null,
+        newLine: 20,
+        highlight: { start: 0, end: 4 },
+      },
     ]);
   });
   test("un parche vacío no inventa líneas", () => {

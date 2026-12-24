@@ -86,11 +86,18 @@ export function fileDirectory(file: string): string {
 /** Una línea del visor: contexto, alta, baja o metadatos del parche. */
 export type DiffLineKind = "context" | "add" | "delete" | "hunk" | "meta";
 
+export type DiffHighlight = {
+  start: number;
+  end: number;
+};
+
 export type DiffLine = {
   kind: DiffLineKind;
   text: string;
   oldLine: number | null;
   newLine: number | null;
+  /** Tramos intra-línea que cambiaron respecto a la línea emparejada. */
+  highlight?: DiffHighlight;
 };
 
 const HUNK_HEADER = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
@@ -172,7 +179,60 @@ export function parsePatch(patch: string): DiffLine[] {
     }
     result.push({ kind: "meta", text: line, oldLine: null, newLine: null });
   }
+  markInlineChanges(result);
   return result;
+}
+
+/** Tramos que difieren entre una línea borrada y su pareja añadida. */
+function changedSpans(
+  before: string,
+  after: string,
+): { old?: DiffHighlight; next?: DiffHighlight } {
+  const max = Math.min(before.length, after.length);
+  let prefix = 0;
+  while (prefix < max && before[prefix] === after[prefix]) prefix += 1;
+  let suffix = 0;
+  while (
+    suffix < max - prefix &&
+    before[before.length - 1 - suffix] === after[after.length - 1 - suffix]
+  ) {
+    suffix += 1;
+  }
+  const oldEnd = before.length - suffix;
+  const nextEnd = after.length - suffix;
+  const partial = (start: number, end: number, length: number) =>
+    end > start && !(start === 0 && end === length);
+  return {
+    old: partial(prefix, oldEnd, before.length) ? { start: prefix, end: oldEnd } : undefined,
+    next: partial(prefix, nextEnd, after.length) ? { start: prefix, end: nextEnd } : undefined,
+  };
+}
+
+/**
+ * Empareja bloques consecutivos de líneas borradas y añadidas para resaltar
+ * solo el trozo que cambió dentro de cada línea, no la línea entera.
+ */
+function markInlineChanges(lines: DiffLine[]): void {
+  let index = 0;
+  while (index < lines.length) {
+    if (lines[index]?.kind !== "delete") {
+      index += 1;
+      continue;
+    }
+    const deleteStart = index;
+    while (index < lines.length && lines[index]?.kind === "delete") index += 1;
+    const addStart = index;
+    while (index < lines.length && lines[index]?.kind === "add") index += 1;
+    const pairs = Math.min(addStart - deleteStart, index - addStart);
+    for (let offset = 0; offset < pairs; offset += 1) {
+      const removed = lines[deleteStart + offset];
+      const added = lines[addStart + offset];
+      if (!removed || !added) continue;
+      const spans = changedSpans(removed.text, added.text);
+      if (spans.old) removed.highlight = spans.old;
+      if (spans.next) added.highlight = spans.next;
+    }
+  }
 }
 
 /** Entrada del árbol de ficheros (`file.list`). */

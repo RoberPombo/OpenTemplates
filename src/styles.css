@@ -3470,6 +3470,17 @@ p {
 .diff-line.delete code {
   color: var(--danger-text);
 }
+.diff-inline {
+  border-radius: 2px;
+  background: color-mix(in srgb, currentColor 26%, transparent);
+  color: inherit;
+}
+.diff-line.add .diff-inline {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+.diff-line.delete .diff-inline {
+  background: color-mix(in srgb, var(--danger) 28%, transparent);
+}
 .diff-line.hunk {
   background: color-mix(in srgb, var(--info) 9%, transparent);
   color: var(--info-text);
