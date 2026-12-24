@@ -1,7 +1,8 @@
 //! Comandos de workspaces: alta, edición, perfil y borrado.
 
 use super::common::{
-    conflicts, materialize_and_remember, materialize_workspace, now_ms, outcome, repo_of,
+    blocking, conflicts, materialize_and_remember, materialize_workspace, materialize_workspace_in,
+    now_ms, outcome, remember_context, repo_of,
 };
 use super::lifecycle::start_workspace;
 use crate::config;
@@ -13,7 +14,7 @@ use crate::runner::{self, Owner};
 use crate::server;
 use crate::state::{AppState, ensure_workspace_dir, expand_tilde};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tauri::State;
 
 // ---------------------------------------------------------------------------
@@ -357,7 +358,7 @@ pub fn update_workspace(
     let mut outcome = outcome(workspace, materialized);
     warnings.append(&mut outcome.warnings);
     outcome.warnings = warnings;
-    state.save()?;
+    state.save_workspaces()?;
     Ok(outcome)
 }
 
@@ -389,7 +390,7 @@ pub fn set_workspace_disabled(
     let workspace_dir = ensure_workspace_dir(&state.data_dir, &id);
     let (workspace, materialized) = materialize_and_remember(&state, &workspace, &workspace_dir)?;
     let outcome = outcome(workspace, materialized);
-    state.save()?;
+    state.save_workspaces()?;
     Ok(outcome)
 }
 
@@ -466,7 +467,7 @@ pub fn reapply_profile(state: State<'_, AppState>, id: String) -> Result<ConfigO
     let mut outcome = outcome(refreshed, materialized);
     warnings.append(&mut outcome.warnings);
     outcome.warnings = warnings;
-    state.save()?;
+    state.save_workspaces()?;
     Ok(outcome)
 }
 
@@ -511,19 +512,26 @@ pub async fn update_workspace_profile(
         .ok_or_else(|| format!("El perfil '{profile_id}' ya no existe"))?;
 
     let workspace_dir = ensure_workspace_dir(&state.data_dir, &id);
-    let previous = profiles::read_lock(&workspace_dir);
-    let (mut lock, mut warnings) = profiles::freeze(&manifest, &state.profiles_root())?;
-    if let Some(previous) = previous {
-        lock.agents_md = previous.agents_md;
-        lock.subprofile_id = previous.subprofile_id;
-        lock.subprofile_version = previous.subprofile_version;
-        lock.subprofile_agents_md = previous.subprofile_agents_md;
-        if let Some(model) = previous.model {
-            lock.model = Some(model);
+    let profiles_root = state.profiles_root();
+    let manifest_for_lock = manifest.clone();
+    let workspace_dir_for_lock = workspace_dir.clone();
+    let (lock, mut warnings) = blocking("preparar el perfil del workspace", move || {
+        let previous = profiles::read_lock(&workspace_dir_for_lock);
+        let (mut lock, warnings) = profiles::freeze(&manifest_for_lock, &profiles_root)?;
+        if let Some(previous) = previous {
+            lock.agents_md = previous.agents_md;
+            lock.subprofile_id = previous.subprofile_id;
+            lock.subprofile_version = previous.subprofile_version;
+            lock.subprofile_agents_md = previous.subprofile_agents_md;
+            if let Some(model) = previous.model {
+                lock.model = Some(model);
+            }
+            lock.models = previous.models;
         }
-        lock.models = previous.models;
-    }
-    profiles::write_lock(&workspace_dir, &lock)?;
+        profiles::write_lock(&workspace_dir_for_lock, &lock)?;
+        Ok((lock, warnings))
+    })
+    .await?;
 
     let refreshed = {
         let mut workspaces = state.workspaces.lock().map_err(|_| "estado bloqueado")?;
@@ -553,11 +561,22 @@ pub async fn update_workspace_profile(
         })
         .unwrap_or(false);
 
-    let (refreshed, materialized) = materialize_and_remember(&state, &refreshed, &workspace_dir)?;
+    let data_dir = state.data_dir.clone();
+    let workspace_for_materialize = refreshed.clone();
+    let workspace_dir_for_materialize = workspace_dir.clone();
+    let (hash, materialized) = blocking("materializar el workspace", move || {
+        materialize_workspace_in(
+            &data_dir,
+            &workspace_for_materialize,
+            &workspace_dir_for_materialize,
+        )
+    })
+    .await?;
+    let refreshed = remember_context(&state, &id, &hash)?;
     let mut outcome = outcome(refreshed, materialized);
     warnings.append(&mut outcome.warnings);
     outcome.warnings = warnings;
-    state.save()?;
+    state.save_workspaces()?;
 
     if was_running {
         runner::stop_owner(state.clone(), Owner::Workspace(id.clone())).await?;
@@ -606,7 +625,7 @@ pub fn save_worktree_md(
         "Las instrucciones del worktree cambian su contexto; reinicia el workspace para aplicarlas."
             .into(),
     );
-    state.save()?;
+    state.save_workspaces()?;
     Ok(outcome)
 }
 
@@ -635,28 +654,34 @@ pub async fn delete_workspace(
                 .clone()
                 .unwrap_or_else(|| workspace.project_path.clone()),
         );
-        let repo_path = match workspace.repo_id.as_deref().and_then(|repo_id| {
-            state
-                .repos
-                .lock()
-                .ok()
-                .and_then(|repos| repos.iter().find(|repo| repo.id == repo_id).cloned())
-        }) {
-            Some(repo) => PathBuf::from(repo.path),
-            None => git::toplevel(&path).map_err(|_| {
-                format!(
-                    "No se pudo localizar el repo del worktree '{}'",
-                    path.display()
-                )
-            })?,
-        };
-        if path.exists() && git::is_dirty(&path) && !force.unwrap_or(false) {
-            return Err(
-                "El worktree tiene cambios sin commitear. Confirma el borrado forzado para eliminarlo; la rama se conservará."
-                    .into(),
-            );
-        }
-        Some((repo_path, path))
+        let repo_path_hint = workspace.repo_id.as_deref().and_then(|repo_id| {
+            state.repos.lock().ok().and_then(|repos| {
+                repos
+                    .iter()
+                    .find(|repo| repo.id == repo_id)
+                    .map(|repo| PathBuf::from(&repo.path))
+            })
+        });
+        let force_delete = force.unwrap_or(false);
+        blocking("validar el worktree", move || {
+            let repo_path = match repo_path_hint {
+                Some(repo_path) => repo_path,
+                None => git::toplevel(&path).map_err(|_| {
+                    format!(
+                        "No se pudo localizar el repo del worktree '{}'",
+                        path.display()
+                    )
+                })?,
+            };
+            if path.exists() && git::is_dirty(&path) && !force_delete {
+                return Err(
+                    "El worktree tiene cambios sin commitear. Confirma el borrado forzado para eliminarlo; la rama se conservará."
+                        .into(),
+                );
+            }
+            Ok(Some((repo_path, path)))
+        })
+        .await?
     } else {
         None
     };
@@ -696,25 +721,22 @@ pub async fn delete_workspace(
     }
 
     if let Some((repo_path, path)) = worktree {
-        if path.exists() {
-            git::worktree_remove(&repo_path, &path, force.unwrap_or(false))?;
-        }
-        git::worktree_prune(&repo_path);
+        let force_delete = force.unwrap_or(false);
+        blocking("eliminar el worktree", move || {
+            if path.exists() {
+                git::worktree_remove(&repo_path, &path, force_delete)?;
+            }
+            git::worktree_prune(&repo_path);
+            Ok(())
+        })
+        .await?;
     }
 
-    let workspace_dir = state.data_dir.join("workspaces").join(&id);
     if delete_db.unwrap_or(false) {
-        if let Ok(entries) = fs::read_dir(&workspace_dir) {
-            for entry in entries.flatten() {
-                let name = entry.file_name().to_string_lossy().to_string();
-                if name.starts_with("opencode.db") {
-                    let _ = fs::remove_file(entry.path());
-                }
-            }
-        }
+        let workspace_dir = state.data_dir.join("workspaces").join(&id);
         // La DB del contexto es compartida: solo se borra si no queda ningún
         // workspace ni feature enganchado a ese contexto.
-        if let Some(hash) = workspace.context_hash.as_deref() {
+        let context_dir_to_clean = workspace.context_hash.as_deref().and_then(|hash| {
             let context_dir = context::context_dir(&state.data_dir, hash);
             let shared = state
                 .workspaces
@@ -728,20 +750,33 @@ pub async fn delete_workspace(
                 || context::read_meta(&context_dir)
                     .map(|meta| !meta.workspaces.is_empty())
                     .unwrap_or(false);
-            if !shared && let Ok(entries) = fs::read_dir(&context_dir) {
-                for entry in entries.flatten() {
-                    let name = entry.file_name().to_string_lossy().to_string();
-                    if name.starts_with("opencode.db") {
-                        let _ = fs::remove_file(entry.path());
-                    }
-                }
+            (!shared).then_some(context_dir)
+        });
+        blocking("borrar las bases de datos del workspace", move || {
+            remove_db_files(&workspace_dir);
+            if let Some(context_dir) = context_dir_to_clean {
+                remove_db_files(&context_dir);
             }
-        }
+            Ok(())
+        })
+        .await?;
     }
 
     {
         let mut workspaces = state.workspaces.lock().map_err(|_| "estado bloqueado")?;
         workspaces.retain(|workspace| workspace.id != id);
     }
-    state.save()
+    state.save_workspaces()
+}
+
+fn remove_db_files(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with("opencode.db") {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
 }

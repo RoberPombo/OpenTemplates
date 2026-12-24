@@ -1,6 +1,6 @@
 //! Comandos de features: alta, artefactos, provisión y borrado.
 
-use super::common::now_ms;
+use super::common::{blocking, now_ms};
 use crate::model::{
     Feature, FeatureArtifact, FeatureDeleteOutcome, FeatureDeletePreview, FeatureProvisionOutcome,
     Subprofile,
@@ -114,9 +114,20 @@ pub async fn delete_feature(
 ) -> Result<FeatureDeleteOutcome, String> {
     let feature = feature_of(&state, &id)?;
     runner::stop_owner(state.clone(), Owner::Feature(id.clone())).await?;
-    delete_feature_inner(&state, feature, force_dirty)
+    let data_dir = state.data_dir.clone();
+    let feature_for_delete = feature.clone();
+    let outcome = blocking("borrar la feature", move || {
+        crate::feature_delete::delete(&feature_for_delete, force_dirty, &data_dir)
+    })
+    .await?;
+    if !outcome.feature_deleted {
+        return Ok(outcome);
+    }
+    remove_feature_record(&state, &feature.id)?;
+    Ok(outcome)
 }
 
+#[cfg(test)]
 pub(crate) fn delete_feature_inner(
     state: &AppState,
     feature: Feature,
@@ -126,25 +137,29 @@ pub(crate) fn delete_feature_inner(
     if !outcome.feature_deleted {
         return Ok(outcome);
     }
+    remove_feature_record(state, &feature.id)?;
+    Ok(outcome)
+}
 
+fn remove_feature_record(state: &AppState, feature_id: &str) -> Result<(), String> {
     let previous = {
         let mut features = state.features.lock().map_err(|_| "estado bloqueado")?;
         let previous = features.clone();
         let before = features.len();
-        features.retain(|item| item.id != feature.id);
+        features.retain(|item| item.id != feature_id);
         if features.len() == before {
-            return Err(format!("La feature '{}' no existe", feature.id));
+            return Err(format!("La feature '{feature_id}' no existe"));
         }
         previous
     };
-    if let Err(err) = state.save() {
+    if let Err(err) = state.save_features() {
         let mut features = state.features.lock().map_err(|_| "estado bloqueado")?;
         *features = previous;
         return Err(format!(
             "La feature se limpió, pero no se pudo guardar features.json: {err}"
         ));
     }
-    Ok(outcome)
+    Ok(())
 }
 
 /// Crea los worktrees de la feature (metarepo y subrepos). Idempotente.
@@ -180,7 +195,7 @@ pub fn provision_feature(
             None => features.push(feature.clone()),
         }
     }
-    state.save()?;
+    state.save_features()?;
     Ok(FeatureProvisionOutcome {
         feature,
         worktrees,

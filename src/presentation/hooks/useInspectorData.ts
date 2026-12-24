@@ -67,6 +67,8 @@ export const INSPECTOR_POLL_FAST_MS = 5_000;
 export const INSPECTOR_POLL_SLOW_MS = 15_000;
 /** Ventana tras el último evento o refresco manual en la que se mantiene el sondeo rápido. */
 export const INSPECTOR_POLL_FAST_WINDOW_MS = 2 * 60_000;
+/** Cadencia de las lecturas caras (límites del proveedor y recursos del sistema). */
+export const INSPECTOR_SLOW_POLL_MS = 30_000;
 
 /**
  * El sondeo solo corre con la pestaña visible y la ventana enfocada. `hasFocus`
@@ -108,6 +110,8 @@ export function useInspectorData({
   );
   /** Inicio de la ventana de sondeo rápido; el efecto lo fija y lo reinician eventos y refresco manual. */
   const pollStartedAt = useRef(0);
+  /** Última lectura de límites del proveedor y recursos del sistema. */
+  const lastSlowRefreshAt = useRef(0);
   /** Rearma el temporizador desde fuera del efecto de sondeo (eventos MCP, refresco manual). */
   const restartPolling = useRef<() => void>(() => {});
 
@@ -154,45 +158,60 @@ export function useInspectorData({
     };
   }, [client, location]);
 
-  const loadSnapshot = useCallback(async () => {
-    const [vcs, vcsInfo, limits, mcpList, resourcesNow] = await Promise.allSettled([
-      safe(() => client.vcs.status({ location })),
-      safe(() => client.vcs.get({ location })),
-      safe(() => client.usage.limits()),
-      safe(() => client.mcp.list({ location })),
-      root.resources.usage(server.pid),
-    ]);
+  const loadSnapshot = useCallback(
+    async (includeSlow = true) => {
+      const slow = includeSlow || Date.now() - lastSlowRefreshAt.current >= INSPECTOR_SLOW_POLL_MS;
+      if (slow) lastSlowRefreshAt.current = Date.now();
+      const limitsPromise: Promise<{ data: UsageLimits | null } | null> = slow
+        ? safe(() => client.usage.limits())
+        : Promise.resolve(null);
+      const resourcesPromise: Promise<{ value: ResourceUsage } | null> = slow
+        ? root.resources.usage(server.pid).then((value) => ({ value }))
+        : Promise.resolve(null);
+      const [vcs, vcsInfo, limits, mcpList, resourcesNow] = await Promise.allSettled([
+        safe(() => client.vcs.status({ location })),
+        safe(() => client.vcs.get({ location })),
+        limitsPromise,
+        safe(() => client.mcp.list({ location })),
+        resourcesPromise,
+      ]);
 
-    if (vcs.status === "fulfilled") {
-      const files = vcs.value.data;
-      setProject((prev) => ({
-        branch:
-          vcsInfo.status === "fulfilled"
-            ? (vcsInfo.value.data.branch.current ?? null)
-            : (prev?.branch ?? null),
-        files: files.length,
-        additions: files.reduce((total, file) => total + file.additions, 0),
-        deletions: files.reduce((total, file) => total + file.deletions, 0),
-      }));
-    } else if (vcsInfo.status === "fulfilled") {
-      setProject((prev) => ({
-        branch: vcsInfo.value.data.branch.current ?? null,
-        files: prev?.files ?? 0,
-        additions: prev?.additions ?? 0,
-        deletions: prev?.deletions ?? 0,
-      }));
-    }
+      if (vcs.status === "fulfilled") {
+        const files = vcs.value.data;
+        setProject((prev) => ({
+          branch:
+            vcsInfo.status === "fulfilled"
+              ? (vcsInfo.value.data.branch.current ?? null)
+              : (prev?.branch ?? null),
+          files: files.length,
+          additions: files.reduce((total, file) => total + file.additions, 0),
+          deletions: files.reduce((total, file) => total + file.deletions, 0),
+        }));
+      } else if (vcsInfo.status === "fulfilled") {
+        setProject((prev) => ({
+          branch: vcsInfo.value.data.branch.current ?? null,
+          files: prev?.files ?? 0,
+          additions: prev?.additions ?? 0,
+          deletions: prev?.deletions ?? 0,
+        }));
+      }
 
-    if (limits.status === "fulfilled") {
-      setUsage(limits.value.data ?? null);
-    }
+      if (slow && limits.status === "fulfilled") {
+        setUsage(limits.value?.data ?? null);
+      }
 
-    if (mcpList.status === "fulfilled") {
-      setStatuses(Object.fromEntries(mcpList.value.data.map((item) => [item.name, item])));
-    }
+      if (mcpList.status === "fulfilled") {
+        setStatuses(Object.fromEntries(mcpList.value.data.map((item) => [item.name, item])));
+      }
 
-    setResources(resourcesNow.status === "fulfilled" ? resourcesNow.value : null);
-  }, [client, location, server.pid, root]);
+      if (slow) {
+        setResources(
+          resourcesNow.status === "fulfilled" ? (resourcesNow.value?.value ?? null) : null,
+        );
+      }
+    },
+    [client, location, server.pid, root],
+  );
 
   /**
    * Refresco manual de la vista: relee la instantánea y vuelve a la cadencia
@@ -351,7 +370,7 @@ export function useInspectorData({
       timer = null;
       // Sin foco no hay peticiones periódicas: los listeners reanudan al volver.
       if (!canPoll()) return;
-      void loadSnapshot();
+      void loadSnapshot(false);
       void refreshSession();
       void refreshStats();
       if (contextActive) void refreshContext();
@@ -361,7 +380,7 @@ export function useInspectorData({
     // Vuelta a primer plano: un refresco inmediato y el intervalo desde ahora.
     const resume = () => {
       if (!alive || timer !== null || !canPoll()) return;
-      void loadSnapshot();
+      void loadSnapshot(false);
       void refreshSession();
       void refreshStats();
       if (contextActive) void refreshContext();
@@ -380,6 +399,7 @@ export function useInspectorData({
     // analizador no distingue ese límite y marca la llamada como síncrona.
     // oxlint-disable-next-line react/set-state-in-effect -- primer ciclo de sondeo
     void loadSnapshot();
+    // oxlint-disable-next-line react/set-state-in-effect -- sin sesión limpia estado de forma síncrona
     void refreshSession();
     void refreshStats();
     if (contextActive) void refreshContext();

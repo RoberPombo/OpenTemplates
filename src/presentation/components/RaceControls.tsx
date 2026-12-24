@@ -69,6 +69,8 @@ export function RaceControls({
   const [sidebarHost, setSidebarHost] = useState<HTMLElement | null>(null);
 
   useLayoutEffect(() => {
+    // El host del portal vive en el DOM ya montado de la barra lateral.
+    // oxlint-disable-next-line react/set-state-in-effect -- sincronización con host DOM externo
     setSidebarHost(document.getElementById(ARENA_SLOT_ID));
   }, []);
 

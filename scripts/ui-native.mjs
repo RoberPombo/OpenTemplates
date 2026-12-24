@@ -159,15 +159,17 @@ async function getSnapshot() {
   );
   return {
     ...data,
-    elements: [...refs.values()].map(({ ref, tag, type, role, label, placeholder, checked }) => ({
-      ref,
-      tag,
-      type,
-      role,
-      label,
-      placeholder,
-      checked,
-    })),
+    elements: [...refs.values()].map(
+      ({ ref, tag, type: inputType, role, label, placeholder, checked }) => ({
+        ref,
+        tag,
+        type: inputType,
+        role,
+        label,
+        placeholder,
+        checked,
+      }),
+    ),
   };
 }
 

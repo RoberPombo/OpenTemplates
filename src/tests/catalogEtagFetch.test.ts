@@ -70,6 +70,74 @@ describe("caché condicional ETag/304 de catálogos", () => {
     expect(callHeaders(fake.calls[1]).get("authorization")).toBe("Basic abc");
   });
 
+  test("una respuesta que supera el tope de bytes no se cachea", async () => {
+    const big = JSON.stringify({ data: "x".repeat(200) });
+    const calls: FetchCall[] = [];
+    const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ input, init });
+      return new Response(big, {
+        status: 200,
+        headers: { "content-type": "application/json", etag: `"v${calls.length}"` },
+      });
+    }) as unknown as typeof globalThis.fetch;
+    const catalogFetch = createCatalogEtagFetch({
+      baseUrl: BASE_URL,
+      fetch,
+      maxEntryBytes: 64,
+    });
+
+    const first = await get(catalogFetch, "/api/model");
+    expect(first.status).toBe(200);
+    expect(await first.json()).toEqual({ data: "x".repeat(200) });
+    await get(catalogFetch, "/api/model");
+    expect(callHeaders(calls[1]).get("if-none-match")).toBeNull();
+  });
+
+  test("content-length por encima del tope evita clonar y cachear el cuerpo", async () => {
+    const fake = queuedFetch([
+      () =>
+        new Response('{"ok":true}', {
+          status: 200,
+          headers: {
+            "content-type": "application/json",
+            etag: '"declarado"',
+            "content-length": "9999",
+          },
+        }),
+      () => jsonResponse({ ok: true }, '"declarado"'),
+    ]);
+    const catalogFetch = createCatalogEtagFetch({
+      baseUrl: BASE_URL,
+      fetch: fake.fetch,
+      maxEntryBytes: 256,
+    });
+
+    const first = await get(catalogFetch, "/api/config");
+    expect(first.status).toBe(200);
+    expect(await first.json()).toEqual({ ok: true });
+    await get(catalogFetch, "/api/config");
+    expect(callHeaders(fake.calls[1]).get("if-none-match")).toBeNull();
+  });
+
+  test("el tope total de bytes desaloja la entrada más antigua", async () => {
+    const calls: FetchCall[] = [];
+    const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ input, init });
+      return jsonResponse({ n: calls.length }, `"etag-${calls.length}"`);
+    }) as unknown as typeof globalThis.fetch;
+    const catalogFetch = createCatalogEtagFetch({
+      baseUrl: BASE_URL,
+      fetch,
+      maxEntries: 10,
+      maxTotalBytes: 10,
+    });
+
+    await get(catalogFetch, "/api/model");
+    await get(catalogFetch, "/api/provider");
+    await get(catalogFetch, "/api/model");
+    expect(callHeaders(calls[2]).get("if-none-match")).toBeNull();
+  });
+
   test("un cuerpo distinto invalida y actualiza el ETag cacheado", async () => {
     const fake = queuedFetch([
       () => jsonResponse({ version: 1 }, '"v1"'),

@@ -38,6 +38,9 @@ struct SessionFileTicket {
 
 pub struct AppState {
     pub data_dir: PathBuf,
+    /// Serializa todas las escrituras de stores para que una instantánea vieja
+    /// no pueda pisar a otra más reciente.
+    save_lock: Mutex<()>,
     pub workspaces: Mutex<Vec<Workspace>>,
     pub repos: Mutex<Vec<Repo>>,
     pub features: Mutex<Vec<Feature>>,
@@ -84,6 +87,7 @@ impl AppState {
         let settings = store::load_settings(&data_dir);
         let state = Self {
             data_dir,
+            save_lock: Mutex::new(()),
             workspaces: Mutex::new(workspaces),
             repos: Mutex::new(repos),
             features: Mutex::new(features),
@@ -178,6 +182,7 @@ impl AppState {
     }
 
     pub fn save(&self) -> Result<(), String> {
+        let _guard = self.save_lock.lock().map_err(|_| "estado bloqueado")?;
         let workspaces = self
             .workspaces
             .lock()
@@ -214,6 +219,62 @@ impl AppState {
         Ok(())
     }
 
+    pub fn save_workspaces(&self) -> Result<(), String> {
+        let _guard = self.save_lock.lock().map_err(|_| "estado bloqueado")?;
+        let workspaces = self
+            .workspaces
+            .lock()
+            .map_err(|_| "estado bloqueado")?
+            .clone();
+        store::save_workspaces(&self.data_dir, &workspaces)
+    }
+
+    pub fn save_repos(&self) -> Result<(), String> {
+        let _guard = self.save_lock.lock().map_err(|_| "estado bloqueado")?;
+        let repos = self.repos.lock().map_err(|_| "estado bloqueado")?.clone();
+        store::save_repos(&self.data_dir, &repos)
+    }
+
+    pub fn save_features(&self) -> Result<(), String> {
+        let _guard = self.save_lock.lock().map_err(|_| "estado bloqueado")?;
+        let features = self
+            .features
+            .lock()
+            .map_err(|_| "estado bloqueado")?
+            .clone();
+        store::save_features(&self.data_dir, &features)
+    }
+
+    pub fn save_profiles(&self) -> Result<(), String> {
+        let _guard = self.save_lock.lock().map_err(|_| "estado bloqueado")?;
+        let profiles = self
+            .profiles
+            .lock()
+            .map_err(|_| "estado bloqueado")?
+            .clone();
+        store::save_profiles(&self.data_dir, &profiles)
+    }
+
+    pub fn save_subprofiles(&self) -> Result<(), String> {
+        let _guard = self.save_lock.lock().map_err(|_| "estado bloqueado")?;
+        let subprofiles = self
+            .subprofiles
+            .lock()
+            .map_err(|_| "estado bloqueado")?
+            .clone();
+        store::save_subprofiles(&self.data_dir, &subprofiles)
+    }
+
+    pub fn save_settings(&self) -> Result<(), String> {
+        let _guard = self.save_lock.lock().map_err(|_| "estado bloqueado")?;
+        let settings = self
+            .settings
+            .lock()
+            .map_err(|_| "estado bloqueado")?
+            .clone();
+        store::save_settings(&self.data_dir, &settings)
+    }
+
     pub fn kill_all(&self) {
         if let Ok(mut servers) = self.servers.lock() {
             for (_, mut handle) in servers.drain() {
@@ -239,4 +300,145 @@ pub fn ensure_workspace_dir(data_dir: &Path, id: &str) -> PathBuf {
     let _ = fs::create_dir_all(dir.join("xdg/opencode"));
     let _ = fs::create_dir_all(dir.join("logs"));
     dir
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, mpsc};
+    use std::thread;
+
+    fn temp_dir(label: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "opentemplates-state-{label}-{}",
+            uuid::Uuid::new_v4()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn guardado_selectivo_escribe_solo_su_store() {
+        let dir = temp_dir("selectivo");
+        let state = AppState::load(dir.clone());
+        state.workspaces.lock().unwrap().push(Workspace {
+            id: "w1".into(),
+            name: "Workspaces".into(),
+            ..Workspace::default()
+        });
+
+        state.save_workspaces().unwrap();
+        assert!(dir.join(store::WORKSPACES_FILE).is_file());
+        assert!(!dir.join(store::REPOS_FILE).exists());
+        assert!(!dir.join(store::FEATURES_FILE).exists());
+        assert!(!dir.join(store::PROFILES_FILE).exists());
+        assert!(!dir.join(store::SUBPROFILES_FILE).exists());
+
+        state.settings.lock().unwrap().context_idle_minutes = 7;
+        let before = fs::read_to_string(dir.join(store::WORKSPACES_FILE)).unwrap();
+        state.save_settings().unwrap();
+        let after = fs::read_to_string(dir.join(store::WORKSPACES_FILE)).unwrap();
+        assert_eq!(
+            before, after,
+            "guardar settings no debe reescribir workspaces"
+        );
+        let settings = store::load_settings(&dir);
+        assert_eq!(settings.context_idle_minutes, 7);
+        assert!(!dir.join(store::REPOS_FILE).exists());
+
+        state.repos.lock().unwrap().push(crate::model::Repo {
+            id: "r1".into(),
+            name: "Repo".into(),
+            path: "/tmp/repo".into(),
+            remote: None,
+            provider: "none".into(),
+            main_branch: "main".into(),
+            profile_id: None,
+            bootstrap: Vec::new(),
+            created_at: 0,
+            updated_at: 0,
+        });
+        state.save_repos().unwrap();
+        assert!(dir.join(store::REPOS_FILE).is_file());
+        assert_eq!(
+            fs::read_to_string(dir.join(store::WORKSPACES_FILE)).unwrap(),
+            before
+        );
+
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn save_global_y_selectivo_comparten_el_lock() {
+        let dir = temp_dir("lock");
+        let state = Arc::new(AppState::load(dir.clone()));
+        let guard = state.save_lock.lock().unwrap();
+        let (tx, rx) = mpsc::channel();
+        let worker = {
+            let state = Arc::clone(&state);
+            thread::spawn(move || {
+                let result = state.save_workspaces();
+                tx.send(result).unwrap();
+            })
+        };
+        assert!(
+            rx.recv_timeout(Duration::from_millis(100)).is_err(),
+            "un guardado no debe adelantar a otro que ya tiene el lock"
+        );
+        drop(guard);
+        assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), Ok(()));
+        worker.join().unwrap();
+
+        let guard = state.save_lock.lock().unwrap();
+        let (tx, rx) = mpsc::channel();
+        let worker = {
+            let state = Arc::clone(&state);
+            thread::spawn(move || {
+                let result = state.save();
+                tx.send(result).unwrap();
+            })
+        };
+        assert!(rx.recv_timeout(Duration::from_millis(100)).is_err());
+        drop(guard);
+        assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), Ok(()));
+        worker.join().unwrap();
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn guardados_concurrentes_no_pierden_ni_corrompen_datos() {
+        let dir = temp_dir("concurrente");
+        let state = Arc::new(AppState::load(dir.clone()));
+        let threads = 4;
+        let per_thread = 15;
+        let workers: Vec<_> = (0..threads)
+            .map(|thread_id| {
+                let state = Arc::clone(&state);
+                thread::spawn(move || {
+                    for index in 0..per_thread {
+                        state.workspaces.lock().unwrap().push(Workspace {
+                            id: format!("w-{thread_id}-{index}"),
+                            name: format!("Workspace {thread_id}-{index}"),
+                            ..Workspace::default()
+                        });
+                        state.save_workspaces().unwrap();
+                    }
+                })
+            })
+            .collect();
+        for worker in workers {
+            worker.join().unwrap();
+        }
+
+        let (workspaces, warnings) = store::load_workspaces(&dir);
+        assert!(warnings.is_empty());
+        assert_eq!(workspaces.len(), threads * per_thread);
+        let unique: std::collections::HashSet<_> = workspaces
+            .iter()
+            .map(|workspace| workspace.id.as_str())
+            .collect();
+        assert_eq!(unique.len(), threads * per_thread);
+        assert!(!dir.join(".workspaces.json.tmp").exists());
+        fs::remove_dir_all(dir).ok();
+    }
 }

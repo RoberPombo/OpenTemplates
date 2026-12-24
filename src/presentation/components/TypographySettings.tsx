@@ -3,7 +3,7 @@
  * interfaz y del chat, grosor base y tamaños del terminal y del código. Cada
  * control se aplica al momento y tiene su propio restablecimiento.
  */
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import {
   CODE_FONTS,
   TYPOGRAPHY_LIMITS,
@@ -92,17 +92,18 @@ function Stepper({
   onChange: (value: number) => void;
   onReset: () => void;
 }) {
-  const [draft, setDraft] = useState(String(value));
-
-  useEffect(() => {
-    setDraft(String(value));
-  }, [value]);
+  // `null` muestra el valor externo; mientras se escribe se conserva el borrador.
+  const [draft, setDraft] = useState<string | null>(null);
 
   const commit = (raw: string) => {
     const parsed = Number(raw);
     onChange(Number.isFinite(parsed) ? Math.min(max, Math.max(min, Math.round(parsed))) : value);
+    setDraft(null);
   };
-  const move = (delta: number) => onChange(Math.min(max, Math.max(min, value + delta)));
+  const move = (delta: number) => {
+    setDraft(null);
+    onChange(Math.min(max, Math.max(min, value + delta)));
+  };
 
   return (
     <FormField label={label}>
@@ -125,7 +126,7 @@ function Stepper({
           min={min}
           max={max}
           step={step}
-          value={draft}
+          value={draft ?? String(value)}
           onChange={(event) => setDraft(event.target.value)}
           onBlur={(event) => commit(event.target.value)}
           onKeyDown={(event) => {
