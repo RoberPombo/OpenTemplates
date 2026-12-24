@@ -77,10 +77,10 @@ pub fn validate_feature_directory(feature: &Feature, data_dir: &Path) -> Result<
         {
             return Err("La carpeta de features apunta fuera del directorio de datos.".into());
         }
-        if let Ok(canonical_path) = fs::canonicalize(&expected) {
-            if canonical_path != canonical_root.join(id) {
-                return Err("La carpeta de la feature apunta fuera de su ruta esperada.".into());
-            }
+        if let Ok(canonical_path) = fs::canonicalize(&expected)
+            && canonical_path != canonical_root.join(id)
+        {
+            return Err("La carpeta de la feature apunta fuera de su ruta esperada.".into());
         }
     }
     Ok(expected)
