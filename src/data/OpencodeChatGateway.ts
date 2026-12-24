@@ -185,6 +185,9 @@ export function createChatGateway(server: ServerInfo): ChatServer {
       list: async (input) => ({
         data: toFileTreeEntries((await sdk.file.list(input)).data),
       }),
+      find: async (input) => ({
+        data: toFileTreeEntries((await sdk.file.find(input)).data),
+      }),
       read: async (input) => ({
         data: toFileContent(await sdk.file.read(input)),
       }),

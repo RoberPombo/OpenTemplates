@@ -224,6 +224,12 @@ export interface ChatGateway {
   };
   file: {
     list(input: { location?: ServerLocation; path?: string }): Promise<{ data: unknown[] }>;
+    find(input: {
+      location?: ServerLocation;
+      query: string;
+      type?: "file" | "directory";
+      limit?: number;
+    }): Promise<{ data: unknown[] }>;
     read(input: { location?: ServerLocation; path: string }): Promise<{ data: unknown }>;
   };
   /** Assets de sesión (`experimental.session.asset`) y su contenido binario. */
@@ -353,6 +359,12 @@ export interface ChatServer extends ChatGateway {
   };
   file: {
     list(input: { location?: ServerLocation; path?: string }): Promise<{ data: FileTreeEntry[] }>;
+    find(input: {
+      location?: ServerLocation;
+      query: string;
+      type?: "file" | "directory";
+      limit?: number;
+    }): Promise<{ data: FileTreeEntry[] }>;
     read(input: { location?: ServerLocation; path: string }): Promise<{ data: FileContent }>;
   };
   asset: {
