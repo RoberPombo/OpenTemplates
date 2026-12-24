@@ -74,7 +74,29 @@ describe("RequestDock — permisos", () => {
     expect(props.onPermission).toHaveBeenCalledWith(permission, "always");
 
     await user.click(screen.getByRole("button", { name: "Rechazar" }));
-    expect(props.onPermission).toHaveBeenCalledWith(permission, "reject");
+    expect(props.onPermission).toHaveBeenCalledWith(permission, "reject", undefined);
+  });
+
+  test("envía la nota escrita al rechazar y la ignora al permitir", async () => {
+    const user = userEvent.setup();
+    const props = renderDock({ permissions: [permission] });
+    const note = screen.getByLabelText("Nota para el rechazo (opcional)");
+
+    await user.type(note, "  usa solo el build  ");
+    await user.click(screen.getByRole("button", { name: "Permitir una vez" }));
+    expect(props.onPermission).toHaveBeenLastCalledWith(permission, "once");
+
+    await user.click(screen.getByRole("button", { name: "Rechazar" }));
+    expect(props.onPermission).toHaveBeenLastCalledWith(permission, "reject", "usa solo el build");
+  });
+
+  test("una nota en blanco no se envía al rechazar", async () => {
+    const user = userEvent.setup();
+    const props = renderDock({ permissions: [permission] });
+
+    await user.type(screen.getByLabelText("Nota para el rechazo (opcional)"), "   ");
+    await user.click(screen.getByRole("button", { name: "Rechazar" }));
+    expect(props.onPermission).toHaveBeenLastCalledWith(permission, "reject", undefined);
   });
 
   test("deshabilita los botones mientras hay una respuesta en curso", () => {

@@ -56,6 +56,12 @@ export function permissionResources(request: PermissionRequest): string[] {
   return request.resources.map((resource) => resource.trim()).filter(Boolean);
 }
 
+/** Nota opcional del rechazo, recortada; `undefined` si no hay texto útil. */
+export function permissionReplyNote(value: string): string | undefined {
+  const note = value.trim();
+  return note ? note : undefined;
+}
+
 /**
  * Añade o reemplaza una petición por su id. El servidor puede reenviar
  * `permission.asked` para una petición ya listada; no debe duplicarse.
