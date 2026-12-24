@@ -29,7 +29,9 @@ import {
   type ModelOption,
 } from "../../domain/chat/selection";
 import type { QueuedMessage } from "../../domain/chat/inbox";
+import type { ChatMessage } from "../../domain/chat/messages";
 import { replaceChatMessageId } from "../../domain/chat/messages";
+import { splitRevertedMessages } from "../../domain/chat/revert";
 import {
   chatStreamReducer,
   eventRequestsReload,
@@ -47,6 +49,7 @@ import { eventTouchesSessionList, type SessionProfile } from "../../domain/chat/
 import { useChatGoal } from "./useChatGoal";
 import { useChatInbox } from "./useChatInbox";
 import { useChatRequests } from "./useChatRequests";
+import { useChatRevert } from "./useChatRevert";
 import { useChatSessions } from "./useChatSessions";
 import { useChatTransfer } from "./useChatTransfer";
 import { useContextLease } from "./useContextLease";
@@ -139,6 +142,7 @@ export function useChat({
     setSessionsError,
     setSessionsNotice,
     loadedSession,
+    reload,
     reloadIncremental,
     refreshSessions,
     selectSession,
@@ -220,6 +224,18 @@ export function useChat({
     changeInboxDelivery,
     cancelInboxItem,
   } = useChatInbox({ client, sessionId });
+
+  // Rebobinado de conversación: corte marcado y acciones stage/clear/commit.
+  const {
+    revertMessageID,
+    revertBusy,
+    revertError,
+    stageRevert,
+    clearRevert,
+    commitRevert,
+    markStaged,
+    markCleared,
+  } = useChatRevert({ client, sessionId });
 
   // La ejecución y las solicitudes pendientes mantienen vivo el contexto.
   useContextLease(
@@ -525,6 +541,20 @@ export function useChat({
           if (inboxDelivery && inboxDelivery.sessionID === sessionId) {
             updateInboxDelivery(inboxDelivery.id, inboxDelivery.delivery);
           }
+          const revertStaged = event.revertStaged;
+          if (revertStaged && revertStaged.sessionID === sessionId) {
+            markStaged(revertStaged.messageID);
+          }
+          const revertCleared = event.revertCleared;
+          if (revertCleared && revertCleared.sessionID === sessionId) {
+            markCleared();
+          }
+          const revertCommitted = event.revertCommitted;
+          if (revertCommitted && revertCommitted.sessionID === sessionId) {
+            markCleared();
+            // El commit borra el tramo rebobinado en el servidor: recarga completa.
+            void reload();
+          }
           dispatch({ kind: "event", event, sessionId });
           if (eventRequestsReload(event, sessionId)) {
             void reloadIncremental().finally(() => {
@@ -569,6 +599,9 @@ export function useChat({
     upsertInboxItem,
     removeInboxItem,
     updateInboxDelivery,
+    markStaged,
+    markCleared,
+    reload,
   ]);
 
   const chooseModel = useCallback(
@@ -615,6 +648,16 @@ export function useChat({
     if ((!text && !invocation) || sending || !sessionId) return;
     const queueing = busy;
     setSending(true);
+    if (revertMessageID) {
+      // Enviar con un revert marcado lo confirma en el servidor: se adelanta el
+      // commit para limpiar también la cola local antes del mensaje nuevo.
+      const committed = await commitRevert();
+      if (!committed) {
+        setSending(false);
+        return;
+      }
+      setMessages((prev) => splitRevertedMessages(prev, revertMessageID).visible);
+    }
     dispatch({ kind: "error", error: null });
     const attachedSkills = selectedSkills.map((skill) => ({ id: skill.id }));
     const bubbleText = invocation
@@ -702,6 +745,17 @@ export function useChat({
     }
   }
 
+  async function rewindToMessage(message: ChatMessage) {
+    if (!sessionId || message.role !== "user") return;
+    const staged = await stageRevert(message.id);
+    if (!staged) return;
+    // El prompt original vuelve al composer (sin pisar lo que ya hubiera).
+    setInput((prev) => {
+      const current = prev.trim();
+      return current ? `${current}\n\n${message.text}` : message.text;
+    });
+  }
+
   return {
     ...goalApi,
     sessionId,
@@ -712,6 +766,9 @@ export function useChat({
     sessionsNotice,
     permissions,
     forms,
+    revertMessageID,
+    revertBusy,
+    revertError,
     requestError,
     requestBusy,
     inbox,
@@ -749,6 +806,8 @@ export function useChat({
     removeSkill,
     send,
     stop,
+    rewindToMessage,
+    restoreRevert: clearRevert,
     newConversation,
     selectSession,
     renameSession,

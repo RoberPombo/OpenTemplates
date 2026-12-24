@@ -11,6 +11,7 @@ import {
   type ChatMenuItem,
 } from "../../domain/chat/commands";
 import type { ChatMessage, ToolActivity } from "../../domain/chat/messages";
+import { splitRevertedMessages } from "../../domain/chat/revert";
 import type { SessionProfile } from "../../domain/chat/sessions";
 import { useChat } from "../hooks/useChat";
 import { useCommandAction } from "../context/CommandActions";
@@ -18,6 +19,7 @@ import { Markdown } from "./Markdown";
 import { ModelInfoCard } from "./ModelInfoCard";
 import { RequestDock } from "./RequestDock";
 import { QueuedMessages } from "./QueuedMessages";
+import { RevertedMessages } from "./RevertedMessages";
 import { GoalChip } from "./GoalChip";
 import { GoalDialog } from "./GoalDialog";
 import { TodoPill } from "./TodoPill";
@@ -81,6 +83,9 @@ export function Chat({
     todos,
     permissions,
     forms,
+    revertMessageID,
+    revertBusy,
+    revertError,
     requestError,
     requestBusy,
     inbox,
@@ -120,6 +125,8 @@ export function Chat({
     removeSkill,
     send,
     stop,
+    rewindToMessage,
+    restoreRevert,
     newConversation,
     exportSession,
     forkSession,
@@ -258,6 +265,10 @@ export function Chat({
   }, [input]);
 
   const folder = projectName ?? folderName(workspace.projectPath);
+  const { visible: visibleMessages, reverted: revertedMessages } = splitRevertedMessages(
+    messages,
+    revertMessageID,
+  );
   const variants = selectedModel?.variants ?? [];
   const modelSelectOptions = useMemo(
     () =>
@@ -311,7 +322,7 @@ export function Chat({
     <div className="chat-shell">
       <section className="chat">
         <div className="messages">
-          {messages.length === 0 && streaming.length === 0 && (
+          {visibleMessages.length === 0 && streaming.length === 0 && (
             <div className="empty-chat">
               <p>Pregunta, planifica o pide cambios en {workspace.name}.</p>
               <p className="muted small-text">
@@ -321,7 +332,7 @@ export function Chat({
             </div>
           )}
 
-          {messages.map((message) => (
+          {visibleMessages.map((message) => (
             <MessageRow
               key={message.id}
               message={message}
@@ -331,6 +342,8 @@ export function Chat({
               onFork={(id) => {
                 if (sessionId) void forkSession(sessionId, id);
               }}
+              canRewind={!busy && !revertBusy && Boolean(sessionId)}
+              onRewind={(target) => void rewindToMessage(target)}
             />
           ))}
 
@@ -370,6 +383,15 @@ export function Chat({
         </div>
 
         {error && <div className="inline-error">{error}</div>}
+        {revertError && <div className="inline-error">{revertError}</div>}
+
+        {revertMessageID && (
+          <RevertedMessages
+            hiddenCount={revertedMessages.length}
+            busy={revertBusy}
+            onRestore={() => void restoreRevert()}
+          />
+        )}
 
         <QueuedMessages
           inbox={inbox}
@@ -616,12 +638,16 @@ const MessageRow = memo(function MessageRow({
   agent,
   canFork,
   onFork,
+  canRewind,
+  onRewind,
 }: {
   message: ChatMessage;
   model: string;
   agent: string;
   canFork: boolean;
   onFork: (id: string) => void;
+  canRewind: boolean;
+  onRewind: (message: ChatMessage) => void;
 }) {
   return (
     <article className={`msg ${message.role}`}>
@@ -645,6 +671,17 @@ const MessageRow = memo(function MessageRow({
             duration={formatDuration((message.completed ?? 0) - message.created)}
           />
         </>
+      )}
+      {message.role === "user" && (
+        <button
+          type="button"
+          className="msg-fork"
+          title="Oculta este mensaje y los posteriores para probar otro prompt; tus ficheros no cambian"
+          disabled={!canRewind}
+          onClick={() => onRewind(message)}
+        >
+          Rebobinar aquí
+        </button>
       )}
       <button
         type="button"

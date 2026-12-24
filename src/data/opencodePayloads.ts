@@ -25,6 +25,7 @@ import {
   type SessionAssetSource,
 } from "../domain/chat/media";
 import type { PermissionRequest, PermissionSource } from "../domain/chat/permissions";
+import type { RevertInfo } from "../domain/chat/revert";
 import type { CatalogAgent, CatalogModel } from "../domain/chat/selection";
 import type { McpServerStatus, McpState } from "../domain/chat/mcp";
 import { sessionLogLevel, type SessionLogLine, type SessionLogLevel } from "../domain/chat/logs";
@@ -602,6 +603,18 @@ export function toQueuedMessages(payload: unknown): QueuedMessage[] {
   });
 }
 
+/** Datos de `session.revert.stage`: solo el corte (`messageID`) que importa a la UI. */
+export function toSessionRevert(payload: unknown): RevertInfo | null {
+  const root = record(payload);
+  if (!root) return null;
+  const revert = record(root.revert);
+  const data = record(root.data);
+  const messageID =
+    text(root.messageID) ?? text(revert?.messageID) ?? text(data?.messageID) ?? text(data?.revert);
+  if (!messageID) return null;
+  return { messageID };
+}
+
 /** Datos de `permission.replied`: qué petición quedó resuelta. */
 export function toPermissionReply(
   payload: unknown,
@@ -929,6 +942,24 @@ export function toServerEvent(event: { type: string; data?: unknown }): ChatServ
       const delivery = data?.delivery;
       if (!sessionID || !inboxID || !isInboxDelivery(delivery)) return event;
       return { ...event, inboxDelivery: { sessionID, id: inboxID, delivery } };
+    }
+    case "session.revert.staged": {
+      const data = record(event.data);
+      const sessionID = text(data?.sessionID);
+      const messageID = text(record(data?.revert)?.messageID);
+      if (!sessionID || !messageID) return event;
+      return { ...event, revertStaged: { sessionID, messageID } };
+    }
+    case "session.revert.cleared": {
+      const sessionID = text(record(event.data)?.sessionID);
+      return sessionID ? { ...event, revertCleared: { sessionID } } : event;
+    }
+    case "session.revert.committed": {
+      const data = record(event.data);
+      const sessionID = text(data?.sessionID);
+      if (!sessionID) return event;
+      const to = text(data?.to);
+      return { ...event, revertCommitted: { sessionID, ...(to ? { to } : {}) } };
     }
     default:
       return event;

@@ -18,6 +18,7 @@ import type { SessionLogLine } from "../chat/logs";
 import type { SessionAsset, SessionAssetListInput, SessionAssetPage } from "../chat/media";
 import type { RawSessionMessage } from "../chat/messages";
 import type { PermissionDecision, PermissionRequest } from "../chat/permissions";
+import type { RevertInfo } from "../chat/revert";
 import type { CatalogAgent, CatalogModel } from "../chat/selection";
 import type { RawSessionSummary } from "../chat/sessions";
 import type {
@@ -57,6 +58,8 @@ export type SessionRunInfo = {
   agent?: string | null;
   /** Anotaciones de la sesión; incluye `opentemplates.profile`. */
   metadata?: Record<string, unknown> | string | null;
+  /** Corte de revert activo (`session.revert.staged`) o `null`. */
+  revertMessageID?: string | null;
 };
 
 export type WorktreeCreateInput = {
@@ -110,6 +113,9 @@ export type ChatServerEvent = ChatGatewayEvent & {
   inboxEnqueued?: { sessionID: string; item: QueuedMessage };
   inboxRemoved?: { sessionID: string; id: string };
   inboxDelivery?: { sessionID: string; id: string; delivery: InboxDelivery };
+  revertStaged?: { sessionID: string; messageID: string };
+  revertCleared?: { sessionID: string };
+  revertCommitted?: { sessionID: string; to?: string };
 };
 
 export interface ChatGateway {
@@ -143,6 +149,7 @@ export interface ChatGateway {
       outcome?: string | null;
       agent?: string | null;
       metadata?: Record<string, unknown> | string | null;
+      revertMessageID?: string | null;
     } | null>;
     diff(input: {
       sessionID: string;
@@ -158,6 +165,12 @@ export interface ChatGateway {
       location: ServerLocation;
     }): Promise<unknown>;
     fork(input: { sessionID: string; before?: string }): Promise<{ id: string }>;
+    revert: {
+      /** Marca un corte de rebobinado; `files: false` no toca el checkout. */
+      stage(input: { sessionID: string; messageID: string; files?: boolean }): Promise<unknown>;
+      clear(input: { sessionID: string }): Promise<unknown>;
+      commit(input: { sessionID: string }): Promise<unknown>;
+    };
     prompt(input: {
       sessionID: string;
       text: string;
@@ -307,6 +320,7 @@ export interface ChatServer extends ChatGateway {
     | "import"
     | "get"
     | "prompt"
+    | "revert"
     | "contextUsage"
     | "contextRaw"
     | "log"
@@ -320,6 +334,13 @@ export interface ChatServer extends ChatGateway {
       skills?: { id: string }[];
       delivery?: InboxDelivery;
     }): Promise<QueuedMessage | null>;
+    revert: Omit<ChatGateway["session"]["revert"], "stage"> & {
+      stage(input: {
+        sessionID: string;
+        messageID: string;
+        files?: boolean;
+      }): Promise<RevertInfo | null>;
+    };
     list(input: {
       directory: string;
       limit?: number;

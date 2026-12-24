@@ -25,6 +25,7 @@ import {
   toSessionContextUsage,
   toSessionLogLine,
   toSessionMessages,
+  toSessionRevert,
   toSessionTransfer,
   toTerminalInfo,
   toTerminalInfos,
@@ -1104,6 +1105,46 @@ describe("toQueuedMessages y eventos de session.inbox", () => {
         type: "session.inbox.delivery.changed",
         data: { sessionID: "s1", inboxID: "msg_9", delivery: "otra" },
       }).inboxDelivery,
+    ).toBeUndefined();
+  });
+});
+
+describe("revert de conversación", () => {
+  test("toSessionRevert acepta el revert directo o anidado y descarta inválidos", () => {
+    expect(toSessionRevert({ messageID: "u1", files: [] })).toEqual({ messageID: "u1" });
+    expect(toSessionRevert({ data: { messageID: "u2" } })).toEqual({ messageID: "u2" });
+    expect(toSessionRevert({ revert: { messageID: "u3" } })).toEqual({ messageID: "u3" });
+    expect(toSessionRevert(null)).toBeNull();
+    expect(toSessionRevert({ messageID: "" })).toBeNull();
+  });
+
+  test("toServerEvent estrecha staged, cleared y committed", () => {
+    const staged = toServerEvent({
+      type: "session.revert.staged",
+      data: { sessionID: "s1", revert: { messageID: "u1" } },
+    });
+    expect(staged.revertStaged).toEqual({ sessionID: "s1", messageID: "u1" });
+
+    const cleared = toServerEvent({
+      type: "session.revert.cleared",
+      data: { sessionID: "s1" },
+    });
+    expect(cleared.revertCleared).toEqual({ sessionID: "s1" });
+
+    const committed = toServerEvent({
+      type: "session.revert.committed",
+      data: { sessionID: "s1", to: "u1" },
+    });
+    expect(committed.revertCommitted).toEqual({ sessionID: "s1", to: "u1" });
+
+    expect(
+      toServerEvent({ type: "session.revert.staged", data: { sessionID: "s1" } }).revertStaged,
+    ).toBeUndefined();
+    expect(
+      toServerEvent({ type: "session.revert.cleared", data: {} }).revertCleared,
+    ).toBeUndefined();
+    expect(
+      toServerEvent({ type: "session.revert.committed", data: {} }).revertCommitted,
     ).toBeUndefined();
   });
 });
