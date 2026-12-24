@@ -23,6 +23,7 @@ import {
   toPermissionRequests,
   toRawSessionSummaries,
   toServerEvent,
+  toSessionAssetList,
   toSessionContextRaw,
   toSessionContextUsage,
   toSessionLogLine,
@@ -187,6 +188,11 @@ export function createChatGateway(server: ServerInfo): ChatServer {
       read: async (input) => ({
         data: toFileContent(await sdk.file.read(input)),
       }),
+    },
+    asset: {
+      list: async (input) => toSessionAssetList(await sdk.experimental.session.asset(input)),
+      // El contenido se descarga por `blobID` con `experimental.blob.content`.
+      content: async (input) => sdk.experimental.blob.content(input),
     },
     usage: {
       limits: async () => ({ data: toUsageLimits((await sdk.usage.limits()).data) }),

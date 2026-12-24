@@ -106,6 +106,7 @@ export class TauriWorkspaceGateway implements WorkspaceGateway {
     model: string | null;
     experimentalTodo: boolean;
     experimentalFullCodemode: boolean;
+    experimentalSessionAsset: boolean;
   }): Promise<ConfigOutcome> {
     return call(api.updateWorkspace(input));
   }

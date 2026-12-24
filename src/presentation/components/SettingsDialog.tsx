@@ -124,6 +124,7 @@ export function SettingsDialog({
     model,
     experimentalTodo,
     experimentalFullCodemode,
+    experimentalSessionAsset,
     worktreeMd,
     savingWorktree,
     budgetText,
@@ -136,6 +137,7 @@ export function SettingsDialog({
     changeModel,
     changeExperimentalTodo,
     changeExperimentalFullCodemode,
+    changeExperimentalSessionAsset,
     changeWorktreeMd,
     saveWorktreeMd,
     changeBudget,
@@ -340,7 +342,11 @@ export function SettingsDialog({
             <div className="settings-pane">
               <SectionHead
                 title="Experimental"
-                meta={experimentalTodo || experimentalFullCodemode ? "activado" : "desactivado"}
+                meta={
+                  experimentalTodo || experimentalFullCodemode || experimentalSessionAsset
+                    ? "activado"
+                    : "desactivado"
+                }
                 description="Funciones del servidor opencode que aún no son estables. Este ajuste solo afecta a este workspace."
               />
               <label className={`check ${experimentalTodo ? "on" : ""}`}>
@@ -376,6 +382,23 @@ export function SettingsDialog({
                     script investigue y edite. Es work in progress de opencode y puede cambiar o
                     romper. Como el flag forma parte del contexto, al cambiarlo se estrena contexto
                     y las sesiones anteriores no aparecen en esta vista hasta desactivarlo.
+                  </span>
+                </span>
+              </label>
+              <label className={`check ${experimentalSessionAsset ? "on" : ""}`}>
+                <input
+                  type="checkbox"
+                  checked={experimentalSessionAsset}
+                  aria-label="Activar assets de sesión (experimental)"
+                  onChange={(event) => changeExperimentalSessionAsset(event.target.checked)}
+                />
+                <span className="check-main">
+                  <span className="check-title">Assets de sesión</span>
+                  <span className="check-sub">
+                    Activa el índice experimental <code>session_asset</code> y el panel «Media» del
+                    inspector (imágenes, vídeo, audio y documentos por sesión). El flag forma parte
+                    del contexto: al cambiarlo se estrena contexto y las sesiones anteriores no
+                    aparecen en esta vista hasta desactivarlo.
                   </span>
                 </span>
               </label>

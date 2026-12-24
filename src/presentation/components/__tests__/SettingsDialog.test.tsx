@@ -36,6 +36,7 @@ function setup(
       model: string | null;
       experimentalTodo: boolean;
       experimentalFullCodemode: boolean;
+      experimentalSessionAsset: boolean;
     }) => ({
       workspace: {
         ...workspace,
@@ -43,6 +44,7 @@ function setup(
         model: input.model,
         experimentalTodo: input.experimentalTodo,
         experimentalFullCodemode: input.experimentalFullCodemode,
+        experimentalSessionAsset: input.experimentalSessionAsset,
       },
       configPath: "/cfg",
       agentsPath: "/agents",
@@ -104,6 +106,7 @@ describe("SettingsDialog — aplicar", () => {
       model: null,
       experimentalTodo: false,
       experimentalFullCodemode: false,
+      experimentalSessionAsset: false,
     });
     expect(server.mcp.add).not.toHaveBeenCalled();
     expect(server.mcp.remove).not.toHaveBeenCalled();
@@ -147,6 +150,26 @@ describe("SettingsDialog — aplicar", () => {
 
     expect(update).toHaveBeenCalledWith(
       expect.objectContaining({ id: "w1", experimentalFullCodemode: true }),
+    );
+    expect(server.location.reload).not.toHaveBeenCalled();
+  });
+
+  test("activar assets de sesión lo persiste sin recargar el servidor", async () => {
+    const user = userEvent.setup();
+    const server = fakeServer();
+    const workspace = makeWorkspace({ mcpNames: ["a"], skills: [], model: null });
+    const { update } = setup(workspace, server, undefined, "experimental");
+
+    await screen.findByRole("heading", { name: "Experimental" });
+    const toggle = screen.getByRole("checkbox", {
+      name: "Activar assets de sesión (experimental)",
+    });
+    expect(toggle).not.toBeChecked();
+    await user.click(toggle);
+    await user.click(screen.getByRole("button", { name: "Aplicar" }));
+
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "w1", experimentalSessionAsset: true }),
     );
     expect(server.location.reload).not.toHaveBeenCalled();
   });

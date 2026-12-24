@@ -17,6 +17,8 @@ import {
   toPermissionRequests,
   toRawSessionSummaries,
   toServerEvent,
+  toSessionAsset,
+  toSessionAssetList,
   toSessionContextRaw,
   toSessionContextUsage,
   toSessionLogLine,
@@ -906,5 +908,108 @@ describe("toSessionLogLine", () => {
         data: { message: "algo pasó" },
       })?.message,
     ).toBe("experimental.nuevo: algo pasó");
+  });
+});
+
+describe("assets de sesión (session.asset)", () => {
+  const info = {
+    id: "a1",
+    sessionID: "s1",
+    messageID: "m1",
+    source: "tool",
+    type: "image",
+    mime: "image/png",
+    name: "grafico.png",
+    key: "tool:image",
+    blobID: "blob-1",
+    bytes: 2048,
+    size: { width: 640, height: 480 },
+    time: { created: 100, updated: 200 },
+  };
+
+  test("mapea data, cursor.next y counts; descarta entradas inválidas", () => {
+    const page = toSessionAssetList({
+      data: [
+        info,
+        { id: "sin-sesion", type: "image" },
+        { id: "tipo-raro", sessionID: "s1", type: "holograma" },
+        { id: "d1", sessionID: "s1", type: "document", mime: "text/plain", text: "hola" },
+      ],
+      cursor: { next: "  c2  " },
+      counts: { image: 3, video: 0, audio: 1, document: 2 },
+    });
+    expect(page.nextCursor).toBe("c2");
+    expect(page.counts).toEqual({ image: 3, video: 0, audio: 1, document: 2 });
+    expect(page.data).toHaveLength(2);
+    expect(page.data[0]).toMatchObject({
+      id: "a1",
+      sessionID: "s1",
+      type: "image",
+      mime: "image/png",
+      name: "grafico.png",
+      blobID: "blob-1",
+      bytes: 2048,
+      width: 640,
+      height: 480,
+      created: 100,
+      updated: 200,
+    });
+    expect(page.data[1]).toMatchObject({
+      id: "d1",
+      source: "tool",
+      type: "document",
+      blobID: null,
+      text: "hola",
+      created: 0,
+    });
+  });
+
+  test("un payload inválido o sin cursor/counts devuelve una página vacía tolerante", () => {
+    expect(toSessionAssetList(null)).toEqual({ data: [], nextCursor: null, counts: null });
+    expect(toSessionAssetList({ data: "no-es-lista" })).toEqual({
+      data: [],
+      nextCursor: null,
+      counts: null,
+    });
+    expect(toSessionAssetList({ data: [info], cursor: { next: "" } })).toMatchObject({
+      nextCursor: null,
+      counts: null,
+    });
+    expect(toSessionAsset(null)).toBeNull();
+    expect(
+      toSessionAsset({ id: "x", sessionID: "s1", type: "video", source: "generated" }),
+    ).toMatchObject({ type: "video", source: "generated", mime: "application/octet-stream" });
+  });
+
+  test("toServerEvent adjunta el asset estrechado en added/updated y el id en removed", () => {
+    const added = toServerEvent({
+      type: "session.asset.added",
+      data: { sessionID: "s1", asset: info },
+    });
+    expect(added.sessionAsset).toMatchObject({
+      action: "added",
+      asset: { id: "a1", type: "image", blobID: "blob-1" },
+    });
+
+    const updated = toServerEvent({
+      type: "session.asset.updated",
+      data: { sessionID: "s1", asset: { ...info, name: "otro.png" } },
+    });
+    expect(updated.sessionAsset?.action).toBe("updated");
+    expect(updated.sessionAsset?.asset.name).toBe("otro.png");
+
+    const removed = toServerEvent({
+      type: "session.asset.removed",
+      data: { sessionID: "s1", assetID: "a1" },
+    });
+    expect(removed.sessionAssetRemoved).toEqual({ sessionID: "s1", assetID: "a1" });
+
+    expect(
+      toServerEvent({ type: "session.asset.added", data: { asset: null } }).sessionAsset,
+    ).toBeUndefined();
+    expect(
+      toServerEvent({ type: "session.asset.removed", data: { sessionID: "s1" } })
+        .sessionAssetRemoved,
+    ).toBeUndefined();
   });
 });

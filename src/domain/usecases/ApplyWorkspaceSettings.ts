@@ -25,10 +25,19 @@ export class ApplyWorkspaceSettings {
     model: string;
     experimentalTodo: boolean;
     experimentalFullCodemode: boolean;
+    experimentalSessionAsset: boolean;
     mcps: McpInfo[];
   }): Promise<{ outcome: ConfigOutcome; mcpErrors: string[] }> {
-    const { workspace, mcpNames, skills, model, experimentalTodo, experimentalFullCodemode, mcps } =
-      input;
+    const {
+      workspace,
+      mcpNames,
+      skills,
+      model,
+      experimentalTodo,
+      experimentalFullCodemode,
+      experimentalSessionAsset,
+      mcps,
+    } = input;
     const outcome = await this.workspaces.update({
       id: workspace.id,
       mcpNames,
@@ -36,6 +45,7 @@ export class ApplyWorkspaceSettings {
       model: model.trim() || null,
       experimentalTodo,
       experimentalFullCodemode,
+      experimentalSessionAsset,
     });
 
     const mcpErrors: string[] = [];

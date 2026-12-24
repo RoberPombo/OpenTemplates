@@ -123,6 +123,11 @@ pub struct Workspace {
     /// defecto.
     #[serde(default)]
     pub experimental_full_codemode: bool,
+    /// Activa el índice experimental de assets de sesión
+    /// (`experimental.session_asset` en la config generada). Apagado por
+    /// defecto.
+    #[serde(default)]
+    pub experimental_session_asset: bool,
     /// Huella del contexto materializado que usa el workspace. `None` hasta que
     /// se materializa por primera vez (workspaces migrados desde el modelo anterior).
     #[serde(default)]

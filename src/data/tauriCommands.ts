@@ -177,6 +177,7 @@ export const api = {
     model: string | null;
     experimentalTodo: boolean;
     experimentalFullCodemode: boolean;
+    experimentalSessionAsset: boolean;
   }) => invoke<ConfigOutcome>("update_workspace", input),
   setWorkspaceDisabled: (input: { id: string; disabledMcps: string[]; disabledSkills: string[] }) =>
     invoke<ConfigOutcome>("set_workspace_disabled", input),

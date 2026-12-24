@@ -272,6 +272,7 @@ pub fn render_config(
     let flags = [
         (workspace.experimental_todo, "todo"),
         (workspace.experimental_full_codemode, "full_codemode"),
+        (workspace.experimental_session_asset, "session_asset"),
     ];
     if flags.iter().any(|(enabled, _)| *enabled) {
         let mut experimental = root
@@ -799,6 +800,30 @@ mod tests {
         assert_eq!(config["experimental"]["full_codemode"], true);
         assert_eq!(config["experimental"]["artifacts"], true);
         assert!(config["experimental"].get("todo").is_none());
+    }
+
+    #[test]
+    fn writes_the_experimental_session_asset_flag_per_workspace() {
+        let global = json!({
+            "experimental": {
+                "artifacts": true
+            }
+        });
+
+        let (config, _) = render_config(&workspace(), None, &global);
+        assert!(config["experimental"].get("session_asset").is_none());
+        assert_eq!(config["experimental"]["artifacts"], true);
+
+        let (without_experimental, _) = render_config(&workspace(), None, &json!({}));
+        assert!(without_experimental.get("experimental").is_none());
+
+        let mut enabled = workspace();
+        enabled.experimental_session_asset = true;
+        let (config, _) = render_config(&enabled, None, &global);
+        assert_eq!(config["experimental"]["session_asset"], true);
+        assert_eq!(config["experimental"]["artifacts"], true);
+        assert!(config["experimental"].get("todo").is_none());
+        assert!(config["experimental"].get("full_codemode").is_none());
     }
 
     #[test]

@@ -1227,6 +1227,7 @@ pub fn create_workspace(
         base_branch,
         experimental_todo: false,
         experimental_full_codemode: false,
+        experimental_session_asset: false,
         context_hash: None,
         created_at: now,
         updated_at: now,
@@ -1299,6 +1300,7 @@ fn rollback_worktree(repo: &Option<Repo>, worktree_path: &Option<PathBuf>) {
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub fn update_workspace(
     state: State<'_, AppState>,
     id: String,
@@ -1307,6 +1309,7 @@ pub fn update_workspace(
     model: Option<String>,
     experimental_todo: bool,
     experimental_full_codemode: bool,
+    experimental_session_asset: bool,
 ) -> Result<ConfigOutcome, String> {
     let workspace = {
         let mut workspaces = state.workspaces.lock().map_err(|_| "estado bloqueado")?;
@@ -1319,6 +1322,7 @@ pub fn update_workspace(
         workspace.model = model.filter(|m| !m.trim().is_empty());
         workspace.experimental_todo = experimental_todo;
         workspace.experimental_full_codemode = experimental_full_codemode;
+        workspace.experimental_session_asset = experimental_session_asset;
         workspace
             .disabled_mcps
             .retain(|name| workspace.mcp_names.contains(name));

@@ -18,6 +18,8 @@ export interface WorkspaceGateway {
     experimentalTodo: boolean;
     /** Mete read/edit/shell/... en el catálogo de Code Mode. */
     experimentalFullCodemode: boolean;
+    /** Activa el índice experimental de assets de sesión (`session_asset`). */
+    experimentalSessionAsset: boolean;
   }): Promise<ConfigOutcome>;
   setDisabled(input: {
     id: string;
