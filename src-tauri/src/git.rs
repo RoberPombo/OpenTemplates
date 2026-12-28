@@ -708,10 +708,14 @@ pub fn commits(
 ) -> Result<Vec<GitCommitSummary>, String> {
     let limit = limit.unwrap_or(30).clamp(1, 100);
     let max = format!("--max-count={limit}");
-    let base = validate_branch_name(repo, base)?;
-    let range = format!("{base}..HEAD");
-    let raw = run_raw(repo, &["log", COMMIT_FORMAT, &max, &range])
-        .or_else(|_| run_raw(repo, &["log", COMMIT_FORMAT, &max, "HEAD"]))?;
+    let raw = if base.trim().is_empty() {
+        run_raw(repo, &["log", COMMIT_FORMAT, &max, "HEAD"])?
+    } else {
+        let base = validate_branch_name(repo, base)?;
+        let range = format!("{base}..HEAD");
+        run_raw(repo, &["log", COMMIT_FORMAT, &max, &range])
+            .or_else(|_| run_raw(repo, &["log", COMMIT_FORMAT, &max, "HEAD"]))?
+    };
     Ok(parse_commit_log(&raw))
 }
 
@@ -1113,7 +1117,9 @@ mod tests {
             assert!(!branch_has_upstream(&repo, bad), "upstream {bad:?}");
             assert!(push(&repo, bad, false).is_err(), "push {bad:?}");
             assert!(delete_branch(&repo, bad).is_err(), "branch -D {bad:?}");
-            assert!(commits(&repo, bad, None).is_err(), "commits {bad:?}");
+            if !bad.trim().is_empty() {
+                assert!(commits(&repo, bad, None).is_err(), "commits {bad:?}");
+            }
             let target = root.join(format!("wt-bad-{}", bad.replace(' ', "_")));
             assert!(
                 worktree_add(&repo, &target, bad, "main", false).is_err(),
@@ -1127,6 +1133,8 @@ mod tests {
         assert!(!target.exists());
         assert!(merge_worktree(&repo, &repo, Some("-n1")).is_err());
         assert!(commits(&repo, &branch, Some(5)).is_ok());
+        assert!(commits(&repo, "", None).is_ok());
+        assert!(commits(&repo, "   ", None).is_ok());
         std::fs::remove_dir_all(root).ok();
     }
 
