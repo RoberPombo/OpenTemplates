@@ -7,7 +7,7 @@
 //! unspecified. Así un webview comprometido no puede usar el backend como proxy
 //! hacia la LAN ni hacia metadatos cloud (`169.254.169.254`).
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, ToSocketAddrs};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
 use std::time::Duration;
 
 use reqwest::redirect::Policy;
@@ -144,18 +144,21 @@ pub fn normalize_url(raw: &str) -> Result<String, String> {
 }
 
 /// Resuelve el host y exige que todas sus IPs sean públicas.
-pub fn validate_resolved_host(url: &Url) -> Result<Vec<IpAddr>, String> {
+///
+/// Devuelve los sockets ya validados para fijarlos en el cliente HTTP y que
+/// `reqwest` no vuelva a resolver DNS al conectar (evita DNS rebinding).
+fn resolve_public_addrs(url: &Url) -> Result<Vec<SocketAddr>, String> {
     ensure_public_literal(url)?;
     let host = host_of(url)?;
+    let port = url
+        .port_or_known_default()
+        .ok_or("La URL no tiene un puerto válido.")?;
     if let Ok(ip) = host.parse::<IpAddr>() {
         if !is_public_ip(ip) {
             return Err(format!("El host «{host}» no es una IP pública."));
         }
-        return Ok(vec![ip]);
+        return Ok(vec![SocketAddr::new(ip, port)]);
     }
-    let port = url
-        .port_or_known_default()
-        .ok_or("La URL no tiene un puerto válido.")?;
     let addrs: Vec<_> = (host.as_str(), port)
         .to_socket_addrs()
         .map_err(|_| format!("No se pudo resolver el host «{host}»."))?
@@ -163,17 +166,15 @@ pub fn validate_resolved_host(url: &Url) -> Result<Vec<IpAddr>, String> {
     if addrs.is_empty() {
         return Err(format!("El host «{host}» no resolvió a ninguna IP."));
     }
-    let mut ips = Vec::with_capacity(addrs.len());
-    for addr in addrs {
+    for addr in &addrs {
         let ip = addr.ip();
         if !is_public_ip(ip) {
             return Err(format!(
                 "El host «{host}» resuelve a una IP no pública ({ip})."
             ));
         }
-        ips.push(ip);
     }
-    Ok(ips)
+    Ok(addrs)
 }
 
 /// Instala una sola vez el proveedor criptográfico de rustls. La feature
@@ -251,8 +252,16 @@ pub async fn fetch_text(
     timeout: Duration,
 ) -> Result<String, String> {
     let parsed = parse_url(url)?;
-    validate_resolved_host(&parsed)?;
-    let client = client_builder(timeout)
+    let host = host_of(&parsed)?;
+    let resolve_url = parsed.clone();
+    let addrs = tokio::task::spawn_blocking(move || resolve_public_addrs(&resolve_url))
+        .await
+        .map_err(|error| format!("No se pudo resolver el host «{host}»: {error}"))??;
+    let mut builder = client_builder(timeout);
+    if host.parse::<IpAddr>().is_err() {
+        builder = builder.resolve_to_addrs(&host, &addrs);
+    }
+    let client = builder
         .build()
         .map_err(|error| format!("No se pudo preparar la descarga: {error}"))?;
     fetch_parsed(&client, &parsed, url, accept, max_bytes).await

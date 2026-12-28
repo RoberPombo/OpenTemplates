@@ -6,14 +6,17 @@ agrupa la configuración que opencode carga al arrancar (MCPs, skills, plugins e
 instrucciones) y sirve a todos los workspaces que producen la misma huella; los
 perfiles definen esa configuración por sesión.
 
-Última actualización: 2026-12-24: visor de logs de sesión
-(`experimental.session.log`) y caché condicional ETag/304 en los GET de
-catálogos. En `develop` la entrega anterior es `@opencode/client` 2.6.7 y la
-exportación Markdown (`0060956`); antes, el editor de perfiles con pestañas y
-catálogo integrado. La verificación manual anterior está en **PASS** (V-WAY,
-V-SEL, V-ARCH, V-PROF, V-KEY, V-TODO, V-GH-01, V-FEAT-01, V-GH-02, V-GC-01 y
+Última actualización: 2026-12-28: cierre de los bloques P0–P3 de la auditoría
+de refactor del 2026-12-24 (seguridad, cohesión, rendimiento y tests) y
+correcciones posteriores (ruta de features en Windows, DNS pinning de catálogos,
+tope de lectura de la caché ETag y compatibilidad de `git::commits` con base
+vacía). En `develop` la entrega anterior es el visor de logs de sesión
+(`experimental.session.log`) y la caché condicional ETag/304; antes,
+`@opencode/client` 2.6.7, la exportación Markdown y el editor de perfiles con
+pestañas. La verificación manual anterior está en **PASS** (V-WAY, V-SEL,
+V-ARCH, V-PROF, V-KEY, V-TODO, V-GH-01, V-FEAT-01, V-GH-02, V-GC-01 y
 V-RACE-01); V-SUSP-01, los logs y el ETag/304 contra opencode 2.6.x quedan como
-escenarios manuales nuevos. Versión `0.2.2`.
+escenarios manuales nuevos. Versión `0.2.4`.
 
 Este documento contiene **solo lo vigente**. La cronología de entregas está en
 [`historial-entregas.md`](historial-entregas.md); el cierre del plan de paridad y
@@ -405,6 +408,11 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
   (`cargo audit` 0 vulnerabilidades, 4 crates *unmaintained* sin fix;
   `pnpm audit` 0). El modelo de confianza, la CSP y lo que depende de una persona
   están en [`seguridad.md`](seguridad.md) y [`../SECURITY.md`](../SECURITY.md).
+- Auditoría de refactor de 2026-12-24:
+  [`auditoria-refactor-2026-12-24.md`](auditoria-refactor-2026-12-24.md).
+  Ejecutados los bloques P0 (seguridad), P1 (cohesión), P2 (rendimiento) y P3
+  (cobertura y gate en CI); cobertura frontend 86,7 % statements / 79,8 %
+  branches y umbrales en `vitest.config.ts` (83/76/83/85).
 
 ## Invariantes verificados (no romper)
 

@@ -38,12 +38,12 @@ pub fn validate_feature_directory(feature: &Feature, data_dir: &Path) -> Result<
     if !path.is_absolute() {
         return Err("La carpeta de la feature debe ser una ruta absoluta.".into());
     }
-    if raw.contains('\\')
+    if raw.chars().any(|c| c.is_control())
         || path
             .components()
             .any(|component| matches!(component, Component::ParentDir | Component::CurDir))
     {
-        return Err("La carpeta de la feature no puede contener «..» ni «.».".into());
+        return Err("La carpeta de la feature no puede contener «..», «.» ni controles.".into());
     }
     let expected = data_dir.join("features").join(id);
     if path != expected {
@@ -344,6 +344,23 @@ mod tests {
         bad_id.id = "../fuera".into();
         assert!(validate_feature_directory(&bad_id, &data_dir).is_err());
 
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn acepta_rutas_de_windows_bajo_features() {
+        let root = temp_dir();
+        let data_dir = root.join("data");
+        fs::create_dir_all(&data_dir).unwrap();
+        let valid_dir = data_dir.join("features").join("feat-1");
+        let mut feature = feature(&valid_dir);
+        // La UI construye la ruta con `/` aunque `dataDir` traiga `\`.
+        feature.directory = format!("{}/features/feat-1", data_dir.display());
+        assert_eq!(
+            validate_feature_directory(&feature, &data_dir).unwrap(),
+            valid_dir
+        );
         fs::remove_dir_all(&root).ok();
     }
 

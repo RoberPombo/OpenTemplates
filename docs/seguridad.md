@@ -128,6 +128,18 @@ redirección absoluta a otro host, redirección protocol-relative a IP privada,
 redirección relativa permitida y sondeo feliz contra un servidor HTTP en
 `127.0.0.1`.
 
+## Descarga de catálogos remotos (SSRF)
+
+Los catálogos de MCPs/plugins descargan JSON desde URLs que llegan del webview.
+La política vive en `src-tauri/src/catalog_http.rs`: solo `http(s)` sin
+credenciales, sin espacios ni controles; se rechazan hosts literales
+`localhost`/privados; se resuelve el nombre y **todas** las IPs deben ser
+públicas; el cliente HTTP usa esas IPs ya resueltas (`resolve_to_addrs`), de modo
+que un DNS rebinding no puede cambiar el destino a loopback/LAN/metadatos entre
+la validación y la conexión. No se siguen redirecciones, hay timeout y tope de
+bytes leído por chunks. La resolución DNS bloqueante se ejecuta en
+`spawn_blocking`.
+
 ## Artefactos de feature
 
 `write_feature_artifact` solo escribe nombres de la allowlist (`BRIEF.md`,

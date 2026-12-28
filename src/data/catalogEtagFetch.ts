@@ -125,6 +125,51 @@ function etagOf(response: Response): string | null {
   return etag && etag.trim().length > 0 ? etag : null;
 }
 
+/**
+ * Lee un clon del cuerpo con tope real de bytes: si el stream lo supera se
+ * cancela la lectura y no se cachea. Evita cargar en memoria una respuesta
+ * enorme cuando no hay `content-length` fiable.
+ */
+async function readLimitedBody(response: Response, maxBytes: number): Promise<ArrayBuffer | null> {
+  const stream = response.body;
+  if (!stream) {
+    const buffer = await response.arrayBuffer();
+    return buffer.byteLength > maxBytes ? null : buffer;
+  }
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  let exceeds = false;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        exceeds = true;
+        break;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (exceeds) {
+    // `cancel()` puede quedar pendiente si la rama hermana del `tee` sigue viva;
+    // no se espera para no bloquear la respuesta original que usa el SDK.
+    void stream.cancel().catch(() => undefined);
+    return null;
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return merged.buffer;
+}
+
 function discardBody(response: Response): void {
   try {
     void response.body?.cancel().catch(() => {});
@@ -227,7 +272,11 @@ export function createCatalogEtagFetch(options: CatalogEtagFetchOptions): typeof
     }
 
     try {
-      const body = await response.clone().arrayBuffer();
+      const body = await readLimitedBody(response.clone(), Math.min(maxEntryBytes, maxTotalBytes));
+      if (!body) {
+        forget(key);
+        return response;
+      }
       remember(key, {
         etag,
         body,

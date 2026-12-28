@@ -119,6 +119,44 @@ describe("caché condicional ETag/304 de catálogos", () => {
     expect(callHeaders(fake.calls[1]).get("if-none-match")).toBeNull();
   });
 
+  test("un cuerpo sin content-length se corta al leerlo y no se cachea si supera el tope", async () => {
+    let pulls = 0;
+    const chunk = "x".repeat(16);
+    const totalChunks = 50;
+    const first = () =>
+      new Response(
+        new ReadableStream({
+          pull(controller) {
+            pulls += 1;
+            if (pulls > totalChunks) {
+              controller.close();
+              return;
+            }
+            controller.enqueue(new TextEncoder().encode(chunk));
+          },
+        }),
+        {
+          status: 200,
+          headers: { "content-type": "application/json", etag: '"grande"' },
+        },
+      );
+    const fake = queuedFetch([first, () => jsonResponse({ ok: true }, '"pequeno"')]);
+    const catalogFetch = createCatalogEtagFetch({
+      baseUrl: BASE_URL,
+      fetch: fake.fetch,
+      maxEntryBytes: 64,
+    });
+
+    const response = await get(catalogFetch, "/api/config");
+    expect(response.status).toBe(200);
+    expect(pulls).toBeLessThan(10);
+    expect(await response.text()).toBe(chunk.repeat(totalChunks));
+
+    const next = await get(catalogFetch, "/api/config");
+    expect(await next.json()).toEqual({ ok: true });
+    expect(callHeaders(fake.calls[1]).get("if-none-match")).toBeNull();
+  });
+
   test("el tope total de bytes desaloja la entrada más antigua", async () => {
     const calls: FetchCall[] = [];
     const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
