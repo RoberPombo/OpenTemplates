@@ -139,6 +139,8 @@ export interface ChatGateway {
       title?: string;
       agent?: string | null;
       model?: { id: string; providerID: string; variant?: string } | null;
+      /** Sesión padre cuando la nueva sesión es hija de una delegación. */
+      parentID?: string;
       /** Anotaciones duraderas de la sesión (perfil con el que se creó). */
       metadata?: Record<string, unknown>;
     }): Promise<{ id: string }>;

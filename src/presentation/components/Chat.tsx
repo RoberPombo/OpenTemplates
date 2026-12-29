@@ -23,6 +23,8 @@ import { RevertedMessages } from "./RevertedMessages";
 import { GoalChip } from "./GoalChip";
 import { GoalDialog } from "./GoalDialog";
 import { HandoffDialog } from "./HandoffDialog";
+import { DelegateDialog } from "./DelegateDialog";
+import { DelegationsPanel } from "./DelegationsPanel";
 import { TodoPill } from "./TodoPill";
 import { SLASH_MENU_ID, SlashMenu, slashOptionId } from "./SlashMenu";
 import { AsyncSearchableSelect, Select } from "./ui";
@@ -145,6 +147,15 @@ export function Chat({
     resumeGoal,
     removeGoal,
     handoff,
+    delegations,
+    delegate,
+    cancelDelegation,
+    retryDelivery,
+    canDelegate,
+    delegateBlockReason,
+    delegationDepth,
+    delegationError,
+    selectSession,
   } = useChat({
     client,
     workspace,
@@ -164,6 +175,7 @@ export function Chat({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [goalOpen, setGoalOpen] = useState(false);
   const [handoffOpen, setHandoffOpen] = useState(false);
+  const [delegateOpen, setDelegateOpen] = useState(false);
   const [caret, setCaret] = useState(0);
   const [menuStart, setMenuStart] = useState<number | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -402,6 +414,7 @@ export function Chat({
 
         {error && <div className="inline-error">{error}</div>}
         {revertError && <div className="inline-error">{revertError}</div>}
+        {delegationError && !delegateOpen && <div className="inline-error">{delegationError}</div>}
 
         {revertMessageID && (
           <RevertedMessages
@@ -428,6 +441,14 @@ export function Chat({
           onPermission={(request, decision, note) => void replyPermission(request, decision, note)}
           onFormReply={(form, answer) => void replyForm(form, answer)}
           onFormCancel={(form) => void cancelForm(form)}
+        />
+
+        <DelegationsPanel
+          delegations={delegations}
+          agents={agents}
+          onOpenSession={selectSession}
+          onCancel={(id) => void cancelDelegation(id)}
+          onRetryDelivery={(id) => void retryDelivery(id)}
         />
 
         <form
@@ -562,6 +583,19 @@ export function Chat({
                 <button
                   type="button"
                   className="composer-icon"
+                  title={
+                    delegateBlockReason ??
+                    "Delegar una tarea acotada a una sesión hija en el mismo worktree"
+                  }
+                  aria-label="Delegar"
+                  onClick={() => setDelegateOpen(true)}
+                  disabled={!canDelegate}
+                >
+                  <DelegateIcon />
+                </button>
+                <button
+                  type="button"
+                  className="composer-icon"
                   title={handoffTitle}
                   aria-label="Handoff"
                   onClick={() => setHandoffOpen(true)}
@@ -666,6 +700,18 @@ export function Chat({
           initialAgentId={agentChoice}
           onConfirm={handoff}
           onClose={() => setHandoffOpen(false)}
+        />
+      )}
+      {delegateOpen && (
+        <DelegateDialog
+          models={models}
+          agents={agents}
+          modelPolicy={modelPolicy}
+          initialModelKey={modelChoice}
+          initialAgentId={agentChoice}
+          depth={delegationDepth}
+          onConfirm={delegate}
+          onClose={() => setDelegateOpen(false)}
         />
       )}
     </div>
@@ -939,6 +985,16 @@ function HandoffIcon() {
   return (
     <svg {...iconProps()}>
       <path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4" />
+    </svg>
+  );
+}
+
+function DelegateIcon() {
+  return (
+    <svg {...iconProps()}>
+      <circle cx="6" cy="6" r="2.5" />
+      <circle cx="18" cy="18" r="2.5" />
+      <path d="M8.5 6H14a4 4 0 0 1 4 4v5.5M11 16l3 2.5-3 2.5" />
     </svg>
   );
 }

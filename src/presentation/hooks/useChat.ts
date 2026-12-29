@@ -18,6 +18,7 @@ import { useChatSelection } from "./useChatSelection";
 import { useChatStream, useChatStreamState } from "./useChatStream";
 import { useChatComposer } from "./useChatComposer";
 import { useChatHandoff } from "./useChatHandoff";
+import { useChatDelegations } from "./useChatDelegations";
 import { useChatGoal } from "./useChatGoal";
 import { useChatInbox } from "./useChatInbox";
 import { useChatRequests } from "./useChatRequests";
@@ -309,6 +310,23 @@ export function useChat({
     setMessages,
   });
 
+  const delegationsApi = useChatDelegations({
+    client,
+    workspace,
+    sessionId,
+    profile,
+    modelPolicy,
+    goal: goalApi.goal,
+    models,
+    agents,
+    sessions,
+    busy,
+    revertMessageID,
+    inbox,
+    preferences: root.preferences,
+    refreshSessions,
+  });
+
   // La ejecución y las solicitudes pendientes mantienen vivo el contexto.
   useContextLease(
     contextHash,
@@ -352,6 +370,7 @@ export function useChat({
     skills,
     ...composer,
     handoff,
+    ...delegationsApi,
     streaming,
     busy,
     liveTools,

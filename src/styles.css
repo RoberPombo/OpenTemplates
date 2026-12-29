@@ -5231,6 +5231,148 @@ p {
   }
 }
 
+/* Delegación entre sesiones */
+.modal.delegate-dialog {
+  width: min(620px, calc(100vw - 56px));
+}
+
+.delegate-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.delegate-body .field {
+  margin-bottom: 0;
+}
+
+.delegate-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.delegate-textarea {
+  resize: vertical;
+  min-height: 64px;
+  font-family: inherit;
+  color: var(--text);
+}
+
+.delegate-warning {
+  margin: 0;
+  font-size: 0.75rem;
+}
+
+.delegate-error {
+  margin: 0;
+  width: auto;
+}
+
+.delegations-panel {
+  width: min(860px, calc(100% - 48px));
+  max-height: 240px;
+  overflow-y: auto;
+  margin: 0 auto 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.delegations-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.delegations-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.delegation-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.delegation-card.failed {
+  border-color: var(--danger-border);
+}
+
+.delegation-card.succeeded {
+  border-color: var(--accent-border);
+}
+
+.delegation-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.delegation-title {
+  min-width: 0;
+  font-size: 0.8125rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.delegation-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.delegation-summary {
+  margin: 0;
+  font-size: 0.75rem;
+  white-space: pre-wrap;
+  color: var(--text);
+}
+
+.delegation-error {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--danger-text);
+}
+
+.delegation-delivery-error {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--warning-text);
+}
+
+.delegation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+@media (max-width: 560px) {
+  .goal-fields,
+  .handoff-fields,
+  .delegate-fields {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Carreras multi-run */
 .race-count {
   display: inline-flex;

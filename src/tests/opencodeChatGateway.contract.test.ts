@@ -271,10 +271,26 @@ describe("createChatGateway — configuración del SDK", () => {
 describe("createChatGateway — sesión", () => {
   test("crea, actualiza y elimina delegando en el SDK", async () => {
     await expect(
-      gateway.session.create({ location: { directory: "/tmp/demo" }, title: "T" }),
+      gateway.session.create({
+        location: { directory: "/tmp/demo" },
+        title: "T",
+        parentID: "s-parent",
+        metadata: { "opentemplates.delegation": { id: "del-1" } },
+      }),
     ).resolves.toEqual({
       id: "s-new",
-      input: { location: { directory: "/tmp/demo" }, title: "T" },
+      input: {
+        location: { directory: "/tmp/demo" },
+        title: "T",
+        parentID: "s-parent",
+        metadata: { "opentemplates.delegation": { id: "del-1" } },
+      },
+    });
+    expect(sdk.session.create).toHaveBeenCalledWith({
+      location: { directory: "/tmp/demo" },
+      title: "T",
+      parentID: "s-parent",
+      metadata: { "opentemplates.delegation": { id: "del-1" } },
     });
     await expect(gateway.session.command({ sessionID: "s1", name: "x", text: "y" })).resolves.toBe(
       "command-ok",

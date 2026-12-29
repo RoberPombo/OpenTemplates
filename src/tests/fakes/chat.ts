@@ -151,7 +151,8 @@ export type FakeClientOptions = {
       projectID?: string;
       cost?: number;
       tokens?: { input: number; output: number };
-      outcome?: string;
+      outcome?: string | null;
+      idle?: boolean;
     }
   >;
   /** Falla la creación del worktree cuyo nombre coincida. */
@@ -263,6 +264,7 @@ export function makeFakeClient(options: FakeClientOptions = {}) {
           title?: string;
           agent?: string | null;
           model?: unknown;
+          parentID?: string;
           metadata?: Record<string, unknown>;
         }) => {
           const id = `s${++sessionCounter}`;
@@ -356,6 +358,7 @@ export function makeFakeClient(options: FakeClientOptions = {}) {
           cost: info?.cost ?? options.sessionCost ?? 0,
           tokens: info?.tokens ?? { input: 0, output: 0 },
           outcome: info?.outcome ?? null,
+          ...(info?.idle !== undefined ? { idle: info.idle } : {}),
           revertMessageID: stagedRevert,
         };
       }),

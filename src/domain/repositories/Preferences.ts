@@ -27,6 +27,7 @@ export const prefKeys = {
   goal: (workspaceId: string, sessionId: string) =>
     `opentemplates:goal:${workspaceId}:${sessionId}`,
   race: (workspaceId: string) => `opentemplates:race:${workspaceId}`,
+  delegations: (workspaceId: string) => `opentemplates:delegations:${workspaceId}`,
   previewOpen: "opentemplates:preview",
   previewUrl: (workspaceId: string) => `opentemplates:preview-url:${workspaceId}`,
   previewDevice: (workspaceId: string) => `opentemplates:preview-device:${workspaceId}`,

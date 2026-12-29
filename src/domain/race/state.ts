@@ -8,7 +8,6 @@
  * resumen). Elegir ganadora no borra nada por sí solo: devuelve la carrera con
  * la marca y el hook se encarga de cerrar y limpiar las perdedoras.
  */
-import type { RawSessionMessage } from "../chat/messages";
 
 export const MIN_RACE_RUNS = 2;
 export const MAX_RACE_RUNS = 5;
@@ -481,24 +480,8 @@ export function projectIdFor(
   return projects.length === 1 ? projects[0].id : null;
 }
 
-/** Resumen de la corrida: primer mensaje del asistente con texto, recortado. */
-export function runSummaryFromMessages(
-  messages: RawSessionMessage[],
-  maxLength = 240,
-): string | null {
-  for (const message of messages) {
-    if (message.type !== "assistant") continue;
-    const text = (message.content ?? [])
-      .filter((part) => part.type === "text")
-      .map((part) => part.text ?? "")
-      .join("\n\n")
-      .replace(/[ \t]+\n/g, "\n")
-      .trim();
-    if (!text) continue;
-    return text.length > maxLength ? `${text.slice(0, maxLength - 1).trimEnd()}…` : text;
-  }
-  return null;
-}
+/** Resumen de la corrida; compartido con las delegaciones. */
+export { runSummaryFromMessages } from "../chat/summary";
 
 /** Eventos que cambian el estado de una corrida; el resto se ignora. */
 export function applyRaceEvent(
