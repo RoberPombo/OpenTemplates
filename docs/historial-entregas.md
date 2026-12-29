@@ -35,6 +35,7 @@ PR y su fecha; no se reescribe el pasado salvo que una afirmación sea falsa.
 | #142 | Catálogo de plugins con fuentes JSON | [Catálogo de plugins](#catálogo-de-plugins-2026-12-08) |
 | #155 | Mantenimiento de dependencias (2026-12-18) | [Mantenimiento](#mantenimiento-de-dependencias-2026-12-18) |
 | #168 | Visor de logs de sesión (T2 opencode 2.6) | [Logs de sesión](#visor-de-logs-de-sesión-2026-12-24) |
+| — | Handoff manual, política de modelos y delegación acotada | [Handoff, política y delegación](#handoff-política-de-modelos-y-delegación-2026-12-29) |
 
 ## Plan original (histórico)
 
@@ -1803,3 +1804,37 @@ Rama `feature/preview-fullwidth` desde `develop` `0060956`. Sin release.
   check:bundle` dentro del presupuesto. Sin cambios en Rust (no aplican cargo
   test/clippy/fmt). No usa `opencode` 2.6.x; comprobación visual del toggle en
   ventana Tauri pendiente junto al resto de verificación manual de preview/CSP.
+
+## Handoff, política de modelos y delegación (2026-12-29)
+
+Rama `feature/handoff-modelos-agentes` desde `develop` (`d8b7ce0`), tres commits
+sin PR todavía: `4158e1c`, `cabbe18` y `fd8c1a6`. Sin release.
+
+- **Handoff manual** (`4158e1c`): `domain/chat/handoff` construye el prompt
+  estructurado con destino, objetivo activo y nota libre; `useChatHandoff`
+  aplica `switchModel`/`switchAgent` reales, actualiza selección/preferencias y
+  envía el traspaso; botón y `HandoffDialog` en el chat. Bloqueado con turno en
+  curso, revert marcado o inbox pendiente. Tests de dominio, diálogo y flujo.
+- **Política de modelos** (`cabbe18`): `ModelPolicy` opcional en
+  `ProfileManifest` (`agents`, `steps`, `escalation`; Rust serde camelCase, fuera
+  de huella/lock). Dominio `domain/models/policy` con precedencia
+  `steps[step] > agents[agent] > fallback` y validación `provider/model`.
+  `LaunchStep`/`LaunchCoordinator` aplican el modelo al crear la sesión; el chat
+  aplica el modelo del agente al cambiarlo; el editor de perfiles edita y limpia
+  la política; `HandoffDialog` ofrece «Escalar a …». Tests TS/Rust.
+- **Delegación acotada** (`fd8c1a6`): dominio `domain/delegation` (contrato
+  tarea/contexto/criterio, límites: profundidad 2 y 3 activas por workspace,
+  presupuesto > 0, serialización tolerante), hook `useChatDelegations` (sesión
+  hija con `parentID` y metadata, seguimiento SSE, corte por presupuesto,
+  persistencia, reconciliación al montar, aviso al padre único con reintento) y
+  UI `DelegateDialog`/`DelegationsPanel`. `session.create` acepta `parentID`;
+  resumen de mensajes compartido en `domain/chat/summary`.
+- **Decisión**: el handoff y la política viven en la app (sin tocar config ni
+  huella); la delegación es entre sesiones del mismo worktree/servidor, con
+  humano en el bucle y sin orquestador multi-CLI. La delegación iniciada por el
+  propio agente (tool/MCP) queda para después.
+- **Verificación**: `pnpm check` en verde con **1403 tests en 157 ficheros**;
+  `cargo test --locked` 218 pasan + 3 ignorados; `cargo clippy --all-targets
+  --locked -- -D warnings` y `cargo fmt --check` limpios (comprobados tras la
+  tarea 2; la tarea 3 no toca Rust). Pendiente: prueba manual contra `opencode
+  serve` 2.6.x y PR a `develop`.

@@ -6,17 +6,18 @@ agrupa la configuración que opencode carga al arrancar (MCPs, skills, plugins e
 instrucciones) y sirve a todos los workspaces que producen la misma huella; los
 perfiles definen esa configuración por sesión.
 
-Última actualización: 2026-12-28: cierre de los bloques P0–P3 de la auditoría
-de refactor del 2026-12-24 (seguridad, cohesión, rendimiento y tests) y
-correcciones posteriores (ruta de features en Windows, DNS pinning de catálogos,
-tope de lectura de la caché ETag y compatibilidad de `git::commits` con base
-vacía). En `develop` la entrega anterior es el visor de logs de sesión
-(`experimental.session.log`) y la caché condicional ETag/304; antes,
+Última actualización: 2026-12-29: rama `feature/handoff-modelos-agentes` con
+handoff manual entre modelos/agentes, política de modelos por agente/fase con
+escalada y delegación acotada entre sesiones del mismo worktree. En `develop` la
+entrega anterior es el cierre de los bloques P0–P3 de la auditoría de refactor
+del 2026-12-24 (seguridad, cohesión, rendimiento y tests); antes, el visor de
+logs de sesión (`experimental.session.log`) y la caché condicional ETag/304,
 `@opencode/client` 2.6.7, la exportación Markdown y el editor de perfiles con
 pestañas. La verificación manual anterior está en **PASS** (V-WAY, V-SEL,
 V-ARCH, V-PROF, V-KEY, V-TODO, V-GH-01, V-FEAT-01, V-GH-02, V-GC-01 y
-V-RACE-01); V-SUSP-01, los logs y el ETag/304 contra opencode 2.6.x quedan como
-escenarios manuales nuevos. Versión `0.2.4`.
+V-RACE-01); V-SUSP-01, los logs, el ETag/304 y los flujos nuevos de handoff,
+política y delegación contra opencode 2.6.x quedan como escenarios manuales
+nuevos. Versión `0.2.4`.
 
 Este documento contiene **solo lo vigente**. La cronología de entregas está en
 [`historial-entregas.md`](historial-entregas.md); el cierre del plan de paridad y
@@ -176,6 +177,29 @@ lo que queda de verdad, en [`estado-plan-paridad.md`](estado-plan-paridad.md); e
   agente, razonamiento y herramientas) y el diálogo nativo filtra por extensión.
 - **Objetivos de sesión** con `generate.decisions` (`continue`/`done`/`blocked`) y
   guardas duras de turnos y estado; no se usan heurísticas de texto.
+- **Handoff manual** (`HandoffDialog`, botón en el composer): elige modelo y
+  agente destino, con nota estructurada opcional; aplica `switchModel`/
+  `switchAgent` reales, actualiza la selección/preferencias y envía el prompt de
+  traspaso con objetivo de sesión y nota. Se bloquea con turno en curso, revert
+  marcado o inbox pendiente.
+- **Política de modelos** (`ProfileManifest.modelPolicy`, pestaña Modelos del
+  editor): modelo por tipo de paso (`steps`), por agente (`agents`) y modelo de
+  escalada (`escalation`). Precedencia al lanzar un paso: `steps[step]` >
+  `agents[agent]` > modelo del servidor; no entra en la huella ni en la config
+  de opencode. En el chat, cambiar de agente aplica su modelo si está en el
+  catálogo; el handoff ofrece «Escalar a …» con el modelo de escalada. Los
+  perfiles antiguos sin `modelPolicy` cargan igual.
+- **Delegación acotada** (`DelegateDialog`, `DelegationsPanel`,
+  `useChatDelegations`): crea una sesión hija en el mismo servidor/worktree con
+  `parentID` y metadata `opentemplates.delegation`, agente/modelo destino y
+  contrato explícito (tarea, contexto opcional, criterio de aceptación y
+  presupuesto USD opcional). Límites: profundidad máxima 2 y 3
+  delegaciones activas por workspace. Sigue a la hija por SSE
+  (`session.idle`/`execution.*`, `session.usage.updated`), interrumpe si supera
+  el presupuesto, persiste por workspace, reconcilia al montar si la app se
+  cerró con una hija activa y devuelve el resultado al padre una sola vez
+  (`delivery: "queue"`), con reintento manual si falla la entrega. Cancelar
+  interrumpe la hija sin avisar al padre.
 - **Pill de todos** del agente con el flag experimental `experimental.todo` por
   workspace, apagado por defecto. Reconstruye el progreso del stream
   (`session.tool.input.started` + `session.tool.called`/`success`) y usa el
