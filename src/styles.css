@@ -5169,6 +5169,37 @@ p {
   margin: 0;
 }
 
+.modal.handoff-dialog {
+  width: min(560px, calc(100vw - 56px));
+}
+
+.handoff-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.handoff-body .field {
+  margin-bottom: 0;
+}
+
+.handoff-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.handoff-note {
+  resize: vertical;
+  min-height: 96px;
+  font-family: inherit;
+  color: var(--text);
+}
+
+.handoff-error {
+  margin: 0;
+}
+
 .session-goal {
   flex: none;
   padding: 1px 5px;
@@ -5181,7 +5212,8 @@ p {
 }
 
 @media (max-width: 560px) {
-  .goal-fields {
+  .goal-fields,
+  .handoff-fields {
     grid-template-columns: 1fr;
   }
 }

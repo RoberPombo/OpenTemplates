@@ -22,6 +22,7 @@ import { QueuedMessages } from "./QueuedMessages";
 import { RevertedMessages } from "./RevertedMessages";
 import { GoalChip } from "./GoalChip";
 import { GoalDialog } from "./GoalDialog";
+import { HandoffDialog } from "./HandoffDialog";
 import { TodoPill } from "./TodoPill";
 import { SLASH_MENU_ID, SlashMenu, slashOptionId } from "./SlashMenu";
 import { AsyncSearchableSelect, Select } from "./ui";
@@ -140,6 +141,7 @@ export function Chat({
     pauseGoal,
     resumeGoal,
     removeGoal,
+    handoff,
   } = useChat({
     client,
     workspace,
@@ -157,6 +159,7 @@ export function Chat({
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [goalOpen, setGoalOpen] = useState(false);
+  const [handoffOpen, setHandoffOpen] = useState(false);
   const [caret, setCaret] = useState(0);
   const [menuStart, setMenuStart] = useState<number | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -263,6 +266,17 @@ export function Chat({
     // y el alto se mide en el DOM, no en estado de React.
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- disparador de resize
   }, [input]);
+
+  const handoffBlocked = !sessionId || busy || Boolean(revertMessageID) || inbox.length > 0;
+  const handoffTitle = !sessionId
+    ? "Abre una sesión para hacer handoff"
+    : busy
+      ? "Espera a que termine el turno para hacer handoff"
+      : revertMessageID
+        ? "Restaura la conversación rebobinada antes de hacer handoff"
+        : inbox.length > 0
+          ? "Resuelve los mensajes pendientes antes de hacer handoff"
+          : "Pasar la conversación a otro modelo o agente";
 
   const folder = projectName ?? folderName(workspace.projectPath);
   const { visible: visibleMessages, reverted: revertedMessages } = splitRevertedMessages(
@@ -541,6 +555,17 @@ export function Chat({
               </div>
 
               <div className="composer-controls">
+                <button
+                  type="button"
+                  className="composer-icon"
+                  title={handoffTitle}
+                  aria-label="Handoff"
+                  onClick={() => setHandoffOpen(true)}
+                  disabled={handoffBlocked}
+                >
+                  <HandoffIcon />
+                </button>
+
                 <div className="select-chip" title="Modelo">
                   <SparkIcon />
                   <AsyncSearchableSelect
@@ -626,6 +651,16 @@ export function Chat({
             setGoalOpen(false);
           }}
           onClose={() => setGoalOpen(false)}
+        />
+      )}
+      {handoffOpen && (
+        <HandoffDialog
+          models={models}
+          agents={agents}
+          initialModelKey={modelChoice}
+          initialAgentId={agentChoice}
+          onConfirm={handoff}
+          onClose={() => setHandoffOpen(false)}
         />
       )}
     </div>
@@ -891,6 +926,14 @@ function GoalIcon() {
     <svg {...iconProps()}>
       <circle cx="12" cy="12" r="8" />
       <circle cx="12" cy="12" r="3" />
+    </svg>
+  );
+}
+
+function HandoffIcon() {
+  return (
+    <svg {...iconProps()}>
+      <path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4" />
     </svg>
   );
 }
