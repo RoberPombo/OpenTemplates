@@ -3,11 +3,13 @@
  * libre opcional. Confirmar solo está activo si cambia el destino o hay nota.
  */
 import { useMemo, useState } from "react";
+import type { ModelPolicy } from "../../types";
 import {
   groupModelsByProvider,
   type AgentOption,
   type ModelOption,
 } from "../../domain/chat/selection";
+import { resolveEscalationModel } from "../../domain/models/policy";
 import { errorTextOr } from "../../domain/shared";
 import { ModelInfoCard } from "./ModelInfoCard";
 import type { SelectOptionGroup } from "./ui/Select";
@@ -17,15 +19,19 @@ import { Modal } from "./ui/Modal";
 type Props = {
   models: ModelOption[];
   agents: AgentOption[];
+  modelPolicy?: ModelPolicy | null;
   initialModelKey: string;
   initialAgentId: string;
   onConfirm: (input: { modelKey: string; agentId: string; note: string }) => Promise<void>;
   onClose: () => void;
 };
 
+const ESCALATION_NOTE = "Escalada tras fallo o bloqueo del intento anterior.";
+
 export function HandoffDialog({
   models,
   agents,
+  modelPolicy,
   initialModelKey,
   initialAgentId,
   onConfirm,
@@ -56,6 +62,10 @@ export function HandoffDialog({
     () => agents.map((agent) => ({ value: agent.id, label: agent.name })),
     [agents],
   );
+  const escalationModel = useMemo(() => {
+    const key = resolveEscalationModel(modelPolicy, initial.modelKey);
+    return key ? (models.find((model) => model.key === key) ?? null) : null;
+  }, [initial.modelKey, modelPolicy, models]);
   const changed =
     modelKey !== initial.modelKey || agentId !== initial.agentId || note.trim().length > 0;
   const valid = changed && models.some((model) => model.key === modelKey);
@@ -124,6 +134,21 @@ export function HandoffDialog({
           />
         </div>
       </div>
+      {escalationModel && (
+        <div className="row">
+          <Button
+            size="small"
+            disabled={busy}
+            onClick={() => {
+              setModelKey(escalationModel.key);
+              setNote(ESCALATION_NOTE);
+            }}
+          >
+            Escalar a {escalationModel.name}
+          </Button>
+          <span className="muted small-text">Usa el modelo de escalada del perfil activo.</span>
+        </div>
+      )}
       <label className="field" htmlFor="handoff-note">
         <span>Nota de handoff (opcional)</span>
         <textarea

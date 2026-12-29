@@ -59,6 +59,8 @@ export function StepSessions({
     return profiles.find((profile) => profile.id === profileId) ?? null;
   }
 
+  const openProfile = openStep ? manifestFor(openStep.id) : null;
+
   return (
     <>
       <ol className="feature-steps">
@@ -200,6 +202,7 @@ export function StepSessions({
             step={openStep}
             runner={runner}
             sessionId={openStep.sessionId}
+            modelPolicy={openProfile?.modelPolicy ?? null}
           />
         </div>
       )}

@@ -4,6 +4,7 @@ import { Chat } from "../Chat";
 import { AppProvider } from "../../context/AppContext";
 import { CompositionRoot } from "../../../CompositionRoot";
 import type { ChatServer } from "../../../domain/repositories/ChatGateway";
+import type { ModelPolicy } from "../../../types";
 import { makeFakeClient, makeNotificationGateway, makeWorkspace } from "../../../tests/fakes";
 
 // Caracterización del comportamiento interactivo de Chat con un cliente fake.
@@ -26,6 +27,7 @@ export function renderChat(
     notifications?: ReturnType<typeof makeNotificationGateway>;
     openSessionId?: string | null;
     onSessionOpened?: () => void;
+    modelPolicy?: ModelPolicy | null;
   } = {},
 ) {
   const { client, hub } = makeFakeClient(options);
@@ -38,6 +40,7 @@ export function renderChat(
       <Chat
         client={client as unknown as ChatServer}
         workspace={workspace}
+        modelPolicy={props.modelPolicy}
         onWorkspaceActivity={props.onWorkspaceActivity}
         openSessionId={props.openSessionId}
         onSessionOpened={props.onSessionOpened}

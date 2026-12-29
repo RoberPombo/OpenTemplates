@@ -88,6 +88,7 @@ export function useActiveContext({
   return {
     server,
     activeContextHash,
+    activeProfile,
     activeSessionProfile,
     chatWorkspace,
     suspended,

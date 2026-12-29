@@ -554,6 +554,7 @@ mod tests {
             plugin_packages: vec![],
             models: vec!["provider/model".into()],
             model: Some("provider/model".into()),
+            model_policy: None,
             provider_discovery: BTreeMap::new(),
             tools: None,
             permissions: vec![],
@@ -561,6 +562,33 @@ mod tests {
             created_at: 0,
             updated_at: 0,
         }
+    }
+
+    #[test]
+    fn model_policy_is_optional_and_roundtrips() {
+        let legacy: ProfileManifest =
+            serde_json::from_str(r#"{"id":"viejo","name":"Viejo"}"#).unwrap();
+        assert!(legacy.model_policy.is_none());
+        let serialized = serde_json::to_value(&legacy).unwrap();
+        assert!(serialized.get("modelPolicy").is_none());
+
+        let mut manifest = manifest();
+        manifest.model_policy = Some(crate::model::ModelPolicy {
+            agents: BTreeMap::from([("implementer".into(), "openai/gpt".into())]),
+            steps: BTreeMap::from([("implement".into(), "anthropic/claude".into())]),
+            escalation: Some("openai/gpt".into()),
+        });
+        let json = serde_json::to_string(&manifest).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(value["modelPolicy"]["agents"]["implementer"], "openai/gpt");
+        assert_eq!(
+            value["modelPolicy"]["steps"]["implement"],
+            "anthropic/claude"
+        );
+        assert_eq!(value["modelPolicy"]["escalation"], "openai/gpt");
+
+        let parsed: ProfileManifest = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed.model_policy, manifest.model_policy);
     }
 
     #[test]

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { makeWorkspace } from "../../../tests/fakes";
 import { rawMessages, ready, renderChat } from "./chatTestHelper";
 
 beforeEach(() => {
@@ -138,6 +139,46 @@ describe("Chat — handoff entre modelos y agentes", () => {
     renderChat({ inbox: [pending] });
     await screen.findByText("Siguiente paso");
     expect(screen.getByRole("button", { name: "Handoff" })).toBeDisabled();
+  });
+
+  test("expone la escalada de la política, rellena la nota y confirma con ese modelo", async () => {
+    const user = userEvent.setup();
+    const { client } = renderChat({}, makeWorkspace(), {
+      modelPolicy: { escalation: "openai/gpt" },
+    });
+    await settleInitialSelection(client);
+
+    await user.click(screen.getByRole("button", { name: "Handoff" }));
+    await user.click(await screen.findByRole("button", { name: "Escalar a GPT" }));
+
+    expect(screen.getByRole("combobox", { name: "Modelo destino" })).toHaveValue("GPT");
+    const note = screen.getByLabelText(/Nota de handoff/);
+    expect(note).toHaveValue("Escalada tras fallo o bloqueo del intento anterior.");
+    await user.type(note, " Revisa el diff.");
+    await user.click(screen.getByRole("button", { name: "Hacer handoff" }));
+
+    await waitFor(() =>
+      expect(client.session.switchModel).toHaveBeenCalledWith({
+        sessionID: "s1",
+        model: { id: "gpt", providerID: "openai" },
+      }),
+    );
+    await waitFor(() => expect(client.session.prompt).toHaveBeenCalled());
+    expect(vi.mocked(client.session.prompt).mock.calls.at(-1)?.[0].text).toContain(
+      "Escalada tras fallo o bloqueo del intento anterior. Revisa el diff.",
+    );
+  });
+
+  test("no muestra escalada si la política no la define o coincide con el modelo actual", async () => {
+    const user = userEvent.setup();
+    const { client } = renderChat({}, makeWorkspace(), {
+      modelPolicy: { escalation: "anthropic/claude" },
+    });
+    await settleInitialSelection(client);
+
+    await user.click(screen.getByRole("button", { name: "Handoff" }));
+    expect(screen.getByRole("dialog", { name: "Handoff de sesión" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Escalar a / })).not.toBeInTheDocument();
   });
 
   test("muestra el error inline y no cierra el diálogo si falla el cambio", async () => {

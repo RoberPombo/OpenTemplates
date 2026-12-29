@@ -8,10 +8,11 @@
 import { useCallback, useMemo } from "react";
 import { useAppContext } from "../context/AppContext";
 import { prefKeys } from "../../domain/repositories/Preferences";
-import type { Workspace } from "../../types";
+import type { ModelPolicy, Workspace } from "../../types";
 import type { ChatServer } from "../../domain/repositories/ChatGateway";
 import { latestTodoList } from "../../domain/chat/todos";
 import type { SessionProfile } from "../../domain/chat/sessions";
+import { resolveAgentPolicyModel } from "../../domain/models/policy";
 import { useChatCatalog } from "./useChatCatalog";
 import { useChatSelection } from "./useChatSelection";
 import { useChatStream, useChatStreamState } from "./useChatStream";
@@ -32,6 +33,8 @@ type UseChatInput = {
   scope?: string;
   /** Perfil activo que se guarda en la metadata de las sesiones nuevas. */
   profile?: SessionProfile | null;
+  /** Política de modelos por agente/fase del perfil activo. */
+  modelPolicy?: ModelPolicy | null;
   /** Agente elegido en la cabecera; fuerza la selección del chat al cambiar. */
   agentForce?: { id: string; nonce: number } | null;
   onSessionChange?: (sessionId: string | null) => void;
@@ -51,6 +54,7 @@ export function useChat({
   workspace,
   scope,
   profile,
+  modelPolicy,
   agentForce,
   onSessionChange,
   onWorkspaceActivity,
@@ -101,6 +105,18 @@ export function useChat({
       dispatch({ kind: "modelChosen", key, model: next });
     },
     [models, dispatch],
+  );
+
+  const chooseAgentWithPolicy = useCallback(
+    (id: string) => {
+      chooseAgent(id);
+      const policyModel = resolveAgentPolicyModel(modelPolicy, id);
+      if (!policyModel) return;
+      const next = models.find((model) => model.key === policyModel);
+      if (!next) return;
+      dispatch({ kind: "modelChosen", key: next.key, model: next });
+    },
+    [chooseAgent, dispatch, modelPolicy, models],
   );
 
   // Sesión activa, historial y lista: toda la persistencia de sesión.
@@ -351,7 +367,7 @@ export function useChat({
     canSend: Boolean((composer.input.trim() || composer.command) && sessionId && !composer.sending),
     chooseModel,
     chooseVariant,
-    chooseAgent,
+    chooseAgent: chooseAgentWithPolicy,
     restoreRevert: clearRevert,
     newConversation,
     selectSession,

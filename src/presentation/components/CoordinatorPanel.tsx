@@ -202,7 +202,12 @@ export function CoordinatorPanel({
       </div>
 
       {chatOpen && runner && sessionId && (
-        <CoordinatorChat feature={feature} runner={runner} sessionId={sessionId} />
+        <CoordinatorChat
+          feature={feature}
+          runner={runner}
+          sessionId={sessionId}
+          modelPolicy={profiles.find((item) => item.id === profileId)?.modelPolicy ?? null}
+        />
       )}
 
       <details className="coordinator-details">

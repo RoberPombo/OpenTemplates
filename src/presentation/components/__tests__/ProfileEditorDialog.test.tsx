@@ -318,6 +318,102 @@ describe("ProfileEditorDialog — biblioteca, modelos y borrado", () => {
     );
   });
 
+  test("política de modelos: edita fase, agente y escalada y las guarda", async () => {
+    const user = userEvent.setup();
+    const { profilesGateway, onSaved } = setup();
+
+    await user.click(await screen.findByRole("tab", { name: "Modelos" }));
+    await user.click(await screen.findByRole("combobox", { name: "Modelo para Implementación" }));
+    await user.click(await screen.findByRole("option", { name: "gpt (openai)" }));
+    await user.click(screen.getByRole("combobox", { name: "Modelo para agente a1" }));
+    await user.click(await screen.findByRole("option", { name: "claude (anthropic)" }));
+    await user.click(screen.getByRole("combobox", { name: "Modelo de escalada" }));
+    await user.click(await screen.findByRole("option", { name: "gpt (openai)" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Guardar perfil" })).toBeEnabled(),
+    );
+    await user.click(screen.getByRole("button", { name: "Guardar perfil" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(profilesGateway.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        modelPolicy: {
+          steps: { implement: "openai/gpt" },
+          agents: { a1: "anthropic/claude" },
+          escalation: "openai/gpt",
+        },
+      }),
+    );
+  });
+
+  test("política de modelos: limpiar reglas omite modelPolicy al guardar", async () => {
+    const user = userEvent.setup();
+    const profile: ProfileManifest = {
+      ...baseProfile,
+      modelPolicy: {
+        steps: { implement: "openai/gpt", verify: "anthropic/claude" },
+        agents: { a1: "openai/gpt" },
+        escalation: "openai/gpt",
+      },
+    };
+    const { profilesGateway, onSaved } = setup({ profile });
+
+    await user.click(await screen.findByRole("tab", { name: "Modelos" }));
+    for (const name of [
+      "Modelo para Implementación",
+      "Modelo para Verificación",
+      "Modelo para agente a1",
+    ]) {
+      await user.click(await screen.findByRole("combobox", { name }));
+      await user.click(await screen.findByRole("option", { name: "Sin regla" }));
+    }
+    await user.click(screen.getByRole("combobox", { name: "Modelo de escalada" }));
+    await user.click(await screen.findByRole("option", { name: "Sin escalada" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Guardar perfil" })).toBeEnabled(),
+    );
+    await user.click(screen.getByRole("button", { name: "Guardar perfil" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    const saved = vi.mocked(profilesGateway.save).mock.calls[0]?.[0];
+    expect(saved).not.toHaveProperty("modelPolicy");
+  });
+
+  test("política de modelos: descarta agentes ausentes y fases inválidas al guardar", async () => {
+    const user = userEvent.setup();
+    const profile: ProfileManifest = {
+      ...baseProfile,
+      modelPolicy: {
+        agents: { fantasma: "openai/gpt" },
+        steps: { antiguo: "openai/gpt" },
+      },
+    };
+    const { profilesGateway, onSaved } = setup({ profile });
+
+    await user.click(await screen.findByRole("tab", { name: "Modelos" }));
+    await screen.findByRole("combobox", { name: "Modelo para Implementación" });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Guardar perfil" })).toBeEnabled(),
+    );
+    await user.click(screen.getByRole("button", { name: "Guardar perfil" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    const saved = vi.mocked(profilesGateway.save).mock.calls[0]?.[0];
+    expect(saved).not.toHaveProperty("modelPolicy");
+  });
+
+  test("perfil antiguo sin política se guarda sin añadir modelPolicy", async () => {
+    const user = userEvent.setup();
+    const { profilesGateway, onSaved } = setup();
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Guardar perfil" })).toBeEnabled(),
+    );
+    await user.click(screen.getByRole("button", { name: "Guardar perfil" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    const saved = vi.mocked(profilesGateway.save).mock.calls[0]?.[0];
+    expect(saved).not.toHaveProperty("modelPolicy");
+  });
+
   test("borrar perfil pregunta y propaga el borrado", async () => {
     const user = userEvent.setup();
     const { profilesGateway, onDeleted } = setup();

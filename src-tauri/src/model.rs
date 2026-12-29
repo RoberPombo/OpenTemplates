@@ -197,6 +197,19 @@ pub struct AgentFilter {
     pub mcps: Option<Vec<String>>,
 }
 
+/// Política de modelos por agente y por tipo de paso. No entra en la huella:
+/// es política de la app y se aplica sin levantar otro contexto.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelPolicy {
+    #[serde(default)]
+    pub agents: BTreeMap<String, String>,
+    #[serde(default)]
+    pub steps: BTreeMap<String, String>,
+    #[serde(default)]
+    pub escalation: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProfileManifest {
@@ -230,6 +243,9 @@ pub struct ProfileManifest {
     /// Modelo por defecto; se aplica a los agentes sin modelo asignado.
     #[serde(default)]
     pub model: Option<String>,
+    /// Política de modelos por agente y fase; no entra en la huella.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_policy: Option<ModelPolicy>,
     /// Formato de descubrimiento de modelos por proveedor propio. Se inyecta
     /// en `providers.<id>.discovery` de la config del contexto.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

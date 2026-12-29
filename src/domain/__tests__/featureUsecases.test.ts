@@ -191,6 +191,83 @@ describe("LaunchStep", () => {
     expect(result.feature.status).toBe("running");
   });
 
+  test("aplica la política del perfil: el modelo del paso gana al agente y al servidor", async () => {
+    const started = makeStartedFeature({ kind: "chore" });
+    const implement = started.steps.find((step) => step.type === "implement")!;
+    const runner = makeRunner(started.id, {
+      profileId: "implementador",
+      server: { ...makeRunner().server, model: "provider/fallback" },
+    });
+    const create = vi.fn(async () => ({ id: "ses-policy" }));
+    const prompt = vi.fn(async () => undefined);
+    const client = {
+      session: { create, prompt, remove: vi.fn(async () => undefined) },
+    } as unknown as ChatServer;
+    const gateway = fakeGateway({ startStepRunner: vi.fn(async () => runner) });
+    const profiles = fakeProfiles([
+      profile({
+        modelPolicy: {
+          steps: { implement: "openai/gpt" },
+          agents: { implementer: "anthropic/claude" },
+        },
+      }),
+    ]);
+
+    await new LaunchStep(gateway, profiles, () => client).execute(
+      started,
+      implement.id,
+      null,
+      null,
+      3000,
+    );
+
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agent: "implementer",
+        model: { providerID: "openai", id: "gpt" },
+      }),
+    );
+    expect(prompt).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionID: "ses-policy",
+        text: expect.stringContaining("modelo: openai/gpt"),
+      }),
+    );
+  });
+
+  test("sin regla de paso, el modelo del agente gana al del servidor", async () => {
+    const started = makeStartedFeature({ kind: "chore" });
+    const implement = started.steps.find((step) => step.type === "implement")!;
+    const runner = makeRunner(started.id, {
+      profileId: "implementador",
+      server: { ...makeRunner().server, model: "provider/fallback" },
+    });
+    const create = vi.fn(async () => ({ id: "ses-agent" }));
+    const client = {
+      session: {
+        create,
+        prompt: vi.fn(async () => undefined),
+        remove: vi.fn(async () => undefined),
+      },
+    } as unknown as ChatServer;
+    const gateway = fakeGateway({ startStepRunner: vi.fn(async () => runner) });
+    const profiles = fakeProfiles([
+      profile({ modelPolicy: { agents: { implementer: "anthropic/claude" } } }),
+    ]);
+
+    await new LaunchStep(gateway, profiles, () => client).execute(
+      started,
+      implement.id,
+      null,
+      null,
+      3000,
+    );
+
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ model: { providerID: "anthropic", id: "claude" } }),
+    );
+  });
+
   test("reabre la sesión guardada sin crear otra ni repetir el encargo", async () => {
     const started = makeStartedFeature({ kind: "chore" });
     const implement = started.steps.find((step) => step.type === "implement")!;
@@ -215,13 +292,11 @@ describe("LaunchStep", () => {
     const runner = makeRunner(started.id, { profileId: "implementador" });
     const gateway = fakeGateway({ startStepRunner: vi.fn(async () => runner) });
 
-    const result = await new LaunchStep(gateway, fakeProfiles(), () => client).execute(
-      withSession,
-      implement.id,
-      null,
-      null,
-      3000,
-    );
+    const result = await new LaunchStep(
+      gateway,
+      fakeProfiles([profile({ modelPolicy: { steps: { implement: "openai/gpt" } } })]),
+      () => client,
+    ).execute(withSession, implement.id, null, null, 3000);
 
     expect(create).not.toHaveBeenCalled();
     expect(prompt).not.toHaveBeenCalled();
@@ -353,7 +428,7 @@ describe("LaunchCoordinator", () => {
     } as unknown as ChatServer;
     const gateway = fakeGateway({ startRunner: vi.fn(async () => runner) });
 
-    const result = await new LaunchCoordinator(gateway, () => client).execute(
+    const result = await new LaunchCoordinator(gateway, fakeProfiles(), () => client).execute(
       started,
       "coord",
       3000,
@@ -390,7 +465,7 @@ describe("LaunchCoordinator", () => {
     } as unknown as ChatServer;
     const gateway = fakeGateway();
 
-    const result = await new LaunchCoordinator(gateway, () => client).execute(
+    const result = await new LaunchCoordinator(gateway, fakeProfiles(), () => client).execute(
       withSession,
       null,
       3000,
@@ -400,6 +475,99 @@ describe("LaunchCoordinator", () => {
     expect(prompt).not.toHaveBeenCalled();
     expect(gateway.startRunner).toHaveBeenCalledWith(started.id, "coord");
     expect(result.sessionId).toBe("ses-old");
+  });
+
+  test("aplica la política de coordinación y resuelve su agente", async () => {
+    const started = await new StartFeature(fakeGateway()).execute(makeFeature(), 2000);
+    const runner = makeRunner(started.id, {
+      profileId: "coord",
+      server: { ...makeRunner().server, model: "provider/fallback" },
+    });
+    const create = vi.fn(async () => ({ id: "ses-coord" }));
+    const client = {
+      session: { create, prompt: vi.fn(async () => undefined) },
+    } as unknown as ChatServer;
+    const gateway = fakeGateway({ startRunner: vi.fn(async () => runner) });
+    const profiles = fakeProfiles([
+      profile({
+        id: "coord",
+        name: "Coord",
+        agents: ["coordinator"],
+        modelPolicy: {
+          steps: { coordinate: "openai/gpt" },
+          agents: { coordinator: "anthropic/claude" },
+        },
+      }),
+    ]);
+
+    const result = await new LaunchCoordinator(gateway, profiles, () => client).execute(
+      started,
+      "coord",
+      3000,
+    );
+
+    expect(create).toHaveBeenCalledWith({
+      location: { directory: runner.directory },
+      title: `Coordinación · ${started.name}`,
+      agent: "coordinator",
+      model: { providerID: "openai", id: "gpt" },
+    });
+    const coordinate = result.feature.steps.find((step) => step.type === "coordinate");
+    expect(coordinate).toMatchObject({
+      sessionId: "ses-coord",
+      profileId: "coord",
+      agentId: "coordinator",
+    });
+  });
+
+  test("sin regla de paso en coordinación, el agente gana al fallback del servidor", async () => {
+    const started = await new StartFeature(fakeGateway()).execute(makeFeature(), 2000);
+    const runner = makeRunner(started.id, {
+      profileId: "coord",
+      server: { ...makeRunner().server, model: "provider/fallback" },
+    });
+    const create = vi.fn(async () => ({ id: "ses-coord" }));
+    const client = {
+      session: { create, prompt: vi.fn(async () => undefined) },
+    } as unknown as ChatServer;
+    const gateway = fakeGateway({ startRunner: vi.fn(async () => runner) });
+    const profiles = fakeProfiles([
+      profile({
+        id: "coord",
+        name: "Coord",
+        agents: ["coordinator"],
+        modelPolicy: { agents: { coordinator: "anthropic/claude" } },
+      }),
+    ]);
+
+    await new LaunchCoordinator(gateway, profiles, () => client).execute(started, "coord", 3000);
+
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agent: "coordinator",
+        model: { providerID: "anthropic", id: "claude" },
+      }),
+    );
+  });
+
+  test("perfil sin política mantiene el modelo del servidor", async () => {
+    const started = await new StartFeature(fakeGateway()).execute(makeFeature(), 2000);
+    const runner = makeRunner(started.id, {
+      profileId: "coord",
+      server: { ...makeRunner().server, model: "provider/fallback" },
+    });
+    const create = vi.fn(async () => ({ id: "ses-coord" }));
+    const client = {
+      session: { create, prompt: vi.fn(async () => undefined) },
+    } as unknown as ChatServer;
+    const gateway = fakeGateway({ startRunner: vi.fn(async () => runner) });
+    const profiles = fakeProfiles([profile({ id: "coord", name: "Coord", agents: [] })]);
+
+    await new LaunchCoordinator(gateway, profiles, () => client).execute(started, "coord", 3000);
+
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ model: { providerID: "provider", id: "fallback" } }),
+    );
   });
 });
 

@@ -4309,6 +4309,19 @@ p {
   margin-bottom: 0;
 }
 
+.profile-model-policy-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.profile-model-policy-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) minmax(0, 2fr);
+  align-items: center;
+  gap: 10px;
+}
+
 .profile-list-pane {
   gap: 16px;
 }

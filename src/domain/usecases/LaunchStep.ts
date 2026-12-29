@@ -13,6 +13,7 @@ import {
   stepSessionTitle,
 } from "../features/steps";
 import { parseModelRef } from "../chat/selection";
+import { resolveStepModel } from "../models/policy";
 import type { FeatureGateway } from "../repositories/FeatureGateway";
 import type { ProfileGateway } from "../repositories/ProfileGateway";
 import type { ChatServer } from "../repositories/ChatGateway";
@@ -67,8 +68,14 @@ export class LaunchStep {
       return { feature, runner, stepId: step.id, sessionId: step.sessionId };
     }
 
+    const chosenModel = resolveStepModel({
+      policy: manifest?.modelPolicy,
+      stepType: step.type,
+      agentId,
+      fallback: runner.server.model ?? null,
+    });
     const client = this.chat(runner.server);
-    const model = parseModelRef(runner.server.model);
+    const model = parseModelRef(chosenModel);
     const session = await client.session.create({
       location: { directory: runner.directory },
       title: stepSessionTitle(feature, step),
@@ -79,7 +86,7 @@ export class LaunchStep {
     const prompt = stepPrompt(feature, step, {
       profile: manifest,
       agentId,
-      model: runner.server.model ?? null,
+      model: chosenModel,
       directory: runner.directory,
     });
     if (!prompt) throw new Error("Este paso se abre desde el panel del coordinador.");

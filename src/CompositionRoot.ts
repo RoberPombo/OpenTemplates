@@ -196,7 +196,9 @@ export class CompositionRoot {
   }
 
   provideLaunchCoordinator(): LaunchCoordinator {
-    return new LaunchCoordinator(this.features, (server) => this.provideChatGateway(server));
+    return new LaunchCoordinator(this.features, this.profiles, (server) =>
+      this.provideChatGateway(server),
+    );
   }
 
   provideApproveDecomposition(): ApproveDecomposition {

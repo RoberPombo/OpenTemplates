@@ -4,6 +4,7 @@
  */
 import type { Feature, FeatureStep } from "../../domain/features/model";
 import type { FeatureRunnerInfo } from "../../domain/features/coordinator";
+import type { ModelPolicy } from "../../types";
 import { stepScopeKey, stepSessionTitle, stepWorkspaceId } from "../../domain/features/steps";
 import { FeatureSessionChat } from "./FeatureSessionChat";
 
@@ -12,9 +13,10 @@ type Props = {
   step: FeatureStep;
   runner: FeatureRunnerInfo;
   sessionId: string;
+  modelPolicy?: ModelPolicy | null;
 };
 
-export function StepChat({ feature, step, runner, sessionId }: Props) {
+export function StepChat({ feature, step, runner, sessionId, modelPolicy }: Props) {
   const target = feature.targets.find((item) => item.id === step.targetId);
   return (
     <FeatureSessionChat
@@ -27,6 +29,7 @@ export function StepChat({ feature, step, runner, sessionId }: Props) {
       branch={target?.branch ?? feature.root?.branch ?? null}
       scope={stepScopeKey(step)}
       profileId={runner.profileId}
+      modelPolicy={modelPolicy}
     />
   );
 }

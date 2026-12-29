@@ -107,16 +107,23 @@ export function WorkspaceView({
   const [agentForce, setAgentForce] = useState<{ id: string; nonce: number } | null>(null);
   const [updatingProfile, setUpdatingProfile] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
-  const { server, activeContextHash, activeSessionProfile, chatWorkspace, suspended, resuming } =
-    useActiveContext({
-      workspace,
-      defaultServer,
-      contexts,
-      profiles,
-      runtime,
-      starting,
-      onContextChange,
-    });
+  const {
+    server,
+    activeContextHash,
+    activeProfile,
+    activeSessionProfile,
+    chatWorkspace,
+    suspended,
+    resuming,
+  } = useActiveContext({
+    workspace,
+    defaultServer,
+    contexts,
+    profiles,
+    runtime,
+    starting,
+    onContextChange,
+  });
   const { client, terminalGateway, previewGateway } = useWorkspaceGateways(root, server);
   const { dock, toggleDock, openChanges, closeDock } = useWorkspaceDocks({
     root,
@@ -283,6 +290,7 @@ export function WorkspaceView({
             scope={server.contextHash ?? "default"}
             contextHash={server.contextHash}
             profile={activeSessionProfile}
+            modelPolicy={activeProfile?.modelPolicy ?? null}
             agentForce={agentForce}
             onSessionChange={(id) => {
               setSessionId(id);

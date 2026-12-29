@@ -12,6 +12,7 @@ import {
   isProviderDiscoveryFormat,
   withProviderDiscovery,
 } from "../../domain/profiles/providerDiscovery";
+import { normalizeModelPolicy } from "../../domain/models/policy";
 import type { ProfileManifest, ProviderDiscoveryFormat } from "../../types";
 import type { ProfileAgentsMdState } from "./useProfileAgentsMd";
 
@@ -189,7 +190,22 @@ export function useProfileDraft({
         draft.mcps.includes(mcp),
       );
       const pluginPackages = [...new Set(draft.pluginPackages ?? [])].filter(Boolean);
-      const saved = await composition.profiles.save({
+      const normalizedPolicy = normalizeModelPolicy(draft.modelPolicy);
+      const allowedAgents = new Set(draft.agents);
+      const modelPolicy = normalizeModelPolicy(
+        normalizedPolicy
+          ? {
+              agents: Object.fromEntries(
+                Object.entries(normalizedPolicy.agents ?? {}).filter(([agent]) =>
+                  allowedAgents.has(agent),
+                ),
+              ),
+              steps: normalizedPolicy.steps,
+              escalation: normalizedPolicy.escalation ?? null,
+            }
+          : undefined,
+      );
+      const payload: ProfileManifest = {
         ...draft,
         id: derivedId,
         name,
@@ -199,7 +215,10 @@ export function useProfileDraft({
         directMcps,
         pluginPackages,
         providerDiscovery: cleanProviderDiscovery(draft.providerDiscovery),
-      });
+      };
+      delete payload.modelPolicy;
+      if (modelPolicy) payload.modelPolicy = modelPolicy;
+      const saved = await composition.profiles.save(payload);
       await agents.persist(saved.id);
       onSaved(saved);
     } catch (err) {

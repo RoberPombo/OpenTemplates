@@ -129,6 +129,16 @@ export type AgentFilter = {
 
 export type ProviderDiscoveryFormat = "openai" | "openrouter" | "litellm";
 
+/** Política de modelos por agente y por fase; no entra en la huella del contexto. */
+export type ModelPolicy = {
+  /** id de agente -> clave de modelo "provider/model" */
+  agents?: Record<string, string>;
+  /** tipo de step (coordinate, recon, plan, implement, verify, integrate) -> clave de modelo */
+  steps?: Record<string, string>;
+  /** modelo al que escalar cuando el barato falla o se pide */
+  escalation?: string | null;
+};
+
 export type ProfileManifest = {
   id: string;
   name: string;
@@ -145,6 +155,8 @@ export type ProfileManifest = {
   pluginPackages?: string[];
   models: string[];
   model?: string | null;
+  /** Política de modelos por agente y fase; política de la app, fuera de la huella. */
+  modelPolicy?: ModelPolicy;
   /** Descubrimiento de modelos por proveedor propio (`providers.<id>.discovery`). */
   providerDiscovery?: Record<string, ProviderDiscoveryFormat>;
   tools?: unknown;

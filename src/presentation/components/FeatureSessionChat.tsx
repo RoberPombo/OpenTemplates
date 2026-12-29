@@ -6,7 +6,7 @@
 import { useMemo } from "react";
 import type { Feature } from "../../domain/features/model";
 import type { FeatureRunnerInfo } from "../../domain/features/coordinator";
-import type { Workspace } from "../../types";
+import type { ModelPolicy, Workspace } from "../../types";
 import { useAppContext } from "../context/AppContext";
 import { Chat } from "./Chat";
 
@@ -20,6 +20,7 @@ type Props = {
   branch: string | null;
   scope: string;
   profileId: string | null;
+  modelPolicy?: ModelPolicy | null;
 };
 
 function syntheticWorkspace(
@@ -62,6 +63,7 @@ export function FeatureSessionChat({
   branch,
   scope,
   profileId,
+  modelPolicy,
 }: Props) {
   const root = useAppContext();
   const workspace = useMemo(
@@ -79,7 +81,13 @@ export function FeatureSessionChat({
 
   return (
     <div className="coordinator-chat">
-      <Chat client={client} workspace={workspace} scope={scope} initialSessionId={sessionId} />
+      <Chat
+        client={client}
+        workspace={workspace}
+        scope={scope}
+        modelPolicy={modelPolicy}
+        initialSessionId={sessionId}
+      />
     </div>
   );
 }

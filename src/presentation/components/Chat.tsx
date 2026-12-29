@@ -1,7 +1,7 @@
 // oxlint-disable jsx-a11y/prefer-tag-over-role -- El textarea del composer es un combobox con aria-activedescendant.
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
-import type { Workspace } from "../../types";
+import type { ModelPolicy, Workspace } from "../../types";
 import type { ChatServer } from "../../domain/repositories/ChatGateway";
 import { folderName, formatDuration } from "../../domain/shared";
 import {
@@ -36,6 +36,8 @@ type Props = {
   scope?: string;
   /** Perfil activo que se guarda en la metadata de las sesiones nuevas. */
   profile?: SessionProfile | null;
+  /** Política de modelos por agente/fase del perfil activo. */
+  modelPolicy?: ModelPolicy | null;
   /** Agente elegido en la cabecera; fuerza la selección del chat al cambiar. */
   agentForce?: { id: string; nonce: number } | null;
   onSessionChange?: (sessionId: string | null) => void;
@@ -70,6 +72,7 @@ export function Chat({
   projectName,
   scope,
   profile,
+  modelPolicy,
   agentForce,
   onSessionChange,
   onWorkspaceActivity,
@@ -147,6 +150,7 @@ export function Chat({
     workspace,
     scope,
     profile,
+    modelPolicy,
     agentForce,
     onSessionChange,
     onWorkspaceActivity,
@@ -657,6 +661,7 @@ export function Chat({
         <HandoffDialog
           models={models}
           agents={agents}
+          modelPolicy={modelPolicy}
           initialModelKey={modelChoice}
           initialAgentId={agentChoice}
           onConfirm={handoff}

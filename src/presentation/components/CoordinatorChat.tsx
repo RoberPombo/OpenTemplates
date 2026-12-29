@@ -3,6 +3,7 @@
  * workspace sintético de la coordinación.
  */
 import type { Feature } from "../../domain/features/model";
+import type { ModelPolicy } from "../../types";
 import {
   coordinatorScope,
   coordinatorWorkspaceId,
@@ -14,9 +15,10 @@ type Props = {
   feature: Feature;
   runner: FeatureRunnerInfo;
   sessionId: string;
+  modelPolicy?: ModelPolicy | null;
 };
 
-export function CoordinatorChat({ feature, runner, sessionId }: Props) {
+export function CoordinatorChat({ feature, runner, sessionId, modelPolicy }: Props) {
   return (
     <FeatureSessionChat
       feature={feature}
@@ -28,6 +30,7 @@ export function CoordinatorChat({ feature, runner, sessionId }: Props) {
       branch={feature.root?.branch ?? null}
       scope={coordinatorScope()}
       profileId={runner.profileId}
+      modelPolicy={modelPolicy}
     />
   );
 }
