@@ -63,4 +63,8 @@ manteniendo la atribución correspondiente (p. ej. `AboutSlint` en un diálogo
 ## Estado
 
 - [x] Fase 0: esqueleto Slint compilando y ejecutándose.
-- [ ] Fase 1: núcleo Rust compartido.
+- [ ] Fase 1: núcleo Rust compartido (backend Tauri portado; falta portar dominio TS).
+- [ ] Fase 2: shell conectada.
+
+Plan detallado de tareas pequeñas para lanzar en sesiones nuevas:
+[`docs/plan-migracion-slint.md`](plan-migracion-slint.md).

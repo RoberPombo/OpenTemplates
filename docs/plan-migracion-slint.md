@@ -1,0 +1,109 @@
+# Plan de migración a Slint — tareas pequeñas
+
+Cada tarea está pensada para ejecutarse en **una sesión nueva** sobre
+`main`, con su propio commit. Orden recomendado: primero el shell conectado
+(T), luego el dominio TS a Rust (D) que necesite cada vista, y por último las
+vistas complejas (W). La app React/Tauri original (`../OpenConfApp`) no se toca.
+
+## Protocolo para cada sesión
+
+1. Leer `docs/migracion-slint.md` y este plan. No tocar `../OpenConfApp`.
+2. Mantener el núcleo sin `tauri`: lógica y tests en `src/core/**`, pegamento
+   de UI en `src/app/**` o `src/main.rs`.
+3. Copiar/adaptar, nunca reescribir de cero sin motivo; añadir tests de lo
+   nuevo. Los estilos no tienen que ser idénticos.
+4. Verificar con `cargo test --offline` y `cargo build --offline`.
+5. Commit atómico con mensaje claro; anotar la tarea completada en este plan.
+
+## Fase 2 — Shell conectada (T)
+
+- [ ] **T1 — Boot real y lista de workspaces**
+  - Portar a `src/core/boot.rs` (o similar) la resolución del data dir
+    (`com.alukard.opentemplates`) y `migrate_legacy_data_dir` desde
+    `com.alukard.openconf`, con tests temporales.
+  - Crear runtime Tokio + `Arc<AppState>` en `src/app/` (o `src/runtime.rs`),
+    lanzar `context_lifecycle::supervise`, cargar `commands::library::bootstrap`.
+  - Conectar `src/main.rs` a la lista real de workspaces (nombre, detalle de
+    modo/rama/estado, activo si hay servidor) y al `selected-index`.
+  - Tests de mapeo `Bootstrap -> WorkspaceItem`; comprobar que compila y corre.
+
+- [ ] **T2 — Puente UI ↔ Tokio, errores y notificaciones**
+  - Pequeño `UiBridge`/runtime de acciones asíncronas que actualice propiedades
+    Slint solo en el hilo de UI (weak handle, oneshot/canal).
+  - Mostrar `notices`/`error` del bootstrap y errores de acciones en un banner
+    o toast de Slint; tests de la reducción de estado.
+
+- [ ] **T3 — Crear workspace adhoc**
+  - Conectar el formulario de creación a `commands::workspaces::create_workspace`
+    en modo `adhoc` (ruta canónica), refrescar lista y seleccionar el nuevo.
+  - Validar entrada vacía/carpeta inválida; test del flujo con data dir temporal.
+
+- [ ] **T4 — Repos: alta, listado y borrado**
+  - UI de repositorios con `list_repos`, `add_repo`, `remove_repo`,
+    `update_repo_profile`; tests de casos de error.
+  - Crear workspace `principal`/`worktree` desde un repo y elegir perfil del repo.
+
+- [ ] **T5 — Arrancar/parar workspace y log**
+  - Conectar `start_workspace`, `stop_workspace`, `workspace_status` y
+    `workspace_log`; indicador de arrancando/activo/suspendido.
+  - Tests de mapeo de estado y del refresco de la lista.
+
+- [ ] **T6 — Ajustes globales**
+  - Pantalla de ajustes con `get_settings`/`save_settings` (raíz de worktrees,
+    minutos de inactividad); tema oscuro/claro según tokens existentes.
+  - Tests de validación ya existentes + mapeo a Slint.
+
+- [ ] **T7 — Perfiles y subperfiles**
+  - Listado y CRUD básico de perfiles/subperfiles con
+    `commands::profiles::*`, edición de AGENTS.md de máquina/repo/perfil.
+  - Tests de persistencia y validación.
+
+- [ ] **T8 — Contextos y limpieza**
+  - Mostrar `context_runtime_status`, gestionar lease y `context_candidates` /
+    `delete_contexts` con confirmación; tests de casos bloqueados.
+
+## Fase 1 (resto) — Dominio TS a Rust (D)
+
+- [ ] **D1 — Shared**: `collections`, `format`, `paths`, `url`, `errors` y sus
+  tests portados desde `src/domain/shared` y `src/domain/__tests__/shared.test.ts`.
+- [ ] **D2 — Tema y tipografía**: `theme/themes.ts`, `theme/typography.ts` →
+  `core/theme.rs` con tests; tokens usados por Slint.
+- [ ] **D3 — Workspace domain**: `workspace/{labels,navigation,wizard,config,git,changes,grouping,pullRequest}.ts`
+  a `core/domain/workspace.rs` (o submódulos) con tests de sus `__tests__`.
+- [ ] **D4 — Features (modelo y flujo)**: `features/{model,flow,steps,provision,issue,bootstrap}.ts`
+  + use cases `CreateWorkspace`, `StartFeature`, `RepairWorkspace`, `DeleteFeature`.
+- [ ] **D5 — Features (planificación)**: `features/{decomposition,coordinator,deletion}.ts`,
+  `LaunchStep`, `AdvanceStep`, `ApproveDecomposition`, `LaunchCoordinator`.
+- [ ] **D6 — Chat (estado)**: `chat/{messages,selection,inbox,todos,goals,forms,permissions}.ts`
+  a Rust con tests de `chatMessages`, `inbox`, `goals`, `forms`, `permissions`, `todos`.
+- [ ] **D7 — Chat (stream y export)**: `chat/{stream,markdownExport,media,revert,sessions,summary,usage,transfer,logs,notifications,mcp}.ts`
+  con tests portados.
+- [ ] **D8 — Catálogos y perfiles (lógica UI)**: `profiles/{codeMode,providerDiscovery}.ts`,
+  `catalog/*.ts` y use cases de catálogos que aún no estén en Rust.
+- [ ] **D9 — Resto dominio**: `palette/*`, `race/*`, `preview/element.ts`,
+  `delegation/delegation.ts`, `terminal/terminals.ts`, `contexts/gc.ts`.
+
+## Fase 3 — Workspace, features y piezas complejas (W)
+
+- [ ] **W1 — Vista de workspace y archivos**: layout principal con pestañas,
+  inspector de ficheros de sesión (`session_files`, permisos de exhibición) y
+  estados vacíos.
+- [ ] **W2 — Cambios/git**: `git_status`, `git_diff`, stage/unstage/commit,
+  commits, push, merge de worktree y panel de pull request/gh.
+- [ ] **W3 — Sesiones y chat básico**: listar/crear sesiones, enviar mensaje,
+  historial, permisos/formularios; tests de cliente servidor opencode.
+- [ ] **W4 — Streaming y markdown**: cliente SSE/streaming, render markdown y
+  bloques de código en Slint (o parser + widget propio), tests de parser.
+- [ ] **W5 — Features en UI**: listado/editor, artefactos, provisión, pasos,
+  instrucciones, borrado con preview; conectar casos de uso D4/D5.
+- [ ] **W6 — Coordinador, delegaciones y race**: paneles y diálogos, tests de
+  serialización/estado de race.
+- [ ] **W7 — Terminal**: PTY (`portable-pty`) + emulador (`vt100` o similar)
+  pintado en Slint; tests de parseo de salida.
+- [ ] **W8 — Preview y media**: proxy de preview con selector, abrir en
+  navegador externo, imágenes/media en Slint.
+- [ ] **W9 — Ajustes y overlays**: apariencia, tipografía, atajos, diálogos,
+  command palette, menús contextuales y notificaciones nativas.
+- [ ] **W10 — Empaquetado y retirada de Tauri**: builds por plataforma,
+  atribución `AboutSlint` (licencia Royalty-free 2.0), migración de datos y
+  verificación de paridad antes de retirar la app React/Tauri.
