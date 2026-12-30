@@ -1,0 +1,56 @@
+# Migración de la UI a Rust + Slint
+
+Decidido tras medir el contador mínimo (ver `/tmp/opencode/bench/REPORT.md`):
+Slint con renderer software dejó el PSS en ~9 MB (Tauri ~142 MB), y con
+femtovg en ~34 MB. La app React actual se mantiene funcionando mientras se
+construye la nueva UI en paralelo.
+
+## Licencia
+
+Slint 1.19 se distribuye bajo GPL-3.0, Slint Royalty-free 2.0 (gratis para
+apps de escritorio/móvil/web a cambio de atribución con `AboutSlint` o badge)
+o licencia comercial. El repo es MIT; se puede usar la Royalty-free 2.0
+manteniendo la atribución correspondiente (p. ej. `AboutSlint` en un diálogo
+"Acerca de").
+
+## Alcance real
+
+- Frontend actual: ~51.600 líneas TS/TSX de producción (284 ficheros, 56
+  componentes, 37 hooks) + ~44.000 de tests.
+- Backend Rust actual (`src-tauri`): ~22.100 líneas y ~50 comandos Tauri.
+- La lógica de dominio en TS (workspaces, features, chat, perfiles, race…)
+  también se migra a Rust: Slint solo cubre presentación.
+- Piezas problemáticas para Slint: markdown/código resaltado, terminal (hace
+  falta `portable-pty` + emulador de terminal tipo `vt100`/`alacritty_terminal`
+  pintado en Slint), preview HTML (Slint no tiene motor web; opciones: abrir en
+  navegador/visor externo o incrustar WebView solo para el preview).
+
+## Plan por fases
+
+0. **Esqueleto Slint** (`../OpenTemplatesSlint/`, proyecto hermano fuera del repo) — hecho: ventana 1200×820, tokens del tema
+   `dark`/acento `verde`, sidebar 272px con marca, botón primario, campo de
+   búsqueda, lista de workspaces y main con cabecera/tarjeta y formulario.
+   Datos mock en Rust con callbacks de selección y creación.
+   - Features de Slint: `default-features = false` + `std`, `backend-winit`,
+     `renderer-femtovg`, `compat-1-2`. Perfil release con `opt-level = "z"`,
+     `lto`, `strip`, `panic = "abort"`.
+   - Ejecutar: `cd /home/alukard/Documentos/OpenTemplatesSlint && cargo run`.
+   - Núcleo Rust: `src/core/` va recibiendo copias de módulos de
+     `OpenConfApp/src-tauri/src` (original intacto). Copiados: `process.rs`,
+     `resources.rs` (con sus tests).
+1. **Núcleo Rust compartido**: extraer de `src-tauri` un crate de lógica pura
+   (config, perfiles, catálogos, procesos, git/gh, workspace server, preview
+   proxy) y dejar los comandos Tauri como adaptadores finos. Portar los casos
+   de uso de `src/domain` con sus tests a Rust.
+2. **Shell conectada**: boot real, lista de workspaces y perfiles, notificaciones.
+3. **Workspace y feature**: vista principal, sesiones, chat, diffs, archivos,
+   delegaciones, race.
+4. **Ajustes y overlays**: settings (apariencia, tipografía, atajos, perfiles,
+   librerías), diálogos, command palette, menús contextuales.
+5. **Piezas complejas**: markdown/chat con streaming, terminal, preview, media.
+6. **Empaquetado y retirada de Tauri** cuando la paridad esté verificada.
+
+## Estado
+
+- [x] Fase 0: esqueleto Slint compilando y ejecutándose.
+- [ ] Fase 1: núcleo Rust compartido.

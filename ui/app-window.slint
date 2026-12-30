@@ -1,0 +1,373 @@
+// Esqueleto de la UI nativa en Slint.
+// Tokens de color tomados de src/domain/theme/themes.ts (tema "dark", acento "verde").
+// El objetivo inicial es reproducir el layout (sidebar + main) y los widgets base,
+// no la estética exacta del frontend React.
+
+import { VerticalBox } from "std-widgets.slint";
+
+export struct WorkspaceItem {
+    name: string,
+    detail: string,
+    active: bool,
+}
+
+component PrimaryButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    height: 34px;
+    border-radius: 8px;
+    background: ta.pressed ? #2bbf83 : #3ddc97;
+    opacity: root.enabled ? 1.0 : 0.55;
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+
+    Text {
+        text: root.label;
+        color: #07120d;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component GhostButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    height: 34px;
+    border-radius: 8px;
+    background: ta.pressed ? #1d2630 : (ta.has-hover ? #161c24 : #11161c);
+    border-width: 1px;
+    border-color: ta.has-hover ? #34434f : #232b35;
+    opacity: root.enabled ? 1.0 : 0.55;
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+
+    Text {
+        text: root.label;
+        color: #c7d4e2;
+        font-weight: 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component TextField inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    callback accepted();
+
+    height: 34px;
+    border-radius: 8px;
+    background: #0f141a;
+    border-width: 1px;
+    border-color: input.has-focus ? #2c3f35 : #232b35;
+
+    Text {
+        visible: root.text == "";
+        x: 10px;
+        vertical-alignment: center;
+        height: parent.height;
+        text: root.placeholder;
+        color: #586574;
+    }
+
+    input := TextInput {
+        x: 10px;
+        width: parent.width - 20px;
+        height: parent.height;
+        vertical-alignment: center;
+        color: #e7edf4;
+        single-line: true;
+        text <=> root.text;
+        accepted => { root.accepted(); }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "OpenTemplates";
+    width: 1200px;
+    height: 820px;
+    background: #0b0e12;
+
+    in property <[WorkspaceItem]> workspaces;
+    in-out property <int> selected-index: -1;
+    in-out property <string> search-text: "";
+    in-out property <string> new-name: "";
+
+    callback select-workspace(int);
+    callback create-workspace();
+    callback open-settings();
+
+    property <WorkspaceItem> selected: root.selected-index >= 0 && root.selected-index < root.workspaces.length
+        ? root.workspaces[root.selected-index]
+        : { name: "", detail: "", active: false };
+
+    HorizontalLayout {
+        spacing: 0px;
+
+        // ── Sidebar (272px, como .app en styles.css) ───────────────────────
+        Rectangle {
+            width: 272px;
+            background: @linear-gradient(180deg, #121820 0%, #0e1218 100%);
+
+            Rectangle {
+                x: parent.width - 1px;
+                width: 1px;
+                height: parent.height;
+                background: #232b35;
+            }
+
+            VerticalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                padding-top: 18px;
+                padding-bottom: 14px;
+                spacing: 10px;
+
+                // Marca
+                HorizontalLayout {
+                    height: 32px;
+                    spacing: 10px;
+                    Text {
+                        text: "OpenTemplates";
+                        color: #eaf1f8;
+                        font-size: 15px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: "v0.2.4";
+                        color: #586574;
+                        font-size: 11px;
+                        vertical-alignment: center;
+                    }
+                }
+
+                PrimaryButton {
+                    label: "Nuevo workspace";
+                    clicked => { root.create-workspace(); }
+                }
+
+                TextField {
+                    text <=> root.search-text;
+                    placeholder: "Buscar…";
+                }
+
+                // Lista de workspaces
+                Rectangle {
+                    vertical-stretch: 1;
+                    clip: true;
+                    background: transparent;
+                    VerticalLayout {
+                    spacing: 4px;
+
+                    if root.workspaces.length == 0 : Rectangle {
+                        height: 28px;
+                        background: transparent;
+                        Text {
+                            text: "Sin workspaces";
+                            color: #74808e;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    for w[idx] in root.workspaces : Rectangle {
+                        height: 48px;
+                        border-radius: 8px;
+                        background: idx == root.selected-index ? #1a2530 : (row-ta.has-hover ? #151b22 : transparent);
+                        border-width: 1px;
+                        border-color: idx == root.selected-index ? #2c3f35 : transparent;
+
+                        row-ta := TouchArea {
+                            clicked => { root.select-workspace(idx); }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            spacing: 10px;
+
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 8px;
+                                    height: 8px;
+                                    border-radius: 4px;
+                                    background: w.active ? #3ddc97 : #586574;
+                                }
+                            }
+
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 1px;
+                                Text {
+                                    text: w.name;
+                                    color: #e7edf4;
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: w.detail;
+                                    color: #74808e;
+                                    font-size: 11px;
+                                    overflow: elide;
+                                }
+                            }
+                        }
+                    }
+                    }
+                }
+
+                // Pie
+                Rectangle {
+                    height: 1px;
+                    background: #232b35;
+                }
+                GhostButton {
+                    label: "Ajustes";
+                    clicked => { root.open-settings(); }
+                }
+            }
+        }
+
+        // ── Main ───────────────────────────────────────────────────────────
+        Rectangle {
+            background: #0b0e12;
+            VerticalLayout {
+                spacing: 0px;
+
+                // Cabecera
+                Rectangle {
+                    height: 56px;
+                    background: #0b0e12;
+
+                    HorizontalLayout {
+                        padding-left: 24px;
+                        padding-right: 24px;
+                        spacing: 12px;
+
+                        Text {
+                            text: root.selected-index >= 0 ? root.selected.name : "OpenTemplates";
+                            color: #eaf1f8;
+                            font-size: 16px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            GhostButton {
+                                label: "Compartir";
+                                enabled: root.selected-index >= 0;
+                                height: 30px;
+                                width: 96px;
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        y: parent.height - 1px;
+                        height: 1px;
+                        background: #1a222b;
+                    }
+                }
+
+                // Contenido
+                VerticalLayout {
+                    padding: 24px;
+                    spacing: 16px;
+
+                    if root.selected-index < 0 : Rectangle {
+                        border-radius: 12px;
+                        background: #11161c;
+                        border-width: 1px;
+                        border-color: #232b35;
+
+                        VerticalLayout {
+                            padding: 24px;
+                            spacing: 14px;
+                            alignment: start;
+
+                            Text {
+                                text: "Empieza creando un workspace";
+                                color: #eaf1f8;
+                                font-size: 18px;
+                                font-weight: 600;
+                            }
+                            Text {
+                                text: "Un workspace agrupa un repositorio y su contexto de opencode.";
+                                color: #8b97a6;
+                                font-size: 13px;
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                height: 34px;
+                                TextField {
+                                    horizontal-stretch: 1;
+                                    text <=> root.new-name;
+                                    placeholder: "Ruta o nombre del workspace";
+                                    accepted => { root.create-workspace(); }
+                                }
+                                PrimaryButton {
+                                    label: "Crear workspace";
+                                    clicked => { root.create-workspace(); }
+                                }
+                                GhostButton {
+                                    label: "Abrir carpeta";
+                                }
+                            }
+                        }
+                    }
+
+                    if root.selected-index >= 0 : Rectangle {
+                        border-radius: 12px;
+                        background: #11161c;
+                        border-width: 1px;
+                        border-color: #232b35;
+
+                        VerticalLayout {
+                            padding: 24px;
+                            spacing: 10px;
+                            alignment: start;
+
+                            Text {
+                                text: root.selected.name;
+                                color: #eaf1f8;
+                                font-size: 18px;
+                                font-weight: 600;
+                            }
+                            Text {
+                                text: root.selected.detail;
+                                color: #8b97a6;
+                                font-size: 13px;
+                            }
+                            Text {
+                                text: "Aquí irá la vista del workspace (sesiones, diffs, preview…).";
+                                color: #74808e;
+                                font-size: 12px;
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        vertical-stretch: 1;
+                        background: transparent;
+                    }
+                }
+            }
+        }
+    }
+}
