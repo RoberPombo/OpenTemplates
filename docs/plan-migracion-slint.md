@@ -17,7 +17,7 @@ vistas complejas (W). La app React/Tauri original (`../OpenConfApp`) no se toca.
 
 ## Fase 2 — Shell conectada (T)
 
-- [ ] **T1 — Boot real y lista de workspaces**
+- [x] **T1 — Boot real y lista de workspaces**
   - Portar a `src/core/boot.rs` (o similar) la resolución del data dir
     (`com.alukard.opentemplates`) y `migrate_legacy_data_dir` desde
     `com.alukard.openconf`, con tests temporales.

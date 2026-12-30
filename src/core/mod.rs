@@ -6,6 +6,7 @@ pub mod artifacts;
 pub mod commands;
 pub mod bootstrap;
 pub mod bootstrap_candidates;
+pub mod boot;
 pub mod catalog_http;
 pub mod catalog_store;
 pub mod config;
