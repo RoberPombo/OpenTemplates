@@ -103,10 +103,15 @@ export component AppWindow inherits Window {
     in-out property <int> selected-index: -1;
     in-out property <string> search-text: "";
     in-out property <string> new-name: "";
+    in property <bool> notice-visible: false;
+    in property <string> notice-text: "";
+    in property <bool> notice-is-error: false;
 
     callback select-workspace(int);
     callback create-workspace();
     callback open-settings();
+    callback dismiss-notice();
+    callback refresh();
 
     property <WorkspaceItem> selected: root.selected-index >= 0 && root.selected-index < root.workspaces.length
         ? root.workspaces[root.selected-index]
@@ -236,6 +241,10 @@ export component AppWindow inherits Window {
                     background: #232b35;
                 }
                 GhostButton {
+                    label: "Actualizar";
+                    clicked => { root.refresh(); }
+                }
+                GhostButton {
                     label: "Ajustes";
                     clicked => { root.open-settings(); }
                 }
@@ -282,6 +291,34 @@ export component AppWindow inherits Window {
                         y: parent.height - 1px;
                         height: 1px;
                         background: #1a222b;
+                    }
+                }
+
+                // Banner de avisos y errores
+                if root.notice-visible : Rectangle {
+                    background: root.notice-is-error ? #2a1719 : #12201a;
+
+                    HorizontalLayout {
+                        padding-left: 24px;
+                        padding-right: 24px;
+                        padding-top: 8px;
+                        padding-bottom: 8px;
+                        spacing: 12px;
+
+                        Text {
+                            text: root.notice-text;
+                            color: root.notice-is-error ? #ff9b9b : #9fe6c1;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                        GhostButton {
+                            label: "Cerrar";
+                            height: 28px;
+                            width: 72px;
+                            clicked => { root.dismiss-notice(); }
+                        }
                     }
                 }
 

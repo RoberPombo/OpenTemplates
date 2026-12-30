@@ -1,96 +1,30 @@
-slint::include_modules!();
-
+use opentemplates_ui::app::bridge::{UiBridge, show_error_banner};
 use opentemplates_ui::app::runtime::AppRuntime;
+#[cfg(test)]
+use opentemplates_ui::app::view::{resolve_selection, workspace_items};
+#[cfg(test)]
 use opentemplates_ui::core::model::{Bootstrap, Workspace, WorkspaceMode};
-use slint::{Model, ModelRc, VecModel};
-use std::collections::HashSet;
+use opentemplates_ui::{AppWindow, WorkspaceItem};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::rc::Rc;
 
-fn mode_label(mode: WorkspaceMode) -> &'static str {
-    match mode {
-        WorkspaceMode::Adhoc => "ad-hoc",
-        WorkspaceMode::Principal => "checkout principal",
-        WorkspaceMode::Worktree => "worktree",
-    }
-}
-
-fn workspace_item(workspace: &Workspace, running: &HashSet<&str>) -> WorkspaceItem {
-    let active = running.contains(workspace.id.as_str());
-    let mut segments = vec![mode_label(workspace.mode).to_string()];
-    if let Some(branch) = workspace
-        .branch
-        .as_deref()
-        .map(str::trim)
-        .filter(|branch| !branch.is_empty())
-    {
-        segments.push(branch.to_string());
-    }
-    let state = if workspace.missing {
-        "carpeta no encontrada"
-    } else if active {
-        "activo"
-    } else if workspace.profile_pending {
-        "perfil pendiente"
-    } else {
-        "parado"
-    };
-    segments.push(state.to_string());
-    WorkspaceItem {
-        name: workspace.name.as_str().into(),
-        detail: segments.join(" · ").into(),
-        active,
-    }
-}
-
-fn workspace_items(bootstrap: &Bootstrap) -> Vec<WorkspaceItem> {
-    let running: HashSet<&str> = bootstrap
-        .running
-        .iter()
-        .map(|server| server.workspace_id.as_str())
-        .collect();
-    bootstrap
-        .workspaces
-        .iter()
-        .map(|workspace| workspace_item(workspace, &running))
-        .collect()
-}
-
-/// Mantiene el índice seleccionado si sigue siendo válido; si no, elige el
-/// primero disponible (o ninguno si la lista está vacía).
-fn resolve_selection(current: i32, len: usize) -> i32 {
-    if len == 0 {
-        -1
-    } else if current >= 0 && (current as usize) < len {
-        current
-    } else {
-        0
-    }
-}
-
 fn main() -> Result<(), slint::PlatformError> {
-    let runtime = match AppRuntime::start() {
-        Ok(runtime) => Some(runtime),
+    let (runtime, startup_error) = match AppRuntime::start() {
+        Ok(runtime) => (Some(runtime), None),
         Err(error) => {
             eprintln!("[opentemplates] no se pudo arrancar: {error}");
-            None
+            (
+                None,
+                Some(format!("No se pudo arrancar la aplicación: {error}")),
+            )
         }
-    };
-    let initial_items = match &runtime {
-        Some(runtime) => {
-            if let Some(error) = &runtime.bootstrap().error {
-                eprintln!("[opentemplates] {error}");
-            }
-            workspace_items(runtime.bootstrap())
-        }
-        None => Vec::new(),
     };
 
     let app = AppWindow::new()?;
-
-    let workspaces = Rc::new(VecModel::from(initial_items));
-    app.set_workspaces(ModelRc::from(workspaces.clone()));
-    let selected = resolve_selection(app.get_selected_index(), workspaces.row_count());
-    app.set_selected_index(selected);
+    let bridge = runtime.as_ref().map(|runtime| UiBridge::new(runtime, &app));
+    if let Some(error) = startup_error {
+        show_error_banner(&app, error);
+    }
 
     let weak = app.as_weak();
     app.on_select_workspace(move |index| {
@@ -106,16 +40,36 @@ fn main() -> Result<(), slint::PlatformError> {
             if name.is_empty() {
                 return;
             }
-            let index = workspaces.row_count() as i32;
-            workspaces.push(WorkspaceItem {
+            let mut items: Vec<WorkspaceItem> = app.get_workspaces().iter().collect();
+            items.push(WorkspaceItem {
                 name: name.into(),
                 detail: "nuevo".into(),
                 active: false,
             });
+            let index = items.len() as i32 - 1;
+            app.set_workspaces(ModelRc::from(Rc::new(VecModel::from(items))));
             app.set_selected_index(index);
             app.set_new_name("".into());
         }
     });
+
+    let dismiss_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_dismiss_notice(move || {
+        if let Some(bridge) = &dismiss_bridge {
+            bridge.dismiss_notice();
+        } else if let Some(app) = weak.upgrade() {
+            app.set_notice_visible(false);
+            app.set_notice_text("".into());
+            app.set_notice_is_error(false);
+        }
+    });
+
+    if let Some(bridge) = bridge.clone() {
+        app.on_refresh(move || {
+            bridge.refresh();
+        });
+    }
 
     app.on_open_settings(|| {
         eprintln!("ajustes: pendiente de migrar");

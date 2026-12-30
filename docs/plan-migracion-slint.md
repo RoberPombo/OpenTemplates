@@ -27,7 +27,7 @@ vistas complejas (W). La app React/Tauri original (`../OpenConfApp`) no se toca.
     modo/rama/estado, activo si hay servidor) y al `selected-index`.
   - Tests de mapeo `Bootstrap -> WorkspaceItem`; comprobar que compila y corre.
 
-- [ ] **T2 — Puente UI ↔ Tokio, errores y notificaciones**
+- [x] **T2 — Puente UI ↔ Tokio, errores y notificaciones**
   - Pequeño `UiBridge`/runtime de acciones asíncronas que actualice propiedades
     Slint solo en el hilo de UI (weak handle, oneshot/canal).
   - Mostrar `notices`/`error` del bootstrap y errores de acciones en un banner
