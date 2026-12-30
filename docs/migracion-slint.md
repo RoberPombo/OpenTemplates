@@ -44,8 +44,10 @@ manteniendo la atribución correspondiente (p. ej. `AboutSlint` en un diálogo
      `features`, `gh`, `git`, `preview`, `preview_proxy`, `server`, `state`,
      `context_lifecycle`, `runner`, `feature_runner`, `skill_catalog`,
      `mcp_catalog` y `plugin_catalog`, con sus tests y tests añadidos para
-     `model` y `catalog_store`. Queda la capa de adaptadores `commands/*` de
-     Tauri, que se sustituirá por llamadas directas desde la UI Slint.
+     `model`, `catalog_store`, `session_files` y `settings`. También están
+     portados los antiguos comandos Tauri en `src/core/commands/` como casos de
+     uso sin `tauri` (reciben `&AppState`; el diálogo nativo de ficheros de
+     sesión queda para la UI, que pasa la ruta elegida a `begin_session_file`).
 1. **Núcleo Rust compartido**: extraer de `src-tauri` un crate de lógica pura
    (config, perfiles, catálogos, procesos, git/gh, workspace server, preview
    proxy) y dejar los comandos Tauri como adaptadores finos. Portar los casos

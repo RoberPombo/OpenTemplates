@@ -571,8 +571,20 @@ mod tests {
         perms.set_mode(0o755);
         std::fs::set_permissions(&script, perms).unwrap();
 
-        let issues =
-            issue_list_with(script.to_str().unwrap(), &dir, Some("cobro"), Some(3)).unwrap();
+        // Otro test en paralelo puede hacer fork mientras el script aún tiene
+        // un descriptor de escritura abierto; reintentar el ETXTBSY puntual.
+        let mut result = issue_list_with(script.to_str().unwrap(), &dir, Some("cobro"), Some(3));
+        for _ in 0..20 {
+            match &result {
+                Err(error) if error.contains("Text file busy") => {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                    result =
+                        issue_list_with(script.to_str().unwrap(), &dir, Some("cobro"), Some(3));
+                }
+                _ => break,
+            }
+        }
+        let issues = result.unwrap();
         assert_eq!(issues.len(), 1);
         assert_eq!(issues[0].number, 7);
         assert_eq!(issues[0].labels, vec!["bug"]);

@@ -3,6 +3,7 @@
 //! (quitar `tauri`, exponer API pública) a medida que la UI Slint los necesita.
 
 pub mod artifacts;
+pub mod commands;
 pub mod bootstrap;
 pub mod bootstrap_candidates;
 pub mod catalog_http;
