@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "plugins": [
+    {
+      "id": "notify",
+      "name": "Notify",
+      "description": "Avisos del sistema con botones de acción para opencode.",
+      "package": "opencode-notify",
+      "homepage": "https://www.npmjs.com/package/opencode-notify",
+      "categories": ["notificaciones"]
+    },
+    {
+      "id": "wakatime",
+      "name": "WakaTime",
+      "description": "Mide el tiempo de codificación asistida con WakaTime.",
+      "package": "opencode-wakatime",
+      "homepage": "https://github.com/angristan/opencode-wakatime",
+      "categories": ["productividad", "métricas"]
+    },
+    {
+      "id": "helicone-session",
+      "name": "Helicone Session",
+      "description": "Inyecta cabeceras de sesión para observabilidad con Helicone.",
+      "package": "opencode-helicone-session",
+      "homepage": "https://github.com/H2Shami/opencode-helicone-session",
+      "categories": ["observabilidad"]
+    }
+  ]
+}

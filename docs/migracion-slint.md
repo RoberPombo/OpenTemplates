@@ -36,10 +36,16 @@ manteniendo la atribución correspondiente (p. ej. `AboutSlint` en un diálogo
      `lto`, `strip`, `panic = "abort"`.
    - Ejecutar: `cd /home/alukard/Documentos/OpenTemplatesSlint && cargo run`.
    - Núcleo Rust: `src/core/` va recibiendo copias de módulos de
-     `OpenConfApp/src-tauri/src` (original intacto). Copiados: `process.rs`,
-     `resources.rs`, `model.rs`, `issue.rs`, `config.rs`, `library.rs`,
-     `profiles.rs`, `store.rs`, `catalog_http.rs` y `catalog_store.rs`
-     (con sus tests y tests añadidos para `model` y `catalog_store`).
+     `OpenConfApp/src-tauri/src` (original intacto). Ya están copiados y
+     adaptados (sin `tauri`) todos los módulos de lógica: `process`,
+     `resources`, `model`, `issue`, `config`, `library`, `profiles`, `store`,
+     `catalog_http`, `catalog_store`, `artifacts`, `bootstrap`,
+     `bootstrap_candidates`, `context`, `context_gc`, `feature_delete`,
+     `features`, `gh`, `git`, `preview`, `preview_proxy`, `server`, `state`,
+     `context_lifecycle`, `runner`, `feature_runner`, `skill_catalog`,
+     `mcp_catalog` y `plugin_catalog`, con sus tests y tests añadidos para
+     `model` y `catalog_store`. Queda la capa de adaptadores `commands/*` de
+     Tauri, que se sustituirá por llamadas directas desde la UI Slint.
 1. **Núcleo Rust compartido**: extraer de `src-tauri` un crate de lógica pura
    (config, perfiles, catálogos, procesos, git/gh, workspace server, preview
    proxy) y dejar los comandos Tauri como adaptadores finos. Portar los casos
