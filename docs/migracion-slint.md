@@ -37,7 +37,9 @@ manteniendo la atribución correspondiente (p. ej. `AboutSlint` en un diálogo
    - Ejecutar: `cd /home/alukard/Documentos/OpenTemplatesSlint && cargo run`.
    - Núcleo Rust: `src/core/` va recibiendo copias de módulos de
      `OpenConfApp/src-tauri/src` (original intacto). Copiados: `process.rs`,
-     `resources.rs` (con sus tests).
+     `resources.rs`, `model.rs`, `issue.rs`, `config.rs`, `library.rs`,
+     `profiles.rs`, `store.rs`, `catalog_http.rs` y `catalog_store.rs`
+     (con sus tests y tests añadidos para `model` y `catalog_store`).
 1. **Núcleo Rust compartido**: extraer de `src-tauri` un crate de lógica pura
    (config, perfiles, catálogos, procesos, git/gh, workspace server, preview
    proxy) y dejar los comandos Tauri como adaptadores finos. Portar los casos
