@@ -17,6 +17,7 @@ use crate::core::model::Bootstrap;
 use crate::core::state::AppState;
 
 use super::changes::{self as changes_ui, ChangesSnapshot, CommitOutcome, DiffView};
+use super::chat::{self as chat_ui, ChatSnapshot};
 use super::contexts::{
     self as contexts_ui, ContextsSnapshot, cleanup_summary, format_bytes, total_candidate_bytes,
 };
@@ -671,6 +672,137 @@ impl UiBridge {
         );
     }
 
+    /// Carga la lista de sesiones del workspace y, si hay una seleccionada,
+    /// su historial, permisos y formularios pendientes.
+    pub fn load_chat(&self, workspace_id: String, selected_session: Option<String>) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                chat_ui::refresh_chat(&state, &workspace_id, selected_session.as_deref()).await
+            },
+            move |app, snapshot| {
+                if selected_workspace_id(app).as_deref() == Some(snapshot.workspace_id.as_str()) {
+                    apply_chat_snapshot(app, &snapshot);
+                }
+            },
+        );
+    }
+
+    /// Crea una sesión nueva en el servidor del workspace y la abre.
+    pub fn new_chat_session(&self, workspace_id: String) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move { chat_ui::create_chat_session(&state, &workspace_id).await },
+            move |app, snapshot| {
+                if selected_workspace_id(app).as_deref() != Some(snapshot.workspace_id.as_str()) {
+                    return;
+                }
+                apply_chat_snapshot(app, &snapshot);
+                if snapshot.status.is_empty() && snapshot.active_session.is_some() {
+                    app.set_chat_input("".into());
+                    app.set_chat_form_answer("".into());
+                }
+            },
+        );
+    }
+
+    /// Envía un mensaje a la sesión activa y recarga historial y solicitudes.
+    pub fn send_chat_message(&self, workspace_id: String, session_id: String, text: String) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                chat_ui::send_chat_message(&state, &workspace_id, &session_id, &text).await
+            },
+            move |app, snapshot| {
+                if selected_workspace_id(app).as_deref() != Some(snapshot.workspace_id.as_str()) {
+                    return;
+                }
+                let sent = snapshot.status.is_empty();
+                apply_chat_snapshot(app, &snapshot);
+                if sent {
+                    app.set_chat_input("".into());
+                }
+            },
+        );
+    }
+
+    /// Responde a un permiso pendiente de la sesión activa.
+    pub fn chat_permission_decision(
+        &self,
+        workspace_id: String,
+        session_id: String,
+        request_id: String,
+        decision: String,
+    ) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                chat_ui::reply_chat_permission(
+                    &state,
+                    &workspace_id,
+                    &session_id,
+                    &request_id,
+                    &decision,
+                    None,
+                )
+                .await
+            },
+            move |app, snapshot| {
+                if selected_workspace_id(app).as_deref() == Some(snapshot.workspace_id.as_str()) {
+                    apply_chat_snapshot(app, &snapshot);
+                }
+            },
+        );
+    }
+
+    /// Responde a un formulario pendiente usando sus valores por defecto y el
+    /// JSON opcional escrito en la ventana.
+    pub fn chat_form_reply(
+        &self,
+        workspace_id: String,
+        session_id: String,
+        form_id: String,
+        answer_json: String,
+    ) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                chat_ui::reply_chat_form(
+                    &state,
+                    &workspace_id,
+                    &session_id,
+                    &form_id,
+                    &answer_json,
+                )
+                .await
+            },
+            move |app, snapshot| {
+                if selected_workspace_id(app).as_deref() != Some(snapshot.workspace_id.as_str()) {
+                    return;
+                }
+                apply_chat_snapshot(app, &snapshot);
+                if snapshot.status.is_empty() {
+                    app.set_chat_form_answer("".into());
+                }
+            },
+        );
+    }
+
+    /// Cancela un formulario pendiente de la sesión activa.
+    pub fn chat_form_cancel(&self, workspace_id: String, session_id: String, form_id: String) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                chat_ui::cancel_chat_form(&state, &workspace_id, &session_id, &form_id).await
+            },
+            move |app, snapshot| {
+                if selected_workspace_id(app).as_deref() == Some(snapshot.workspace_id.as_str()) {
+                    apply_chat_snapshot(app, &snapshot);
+                }
+            },
+        );
+    }
+
     /// Carga los ajustes globales y rellena el formulario de la ventana.
     pub fn load_settings(&self) {
         let state = Arc::clone(&self.state);
@@ -918,6 +1050,29 @@ fn apply_changes_snapshot(app: &AppWindow, snapshot: &ChangesSnapshot) {
     app.set_changes_totals(snapshot.totals_text().into());
     app.set_changes_workspace_path(snapshot.project_path.clone().into());
     app.set_changes_push_label(snapshot.push_label().into());
+}
+
+fn apply_chat_snapshot(app: &AppWindow, snapshot: &ChatSnapshot) {
+    app.set_chat_sessions(ModelRc::from(Rc::new(VecModel::from(chat_ui::session_items(
+        &snapshot.sessions,
+    )))));
+    app.set_chat_messages(ModelRc::from(Rc::new(VecModel::from(chat_ui::message_items(
+        &snapshot.messages,
+    )))));
+    app.set_chat_permissions(ModelRc::from(Rc::new(VecModel::from(
+        chat_ui::permission_items(&snapshot.permissions),
+    ))));
+    app.set_chat_forms(ModelRc::from(Rc::new(VecModel::from(chat_ui::form_items(
+        &snapshot.forms,
+    )))));
+    app.set_chat_selected_session(
+        snapshot
+            .active_session
+            .clone()
+            .unwrap_or_default()
+            .into(),
+    );
+    app.set_chat_status(snapshot.status.clone().into());
 }
 
 fn apply_diff(app: &AppWindow, diff: &DiffView) {

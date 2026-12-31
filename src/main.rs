@@ -34,11 +34,16 @@ fn main() -> Result<(), slint::PlatformError> {
         if let Some(app) = weak.upgrade() {
             app.set_selected_index(index);
             app.set_workspace_log("".into());
+            app.set_chat_selected_session("".into());
+            app.set_chat_status("".into());
             if let Some(id) = selected_workspace_id(&app) {
                 if let Some(bridge) = &select_bridge {
                     bridge.load_log(id.clone());
                     if app.get_active_tab() == "cambios" {
-                        bridge.load_changes(id, app.get_changes_diff_staged());
+                        bridge.load_changes(id.clone(), app.get_changes_diff_staged());
+                    }
+                    if app.get_active_tab() == "chat" {
+                        bridge.load_chat(id, None);
                     }
                 }
             }
@@ -884,6 +889,202 @@ fn main() -> Result<(), slint::PlatformError> {
             show_error_banner(
                 &app,
                 "No se pudo crear la pull request: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let open_chat_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_open_chat(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_workspace_id(&app) else {
+            return;
+        };
+        let selected = app.get_chat_selected_session().trim().to_string();
+        if let Some(bridge) = &open_chat_bridge {
+            bridge.load_chat(id, (!selected.is_empty()).then_some(selected));
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo cargar el chat: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let refresh_chat_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_refresh_chat(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_workspace_id(&app) else {
+            show_error_banner(&app, "Selecciona un workspace");
+            return;
+        };
+        let selected = app.get_chat_selected_session().trim().to_string();
+        if let Some(bridge) = &refresh_chat_bridge {
+            bridge.load_chat(id, (!selected.is_empty()).then_some(selected));
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo cargar el chat: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let select_chat_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_select_chat_session(move |session_id| {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_workspace_id(&app) else {
+            show_error_banner(&app, "Selecciona un workspace");
+            return;
+        };
+        let session_id = session_id.trim().to_string();
+        if session_id.is_empty() {
+            return;
+        }
+        if let Some(bridge) = &select_chat_bridge {
+            bridge.load_chat(id, Some(session_id));
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo abrir la sesión: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let new_chat_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_new_chat_session(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_workspace_id(&app) else {
+            show_error_banner(&app, "Selecciona un workspace");
+            return;
+        };
+        if let Some(bridge) = &new_chat_bridge {
+            bridge.new_chat_session(id);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo crear la sesión: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let send_chat_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_send_chat_message(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_workspace_id(&app) else {
+            show_error_banner(&app, "Selecciona un workspace");
+            return;
+        };
+        let session_id = app.get_chat_selected_session().trim().to_string();
+        if session_id.is_empty() {
+            show_error_banner(&app, "Selecciona o crea una sesión antes de enviar");
+            return;
+        }
+        let text = app.get_chat_input().to_string();
+        if text.trim().is_empty() {
+            show_error_banner(&app, "El mensaje está vacío");
+            return;
+        }
+        if let Some(bridge) = &send_chat_bridge {
+            bridge.send_chat_message(id, session_id, text);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo enviar el mensaje: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let permission_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_chat_permission_decision(move |request_id, decision| {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_workspace_id(&app) else {
+            show_error_banner(&app, "Selecciona un workspace");
+            return;
+        };
+        let session_id = app.get_chat_selected_session().trim().to_string();
+        if session_id.is_empty() {
+            show_error_banner(&app, "Selecciona o crea una sesión");
+            return;
+        }
+        if let Some(bridge) = &permission_bridge {
+            bridge.chat_permission_decision(
+                id,
+                session_id,
+                request_id.to_string(),
+                decision.to_string(),
+            );
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo responder el permiso: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let form_reply_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_chat_form_reply(move |form_id| {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_workspace_id(&app) else {
+            show_error_banner(&app, "Selecciona un workspace");
+            return;
+        };
+        let session_id = app.get_chat_selected_session().trim().to_string();
+        if session_id.is_empty() {
+            show_error_banner(&app, "Selecciona o crea una sesión");
+            return;
+        }
+        let answer = app.get_chat_form_answer().to_string();
+        if let Some(bridge) = &form_reply_bridge {
+            bridge.chat_form_reply(id, session_id, form_id.to_string(), answer);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo responder el formulario: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let form_cancel_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_chat_form_cancel(move |form_id| {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_workspace_id(&app) else {
+            show_error_banner(&app, "Selecciona un workspace");
+            return;
+        };
+        let session_id = app.get_chat_selected_session().trim().to_string();
+        if session_id.is_empty() {
+            show_error_banner(&app, "Selecciona o crea una sesión");
+            return;
+        }
+        if let Some(bridge) = &form_cancel_bridge {
+            bridge.chat_form_cancel(id, session_id, form_id.to_string());
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo cancelar el formulario: la aplicación no está disponible",
             );
         }
     });

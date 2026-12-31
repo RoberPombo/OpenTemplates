@@ -2,6 +2,7 @@
 
 pub mod bridge;
 pub mod changes;
+pub mod chat;
 pub mod contexts;
 pub mod create;
 pub mod lifecycle;

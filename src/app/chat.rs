@@ -1,0 +1,679 @@
+//! Chat básico del workspace: sesiones, historial, envío y solicitudes
+//! pendientes (permisos/formularios) contra el servidor opencode activo.
+
+use serde_json::Value;
+
+use crate::core::chat_client::ChatClient;
+use crate::core::commands::lifecycle;
+use crate::core::domain::chat::{
+    AgentForm, ChatMessage, ChatRole, FormAnswer, FormFieldKind, FormValue, PermissionDecision,
+    PermissionRequest, SessionSummary, default_form_answer, form_field_label,
+    is_form_answer_complete, permission_message, permission_resources, permission_title,
+    visible_form_fields,
+};
+use crate::core::model::{ServerInfo, Workspace};
+use crate::core::state::AppState;
+use crate::{ChatFormItem, ChatMessageItem, ChatPermissionItem, ChatSessionItem};
+
+pub const NO_SERVER_STATUS: &str = "El workspace no está arrancado. Inícialo para usar el chat.";
+
+#[derive(Debug, Clone, Default)]
+pub struct ChatSnapshot {
+    pub workspace_id: String,
+    /// Aviso de estado vacío (p. ej. servidor parado); vacío si hay conexión.
+    pub status: String,
+    pub sessions: Vec<SessionSummary>,
+    pub active_session: Option<String>,
+    pub messages: Vec<ChatMessage>,
+    pub permissions: Vec<PermissionRequest>,
+    pub forms: Vec<AgentForm>,
+}
+
+struct ReadyChat {
+    workspace: Workspace,
+    server: ServerInfo,
+}
+
+enum ChatContext {
+    Ready(ReadyChat),
+    NoServer { workspace_id: String },
+}
+
+fn resolve_context(state: &AppState, workspace_id: &str) -> Result<ChatContext, String> {
+    let workspace = state
+        .workspaces
+        .lock()
+        .map_err(|_| "estado bloqueado".to_string())?
+        .iter()
+        .find(|workspace| workspace.id == workspace_id)
+        .cloned()
+        .ok_or_else(|| format!("Workspace '{workspace_id}' no existe"))?;
+    if workspace.project_path.trim().is_empty() {
+        return Err(format!("El workspace '{workspace_id}' no tiene carpeta."));
+    }
+    let server = lifecycle::workspace_status(state)?
+        .into_iter()
+        .find(|server| server.workspace_id == workspace_id);
+    match server {
+        Some(server) => Ok(ChatContext::Ready(ReadyChat { workspace, server })),
+        None => Ok(ChatContext::NoServer {
+            workspace_id: workspace_id.to_string(),
+        }),
+    }
+}
+
+fn client_for(ready: &ReadyChat) -> Result<ChatClient, String> {
+    ChatClient::from_server(&ready.server)
+}
+
+fn unavailable(workspace_id: &str) -> ChatSnapshot {
+    ChatSnapshot {
+        workspace_id: workspace_id.to_string(),
+        status: NO_SERVER_STATUS.to_string(),
+        ..ChatSnapshot::default()
+    }
+}
+
+async fn fetch_details(
+    client: &ChatClient,
+    session_id: &str,
+) -> Result<(Vec<ChatMessage>, Vec<PermissionRequest>, Vec<AgentForm>), String> {
+    let (messages, permissions, forms) = tokio::join!(
+        client.list_messages(session_id),
+        client.list_permissions(session_id),
+        client.list_forms(session_id),
+    );
+    Ok((messages?, permissions?, forms?))
+}
+
+async fn load_with_active(
+    client: &ChatClient,
+    workspace_id: &str,
+    directory: &str,
+    active: Option<String>,
+) -> Result<ChatSnapshot, String> {
+    let sessions = client.list_sessions(directory).await?;
+    let active = match active {
+        Some(id) => Some(id),
+        None => sessions.first().map(|session| session.id.clone()),
+    };
+    let mut snapshot = ChatSnapshot {
+        workspace_id: workspace_id.to_string(),
+        sessions,
+        active_session: active.clone(),
+        ..ChatSnapshot::default()
+    };
+    if let Some(session_id) = active {
+        let (messages, permissions, forms) = fetch_details(client, &session_id).await?;
+        snapshot.messages = messages;
+        snapshot.permissions = permissions;
+        snapshot.forms = forms;
+    }
+    Ok(snapshot)
+}
+
+/// Carga sesiones y, si hay una seleccionada (o alguna disponible), su
+/// historial y solicitudes pendientes.
+pub async fn refresh_chat(
+    state: &AppState,
+    workspace_id: &str,
+    selected_session: Option<&str>,
+) -> Result<ChatSnapshot, String> {
+    let ready = match resolve_context(state, workspace_id)? {
+        ChatContext::Ready(ready) => ready,
+        ChatContext::NoServer { workspace_id } => return Ok(unavailable(&workspace_id)),
+    };
+    let client = client_for(&ready)?;
+    let directory = ready.workspace.project_path.clone();
+    let sessions = client.list_sessions(&directory).await?;
+    let active = selected_session
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .filter(|id| sessions.iter().any(|session| session.id == *id))
+        .map(str::to_string)
+        .or_else(|| sessions.first().map(|session| session.id.clone()));
+    let mut snapshot = ChatSnapshot {
+        workspace_id: workspace_id.to_string(),
+        sessions,
+        active_session: active.clone(),
+        ..ChatSnapshot::default()
+    };
+    if let Some(session_id) = active {
+        let (messages, permissions, forms) = fetch_details(&client, &session_id).await?;
+        snapshot.messages = messages;
+        snapshot.permissions = permissions;
+        snapshot.forms = forms;
+    }
+    Ok(snapshot)
+}
+
+/// Crea una sesión nueva con el título derivado del workspace y el modelo
+/// configurado, y la deja activa.
+pub async fn create_chat_session(
+    state: &AppState,
+    workspace_id: &str,
+) -> Result<ChatSnapshot, String> {
+    let ready = match resolve_context(state, workspace_id)? {
+        ChatContext::Ready(ready) => ready,
+        ChatContext::NoServer { workspace_id } => return Ok(unavailable(&workspace_id)),
+    };
+    let client = client_for(&ready)?;
+    let directory = ready.workspace.project_path.clone();
+    let title = format!("Chat · {}", ready.workspace.name);
+    let created = client
+        .create_session(&directory, &title, ready.workspace.model.as_deref())
+        .await?;
+    let mut sessions = client.list_sessions(&directory).await?;
+    if !sessions.iter().any(|session| session.id == created.id) {
+        sessions.insert(0, created.clone());
+    }
+    let mut snapshot = ChatSnapshot {
+        workspace_id: workspace_id.to_string(),
+        sessions,
+        active_session: Some(created.id.clone()),
+        ..ChatSnapshot::default()
+    };
+    let (messages, permissions, forms) = fetch_details(&client, &created.id).await?;
+    snapshot.messages = messages;
+    snapshot.permissions = permissions;
+    snapshot.forms = forms;
+    Ok(snapshot)
+}
+
+/// Envía un mensaje y recarga el historial y las solicitudes de la sesión.
+pub async fn send_chat_message(
+    state: &AppState,
+    workspace_id: &str,
+    session_id: &str,
+    text: &str,
+) -> Result<ChatSnapshot, String> {
+    let ready = match resolve_context(state, workspace_id)? {
+        ChatContext::Ready(ready) => ready,
+        ChatContext::NoServer { workspace_id } => return Ok(unavailable(&workspace_id)),
+    };
+    let client = client_for(&ready)?;
+    client.send_message(session_id, text).await?;
+    load_with_active(
+        &client,
+        workspace_id,
+        &ready.workspace.project_path,
+        Some(session_id.to_string()),
+    )
+    .await
+}
+
+pub fn parse_permission_decision(raw: &str) -> Result<PermissionDecision, String> {
+    match raw.trim() {
+        "once" => Ok(PermissionDecision::Once),
+        "always" => Ok(PermissionDecision::Always),
+        "reject" => Ok(PermissionDecision::Reject),
+        other => Err(format!("Decisión de permiso desconocida: '{other}'")),
+    }
+}
+
+/// Responde un permiso y recarga el estado de la sesión.
+pub async fn reply_chat_permission(
+    state: &AppState,
+    workspace_id: &str,
+    session_id: &str,
+    request_id: &str,
+    decision: &str,
+    note: Option<&str>,
+) -> Result<ChatSnapshot, String> {
+    let decision = parse_permission_decision(decision)?;
+    let ready = match resolve_context(state, workspace_id)? {
+        ChatContext::Ready(ready) => ready,
+        ChatContext::NoServer { workspace_id } => return Ok(unavailable(&workspace_id)),
+    };
+    let client = client_for(&ready)?;
+    client
+        .reply_permission(session_id, request_id, decision, note)
+        .await?;
+    load_with_active(
+        &client,
+        workspace_id,
+        &ready.workspace.project_path,
+        Some(session_id.to_string()),
+    )
+    .await
+}
+
+/// Convierte la respuesta JSON opcional del formulario en claves del dominio.
+pub fn parse_form_answer_json(raw: &str) -> Result<FormAnswer, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(FormAnswer::new());
+    }
+    let value: Value = serde_json::from_str(trimmed)
+        .map_err(|error| format!("La respuesta del formulario no es JSON válido: {error}"))?;
+    let Value::Object(map) = value else {
+        return Err(
+            "La respuesta del formulario debe ser un objeto JSON { \"campo\": valor }.".into(),
+        );
+    };
+    let mut answer = FormAnswer::new();
+    for (key, value) in map {
+        let converted = match value {
+            Value::String(text) => FormValue::String(text),
+            Value::Number(number) => FormValue::Number(
+                number
+                    .as_f64()
+                    .ok_or_else(|| format!("El valor de '{key}' no es un número válido"))?,
+            ),
+            Value::Bool(flag) => FormValue::Bool(flag),
+            Value::Array(items) => {
+                let mut values = Vec::with_capacity(items.len());
+                for item in items {
+                    match item {
+                        Value::String(text) => values.push(text),
+                        _ => {
+                            return Err(format!("El campo '{key}' debe ser una lista de textos"));
+                        }
+                    }
+                }
+                FormValue::Strings(values)
+            }
+            Value::Null => continue,
+            _ => {
+                return Err(format!(
+                    "El campo '{key}' debe ser texto, número, booleano o lista de textos"
+                ));
+            }
+        };
+        answer.insert(key, converted);
+    }
+    Ok(answer)
+}
+
+fn merge_form_answer(form: &AgentForm, overrides: FormAnswer) -> Result<FormAnswer, String> {
+    let mut answer = default_form_answer(form);
+    for (key, value) in overrides {
+        answer.insert(key, value);
+    }
+    if !is_form_answer_complete(form, &answer) {
+        let labels = visible_form_fields(form, &answer)
+            .into_iter()
+            .filter(|field| field.required)
+            .map(form_field_label)
+            .collect::<Vec<_>>();
+        if labels.is_empty() {
+            return Err("Faltan campos obligatorios en el formulario.".into());
+        }
+        return Err(format!(
+            "Faltan campos obligatorios en el formulario: {}",
+            labels.join(", ")
+        ));
+    }
+    Ok(answer)
+}
+
+/// Responde un formulario pendiente combinando sus valores por defecto con el
+/// JSON opcional indicado por el usuario.
+pub async fn reply_chat_form(
+    state: &AppState,
+    workspace_id: &str,
+    session_id: &str,
+    form_id: &str,
+    answer_json: &str,
+) -> Result<ChatSnapshot, String> {
+    let overrides = parse_form_answer_json(answer_json)?;
+    let ready = match resolve_context(state, workspace_id)? {
+        ChatContext::Ready(ready) => ready,
+        ChatContext::NoServer { workspace_id } => return Ok(unavailable(&workspace_id)),
+    };
+    let client = client_for(&ready)?;
+    let forms = client.list_forms(session_id).await?;
+    let form = forms
+        .iter()
+        .find(|form| form.id == form_id)
+        .ok_or_else(|| "El formulario ya no está pendiente.".to_string())?;
+    let answer = merge_form_answer(form, overrides)?;
+    client.reply_form(session_id, form_id, &answer).await?;
+    load_with_active(
+        &client,
+        workspace_id,
+        &ready.workspace.project_path,
+        Some(session_id.to_string()),
+    )
+    .await
+}
+
+/// Cancela un formulario pendiente y recarga el estado de la sesión.
+pub async fn cancel_chat_form(
+    state: &AppState,
+    workspace_id: &str,
+    session_id: &str,
+    form_id: &str,
+) -> Result<ChatSnapshot, String> {
+    let ready = match resolve_context(state, workspace_id)? {
+        ChatContext::Ready(ready) => ready,
+        ChatContext::NoServer { workspace_id } => return Ok(unavailable(&workspace_id)),
+    };
+    let client = client_for(&ready)?;
+    client
+        .cancel_form(session_id, form_id, Some("cancelado por el usuario"))
+        .await?;
+    load_with_active(
+        &client,
+        workspace_id,
+        &ready.workspace.project_path,
+        Some(session_id.to_string()),
+    )
+    .await
+}
+
+pub fn session_items(sessions: &[SessionSummary]) -> Vec<ChatSessionItem> {
+    sessions
+        .iter()
+        .map(|session| {
+            let mut detail = session
+                .profile
+                .as_ref()
+                .map(|profile| format!("Perfil: {}", profile.name))
+                .unwrap_or_else(|| "Sin perfil".to_string());
+            if session.archived {
+                detail.push_str(" · archivada");
+            }
+            ChatSessionItem {
+                id: session.id.as_str().into(),
+                title: session.title.as_str().into(),
+                detail: detail.into(),
+            }
+        })
+        .collect()
+}
+
+fn tool_status_label(status: &crate::core::domain::chat::ToolStatus) -> &'static str {
+    match status {
+        crate::core::domain::chat::ToolStatus::Running => "en curso",
+        crate::core::domain::chat::ToolStatus::Completed => "ok",
+        crate::core::domain::chat::ToolStatus::Error => "error",
+    }
+}
+
+pub fn message_items(messages: &[ChatMessage]) -> Vec<ChatMessageItem> {
+    messages
+        .iter()
+        .map(|message| {
+            let (role, author) = match message.role {
+                ChatRole::User => ("user", "Tú"),
+                ChatRole::Assistant => ("assistant", "Asistente"),
+            };
+            let mut detail_lines = Vec::new();
+            if !message.reasoning.trim().is_empty() {
+                detail_lines.push(format!("Razonamiento: {}", message.reasoning.trim()));
+            }
+            if !message.tools.is_empty() {
+                let tools = message
+                    .tools
+                    .iter()
+                    .map(|tool| {
+                        let state = tool_status_label(&tool.status);
+                        if tool.detail.trim().is_empty() {
+                            format!("{} ({state})", tool.name)
+                        } else {
+                            format!("{}: {} ({state})", tool.name, tool.detail.trim())
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                detail_lines.push(format!("Herramientas: {tools}"));
+            }
+            ChatMessageItem {
+                id: message.id.as_str().into(),
+                role: role.into(),
+                author: author.into(),
+                text: message.text.as_str().into(),
+                detail: detail_lines.join("\n").into(),
+            }
+        })
+        .collect()
+}
+
+pub fn permission_items(requests: &[PermissionRequest]) -> Vec<ChatPermissionItem> {
+    requests
+        .iter()
+        .map(|request| {
+            let mut lines = Vec::new();
+            if let Some(message) = permission_message(request) {
+                lines.push(message);
+            }
+            let resources = permission_resources(request);
+            if !resources.is_empty() {
+                lines.push(resources.join(", "));
+            }
+            ChatPermissionItem {
+                id: request.id.as_str().into(),
+                title: permission_title(request).into(),
+                detail: lines.join("\n").into(),
+            }
+        })
+        .collect()
+}
+
+fn options_text(options: &[crate::core::domain::chat::FormOption]) -> String {
+    options
+        .iter()
+        .map(|option| format!("{}={}", option.value, option.label))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+pub fn form_items(forms: &[AgentForm]) -> Vec<ChatFormItem> {
+    forms
+        .iter()
+        .map(|form| {
+            let defaults = default_form_answer(form);
+            let mut lines = Vec::new();
+            for field in visible_form_fields(form, &defaults) {
+                let required = if field.required { " *" } else { "" };
+                let kind = match &field.kind {
+                    FormFieldKind::String { options, .. } if !options.is_empty() => {
+                        format!("opciones: {}", options_text(options))
+                    }
+                    FormFieldKind::String { .. } => "texto".to_string(),
+                    FormFieldKind::Number { integer, .. } => {
+                        if *integer {
+                            "entero".into()
+                        } else {
+                            "número".into()
+                        }
+                    }
+                    FormFieldKind::Boolean { .. } => "sí/no".to_string(),
+                    FormFieldKind::Multiselect { options, .. } => {
+                        format!("múltiple: {}", options_text(options))
+                    }
+                    FormFieldKind::External { url } => format!("enlace: {url}"),
+                };
+                lines.push(format!(
+                    "- {}{} ({kind})",
+                    form_field_label(field),
+                    required
+                ));
+            }
+            if lines.is_empty() {
+                lines.push("Sin campos visibles.".into());
+            }
+            ChatFormItem {
+                id: form.id.as_str().into(),
+                title: form.title.as_str().into(),
+                detail: lines.join("\n").into(),
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::domain::chat::{
+        ChatRole, FormConditionValue, FormField, FormWhen, FormWhenOp, PermissionSource,
+        ToolActivity, ToolStatus,
+    };
+
+    #[test]
+    fn parsea_respuestas_json_del_formulario() {
+        assert!(parse_form_answer_json("  ").unwrap().is_empty());
+        let answer = parse_form_answer_json(
+            r#"{ "entorno": "prod", "puerto": 3000, "acepto": true, "tags": ["a", "b"] }"#,
+        )
+        .unwrap();
+        assert_eq!(answer["entorno"], FormValue::String("prod".into()));
+        assert_eq!(answer["puerto"], FormValue::Number(3000.0));
+        assert_eq!(answer["acepto"], FormValue::Bool(true));
+        assert_eq!(
+            answer["tags"],
+            FormValue::Strings(vec!["a".into(), "b".into()])
+        );
+        assert!(parse_form_answer_json("[]").is_err());
+        assert!(parse_form_answer_json(r#"{"x": {"a": 1}}"#).is_err());
+        assert!(parse_form_answer_json(r#"{"x": [1]}"#).is_err());
+        assert!(parse_form_answer_json("{").is_err());
+    }
+
+    fn form_with_required(required: bool, default: Option<&str>) -> AgentForm {
+        AgentForm {
+            id: "f1".into(),
+            session_id: "s1".into(),
+            title: "Elige".into(),
+            metadata: None,
+            fields: vec![FormField {
+                key: "entorno".into(),
+                title: Some("Entorno".into()),
+                description: None,
+                required,
+                hidden: false,
+                when: Vec::new(),
+                kind: FormFieldKind::String {
+                    format: None,
+                    min_length: None,
+                    max_length: None,
+                    pattern: None,
+                    placeholder: None,
+                    options: vec![crate::core::domain::chat::FormOption {
+                        value: "dev".into(),
+                        label: "Desarrollo".into(),
+                        description: None,
+                    }],
+                    default: default.map(str::to_string),
+                    custom: false,
+                },
+            }],
+        }
+    }
+
+    #[test]
+    fn valida_formulario_con_defaults_y_sobrescrituras() {
+        let form = form_with_required(true, Some("dev"));
+        let ok = merge_form_answer(&form, parse_form_answer_json("").unwrap()).unwrap();
+        assert_eq!(ok["entorno"], FormValue::String("dev".into()));
+        let err =
+            merge_form_answer(&form_with_required(true, None), FormAnswer::new()).unwrap_err();
+        assert!(err.contains("Entorno"));
+        let ok = merge_form_answer(
+            &form_with_required(true, None),
+            parse_form_answer_json(r#"{"entorno": "prod"}"#).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(ok["entorno"], FormValue::String("prod".into()));
+    }
+
+    #[test]
+    fn mapea_sesiones_mensajes_permisos_y_formularios_para_slint() {
+        let sessions = vec![SessionSummary {
+            id: "s1".into(),
+            title: "Chat de prueba".into(),
+            created: 1,
+            updated: 2,
+            cost: 0.0,
+            tokens: Default::default(),
+            archived: false,
+            profile: None,
+        }];
+        let items = session_items(&sessions);
+        assert_eq!(items[0].id, "s1");
+        assert_eq!(items[0].title, "Chat de prueba");
+        assert_eq!(items[0].detail, "Sin perfil");
+
+        let messages = vec![
+            ChatMessage {
+                id: "u1".into(),
+                role: ChatRole::User,
+                text: "hola".into(),
+                reasoning: String::new(),
+                tools: Vec::new(),
+                model: None,
+                agent: None,
+                created: 1,
+                completed: None,
+            },
+            ChatMessage {
+                id: "a1".into(),
+                role: ChatRole::Assistant,
+                text: "respuesta".into(),
+                reasoning: "pensado".into(),
+                tools: vec![ToolActivity {
+                    id: "t1".into(),
+                    name: "bash".into(),
+                    status: ToolStatus::Completed,
+                    detail: "ls".into(),
+                    todos: None,
+                    code: None,
+                    result: None,
+                    calls: None,
+                    truncated: None,
+                }],
+                model: None,
+                agent: None,
+                created: 2,
+                completed: Some(3),
+            },
+        ];
+        let items = message_items(&messages);
+        assert_eq!(items[0].role, "user");
+        assert_eq!(items[0].author, "Tú");
+        assert_eq!(items[1].author, "Asistente");
+        assert!(items[1].detail.contains("pensado"));
+        assert!(items[1].detail.contains("bash: ls"));
+
+        let permissions = vec![PermissionRequest {
+            id: "p1".into(),
+            session_id: "s1".into(),
+            action: "bash".into(),
+            resources: vec!["ls".into()],
+            save: None,
+            message: Some("Listar".into()),
+            metadata: None,
+            source: Some(PermissionSource {
+                kind: "tool".into(),
+                message_id: "m1".into(),
+                id: "t1".into(),
+            }),
+        }];
+        let items = permission_items(&permissions);
+        assert_eq!(items[0].title, "Ejecutar un comando");
+        assert!(items[0].detail.contains("Listar"));
+        assert!(items[0].detail.contains("ls"));
+
+        let hidden = FormField {
+            key: "extra".into(),
+            title: Some("Extra".into()),
+            description: None,
+            required: false,
+            hidden: false,
+            when: vec![FormWhen {
+                key: "entorno".into(),
+                op: FormWhenOp::Eq,
+                value: FormConditionValue::String("prod".into()),
+            }],
+            kind: FormFieldKind::Boolean { default: None },
+        };
+        let mut form = form_with_required(true, None);
+        form.fields.push(hidden);
+        let items = form_items(&[form]);
+        assert_eq!(items[0].title, "Elige");
+        assert!(items[0].detail.contains("Entorno *"));
+        assert!(items[0].detail.contains("dev=Desarrollo"));
+        assert!(!items[0].detail.contains("Extra"));
+    }
+}

@@ -102,6 +102,32 @@ export struct PullRequestCheckItem {
     url: string,
 }
 
+export struct ChatSessionItem {
+    id: string,
+    title: string,
+    detail: string,
+}
+
+export struct ChatMessageItem {
+    id: string,
+    role: string,
+    author: string,
+    text: string,
+    detail: string,
+}
+
+export struct ChatPermissionItem {
+    id: string,
+    title: string,
+    detail: string,
+}
+
+export struct ChatFormItem {
+    id: string,
+    title: string,
+    detail: string,
+}
+
 component PrimaryButton inherits Rectangle {
     in property <string> label;
     in property <bool> enabled: true;
@@ -293,6 +319,10 @@ export component AppWindow inherits Window {
     in property <[DiffLineItem]> changes-diff-lines;
     in property <[CommitItem]> changes-commits;
     in property <[PullRequestCheckItem]> pr-checks;
+    in property <[ChatSessionItem]> chat-sessions;
+    in property <[ChatMessageItem]> chat-messages;
+    in property <[ChatPermissionItem]> chat-permissions;
+    in property <[ChatFormItem]> chat-forms;
     in-out property <string> changes-summary: "";
     in-out property <string> changes-totals: "";
     in-out property <string> changes-workspace-path: "";
@@ -313,6 +343,10 @@ export component AppWindow inherits Window {
     in-out property <string> gh-pr-body: "";
     in-out property <string> gh-pr-result: "";
     in-out property <string> gh-checks-summary: "";
+    in-out property <string> chat-selected-session: "";
+    in-out property <string> chat-input: "";
+    in-out property <string> chat-form-answer: "";
+    in-out property <string> chat-status: "";
     in property <bool> notice-visible: false;
     in property <string> notice-text: "";
     in property <bool> notice-is-error: false;
@@ -365,6 +399,14 @@ export component AppWindow inherits Window {
     callback load-pr-checks();
     callback draft-pr();
     callback create-pr();
+    callback open-chat();
+    callback refresh-chat();
+    callback select-chat-session(string);
+    callback new-chat-session();
+    callback send-chat-message();
+    callback chat-permission-decision(string, string);
+    callback chat-form-reply(string);
+    callback chat-form-cancel(string);
 
     property <WorkspaceItem> selected: root.selected-index >= 0 && root.selected-index < root.workspaces.length
         ? root.workspaces[root.selected-index]
@@ -374,12 +416,8 @@ export component AppWindow inherits Window {
         ? root.repos[root.selected-repo-index]
         : { id: "", name: "", detail: "", profile: "" };
 
-    property <string> placeholder-title: root.active-tab == "chat"
-        ? "Chat aún no conectado"
-        : "Preview aún no conectado";
-    property <string> placeholder-detail: root.active-tab == "chat"
-        ? "La lista de sesiones y el chat llegarán en una tarea posterior (W3)."
-        : "La vista previa y su proxy llegarán en una tarea posterior (W8).";
+    property <string> placeholder-title: "Preview aún no conectado";
+    property <string> placeholder-detail: "La vista previa y su proxy llegarán en una tarea posterior (W8).";
 
     HorizontalLayout {
         spacing: 0px;
@@ -1242,7 +1280,10 @@ export component AppWindow inherits Window {
                             width: 78px;
                             label: "Chat";
                             active: root.active-tab == "chat";
-                            clicked => { root.active-tab = "chat"; }
+                            clicked => {
+                                root.active-tab = "chat";
+                                root.open-chat();
+                            }
                         }
                         ModeButton {
                             width: 90px;
@@ -1695,6 +1736,361 @@ export component AppWindow inherits Window {
                                         color: #9fe6c1;
                                         font-size: 12px;
                                         wrap: word-wrap;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Chat básico: sesiones, historial y solicitudes pendientes.
+                    if !root.settings-visible && root.active-tab == "chat" && root.selected-index < 0 : Rectangle {
+                        border-radius: 12px;
+                        background: Theme.panel;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        VerticalLayout {
+                            padding: 28px;
+                            spacing: 8px;
+                            alignment: center;
+                            Text {
+                                text: "Sin workspace seleccionado";
+                                color: Theme.text-strong;
+                                font-size: 16px;
+                                font-weight: 600;
+                                horizontal-alignment: center;
+                            }
+                            Text {
+                                text: "Elige un workspace en la barra lateral para listar sus sesiones y conversar.";
+                                color: Theme.placeholder;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                                horizontal-alignment: center;
+                            }
+                        }
+                    }
+
+                    if !root.settings-visible && root.active-tab == "chat" && root.selected-index >= 0 : Rectangle {
+                        border-radius: 12px;
+                        background: Theme.panel;
+                        border-width: 1px;
+                        border-color: Theme.border;
+
+                        VerticalLayout {
+                            padding: 18px;
+                            spacing: 10px;
+                            alignment: start;
+
+                            HorizontalLayout {
+                                height: 30px;
+                                spacing: 8px;
+                                Text {
+                                    text: "Chat · " + root.selected.name;
+                                    color: Theme.text-strong;
+                                    font-size: 16px;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
+                                GhostButton {
+                                    width: 106px;
+                                    height: 28px;
+                                    label: "Actualizar";
+                                    clicked => { root.refresh-chat(); }
+                                }
+                                PrimaryButton {
+                                    width: 132px;
+                                    height: 28px;
+                                    label: "Nueva sesión";
+                                    enabled: root.chat-status == "";
+                                    clicked => { root.new-chat-session(); }
+                                }
+                            }
+                            if root.chat-status != "" : Text {
+                                text: root.chat-status;
+                                color: Theme.placeholder;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                            if root.chat-status == "" : HorizontalLayout {
+                                spacing: 12px;
+                                alignment: start;
+
+                                Rectangle {
+                                    width: 250px;
+                                    height: 520px;
+                                    border-radius: 8px;
+                                    background: #0f141a;
+                                    border-width: 1px;
+                                    border-color: #232b35;
+                                    VerticalLayout {
+                                        padding: 8px;
+                                        spacing: 6px;
+                                        Text {
+                                            text: "Sesiones";
+                                            color: Theme.text-muted;
+                                            font-size: 12px;
+                                            font-weight: 600;
+                                        }
+                                        if root.chat-sessions.length == 0 : Text {
+                                            text: "No hay sesiones todavía.";
+                                            color: Theme.placeholder;
+                                            font-size: 11px;
+                                            wrap: word-wrap;
+                                        }
+                                        if root.chat-sessions.length > 0 : ScrollView {
+                                            height: 460px;
+                                            VerticalLayout {
+                                                spacing: 4px;
+                                                for s in root.chat-sessions : Rectangle {
+                                                    height: 46px;
+                                                    border-radius: 7px;
+                                                    background: s.id == root.chat-selected-session ? #1a2530 : (chat-session-ta.has-hover ? #151b22 : transparent);
+                                                    border-width: 1px;
+                                                    border-color: s.id == root.chat-selected-session ? #2c3f35 : transparent;
+                                                    chat-session-ta := TouchArea {
+                                                        clicked => { root.select-chat-session(s.id); }
+                                                    }
+                                                    VerticalLayout {
+                                                        padding-left: 8px;
+                                                        padding-right: 8px;
+                                                        alignment: center;
+                                                        spacing: 1px;
+                                                        Text {
+                                                            text: s.title;
+                                                            color: Theme.text;
+                                                            font-size: 12px;
+                                                            font-weight: 600;
+                                                            overflow: elide;
+                                                        }
+                                                        Text {
+                                                            text: s.detail;
+                                                            color: #74808e;
+                                                            font-size: 10px;
+                                                            overflow: elide;
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 8px;
+                                    alignment: start;
+
+                                    if root.chat-selected-session == "" : Rectangle {
+                                        height: 260px;
+                                        background: #0f141a;
+                                        border-radius: 8px;
+                                        border-width: 1px;
+                                        border-color: #232b35;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            spacing: 6px;
+                                            Text {
+                                                text: "Elige o crea una sesión";
+                                                color: Theme.text-strong;
+                                                font-size: 14px;
+                                                font-weight: 600;
+                                                horizontal-alignment: center;
+                                            }
+                                            Text {
+                                                text: "Selecciona una sesión a la izquierda o pulsa «Nueva sesión».";
+                                                color: Theme.placeholder;
+                                                font-size: 11px;
+                                                horizontal-alignment: center;
+                                                wrap: word-wrap;
+                                            }
+                                        }
+                                    }
+                                    if root.chat-selected-session != "" : ScrollView {
+                                        height: 260px;
+                                        VerticalLayout {
+                                            spacing: 6px;
+                                            if root.chat-messages.length == 0 : Text {
+                                                text: "Sin mensajes todavía.";
+                                                color: Theme.placeholder;
+                                                font-size: 12px;
+                                            }
+                                            for m in root.chat-messages : Rectangle {
+                                                height: m.detail == "" ? 58px : 78px;
+                                                border-radius: 8px;
+                                                background: m.role == "user" ? #16212b : #0f141a;
+                                                border-width: 1px;
+                                                border-color: #232b35;
+                                                clip: true;
+                                                VerticalLayout {
+                                                    padding: 8px;
+                                                    spacing: 3px;
+                                                    Text {
+                                                        text: m.author;
+                                                        color: m.role == "user" ? #3ddc97 : #9fb3c8;
+                                                        font-size: 10px;
+                                                        font-weight: 600;
+                                                    }
+                                                    Text {
+                                                        text: m.text;
+                                                        color: Theme.text;
+                                                        font-size: 12px;
+                                                        wrap: word-wrap;
+                                                        overflow: elide;
+                                                    }
+                                                    if m.detail != "" : Text {
+                                                        text: m.detail;
+                                                        color: #74808e;
+                                                        font-size: 10px;
+                                                        wrap: word-wrap;
+                                                        overflow: elide;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    if root.chat-permissions.length > 0 : Rectangle {
+                                        border-radius: 8px;
+                                        background: #1a1510;
+                                        border-width: 1px;
+                                        border-color: #5a3d24;
+                                        VerticalLayout {
+                                            padding: 8px;
+                                            spacing: 4px;
+                                            Text {
+                                                text: "Permisos pendientes";
+                                                color: Theme.text-strong;
+                                                font-size: 12px;
+                                                font-weight: 600;
+                                            }
+                                            for p in root.chat-permissions : Rectangle {
+                                                height: 72px;
+                                                background: transparent;
+                                                VerticalLayout {
+                                                    spacing: 2px;
+                                                    Text {
+                                                        text: p.title;
+                                                        color: Theme.text;
+                                                        font-size: 11px;
+                                                        font-weight: 600;
+                                                        overflow: elide;
+                                                    }
+                                                    Text {
+                                                        text: p.detail;
+                                                        color: Theme.text-muted;
+                                                        font-size: 10px;
+                                                        wrap: word-wrap;
+                                                        overflow: elide;
+                                                    }
+                                                    HorizontalLayout {
+                                                        height: 24px;
+                                                        spacing: 4px;
+                                                        alignment: end;
+                                                        GhostButton {
+                                                            width: 78px;
+                                                            height: 24px;
+                                                            label: "Rechazar";
+                                                            clicked => { root.chat-permission-decision(p.id, "reject"); }
+                                                        }
+                                                        GhostButton {
+                                                            width: 88px;
+                                                            height: 24px;
+                                                            label: "Siempre";
+                                                            clicked => { root.chat-permission-decision(p.id, "always"); }
+                                                        }
+                                                        PrimaryButton {
+                                                            width: 88px;
+                                                            height: 24px;
+                                                            label: "Una vez";
+                                                            clicked => { root.chat-permission-decision(p.id, "once"); }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    if root.chat-forms.length > 0 : Rectangle {
+                                        border-radius: 8px;
+                                        background: #101820;
+                                        border-width: 1px;
+                                        border-color: #26384a;
+                                        VerticalLayout {
+                                            padding: 8px;
+                                            spacing: 4px;
+                                            Text {
+                                                text: "Formularios pendientes";
+                                                color: Theme.text-strong;
+                                                font-size: 12px;
+                                                font-weight: 600;
+                                            }
+                                            for f in root.chat-forms : Rectangle {
+                                                height: 86px;
+                                                background: transparent;
+                                                VerticalLayout {
+                                                    spacing: 2px;
+                                                    Text {
+                                                        text: f.title;
+                                                        color: Theme.text;
+                                                        font-size: 11px;
+                                                        font-weight: 600;
+                                                        overflow: elide;
+                                                    }
+                                                    Text {
+                                                        text: f.detail;
+                                                        color: Theme.text-muted;
+                                                        font-size: 10px;
+                                                        wrap: word-wrap;
+                                                        overflow: elide;
+                                                    }
+                                                    HorizontalLayout {
+                                                        height: 24px;
+                                                        spacing: 4px;
+                                                        alignment: end;
+                                                        GhostButton {
+                                                            width: 82px;
+                                                            height: 24px;
+                                                            label: "Cancelar";
+                                                            clicked => { root.chat-form-cancel(f.id); }
+                                                        }
+                                                        PrimaryButton {
+                                                            width: 96px;
+                                                            height: 24px;
+                                                            label: "Responder";
+                                                            clicked => { root.chat-form-reply(f.id); }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            TextField {
+                                                text <=> root.chat-form-answer;
+                                                placeholder: "Respuesta JSON opcional: {\"campo\": \"valor\"}";
+                                            }
+                                        }
+                                    }
+
+                                    if root.chat-selected-session != "" : Rectangle {
+                                        height: 1px;
+                                        background: Theme.border;
+                                    }
+                                    if root.chat-selected-session != "" : HorizontalLayout {
+                                        height: 76px;
+                                        spacing: 8px;
+                                        alignment: end;
+                                        TextArea {
+                                            horizontal-stretch: 1;
+                                            height: 76px;
+                                            text <=> root.chat-input;
+                                            placeholder: "Escribe un mensaje…";
+                                        }
+                                        PrimaryButton {
+                                            width: 100px;
+                                            height: 34px;
+                                            label: "Enviar";
+                                            enabled: root.chat-input != "";
+                                            clicked => { root.send-chat-message(); }
+                                        }
                                     }
                                 }
                             }
@@ -2287,8 +2683,8 @@ export component AppWindow inherits Window {
                         }
                     }
 
-                    // Pestañas pendientes de conectar (Chat, Preview).
-                    if !root.settings-visible && root.active-tab != "workspace" && root.active-tab != "archivos" && root.active-tab != "cambios" : Rectangle {
+                    // Pestaña pendiente de conectar (Preview).
+                    if !root.settings-visible && root.active-tab == "preview" : Rectangle {
                         border-radius: 12px;
                         background: Theme.panel;
                         border-width: 1px;
