@@ -5,7 +5,7 @@ use opentemplates_ui::app::runtime::AppRuntime;
 use opentemplates_ui::app::view::{resolve_selection, workspace_items};
 #[cfg(test)]
 use opentemplates_ui::core::model::{Bootstrap, Workspace, WorkspaceMode};
-use slint::ComponentHandle;
+use slint::{ComponentHandle, Model as _};
 
 fn main() -> Result<(), slint::PlatformError> {
     let (runtime, startup_error) = match AppRuntime::start() {
@@ -40,12 +40,103 @@ fn main() -> Result<(), slint::PlatformError> {
         };
         let name = app.get_new_name().trim().to_string();
         let folder = app.get_new_folder().trim().to_string();
-        if let Some(bridge) = &create_bridge {
-            bridge.create_workspace(name, folder);
-        } else {
+        let mode = app.get_new_mode().trim().to_string();
+        let Some(bridge) = &create_bridge else {
             show_error_banner(
                 &app,
                 "No se pudo crear el workspace: la aplicación no está disponible",
+            );
+            return;
+        };
+        if mode == "adhoc" {
+            bridge.create_workspace(name, folder);
+        } else {
+            let repo_id = selected_repo_id(&app).unwrap_or_default();
+            bridge.create_repo_workspace(name, repo_id, mode);
+        }
+    });
+
+    let weak = app.as_weak();
+    app.on_select_repo(move |index| {
+        if let Some(app) = weak.upgrade() {
+            app.set_selected_repo_index(index);
+        }
+    });
+
+    let repo_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_add_repo(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let path = app.get_repo_path().to_string();
+        if let Some(bridge) = &repo_bridge {
+            bridge.add_repo(path);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo añadir el repositorio: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let remove_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_remove_repo(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_repo_id(&app) else {
+            show_error_banner(&app, "Selecciona un repositorio");
+            return;
+        };
+        if let Some(bridge) = &remove_bridge {
+            bridge.remove_repo(id);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo quitar el repositorio: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let profile_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_set_repo_profile(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_repo_id(&app) else {
+            show_error_banner(&app, "Selecciona un repositorio");
+            return;
+        };
+        let profile = app.get_repo_profile().trim().to_string();
+        if let Some(bridge) = &profile_bridge {
+            bridge.update_repo_profile(id, Some(profile));
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo actualizar el perfil: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let clear_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_clear_repo_profile(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_repo_id(&app) else {
+            show_error_banner(&app, "Selecciona un repositorio");
+            return;
+        };
+        if let Some(bridge) = &clear_bridge {
+            bridge.update_repo_profile(id, None);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo actualizar el perfil: la aplicación no está disponible",
             );
         }
     });
@@ -75,6 +166,17 @@ fn main() -> Result<(), slint::PlatformError> {
     let result = app.run();
     drop(runtime);
     result
+}
+
+fn selected_repo_id(app: &AppWindow) -> Option<String> {
+    let index = app.get_selected_repo_index();
+    if index < 0 {
+        return None;
+    }
+    let repos = app.get_repos();
+    repos
+        .row_data(index as usize)
+        .map(|repo| repo.id.to_string())
 }
 
 #[cfg(test)]

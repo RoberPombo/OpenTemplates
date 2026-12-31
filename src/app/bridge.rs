@@ -16,10 +16,11 @@ use crate::core::commands::library;
 use crate::core::model::Bootstrap;
 use crate::core::state::AppState;
 
-use super::create::{CreatedWorkspace, create_adhoc_workspace};
+use super::create::{CreatedWorkspace, create_adhoc_workspace, create_repo_workspace};
 use super::notices::{NoticeEvent, NoticeState};
+use super::repos::{add_repo, remove_repo, update_repo_profile};
 use super::runtime::AppRuntime;
-use super::view::{resolve_selection, workspace_items};
+use super::view::{repo_items, resolve_selection, workspace_items};
 
 #[derive(Clone)]
 pub struct UiBridge {
@@ -81,6 +82,78 @@ impl UiBridge {
         );
     }
 
+    /// Crea un workspace principal o worktree a partir de un repositorio.
+    pub fn create_repo_workspace(&self, name: String, repo_id: String, mode: String) {
+        let state = Arc::clone(&self.state);
+        let notices = Arc::clone(&self.notices);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    create_repo_workspace(&state, &name, &repo_id, &mode)
+                })
+                .await
+                .map_err(|err| format!("No se pudo crear el workspace: {err}"))?
+            },
+            move |app, created| {
+                apply_created_workspace_to_window(app, &created, &notices);
+                app.set_new_name("".into());
+                app.set_new_folder("".into());
+            },
+        );
+    }
+
+    /// Añade un repositorio por ruta y refresca listas y avisos.
+    pub fn add_repo(&self, path: String) {
+        let state = Arc::clone(&self.state);
+        let notices = Arc::clone(&self.notices);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || add_repo(&state, &path))
+                    .await
+                    .map_err(|err| format!("No se pudo añadir el repositorio: {err}"))?
+            },
+            move |app, bootstrap| {
+                apply_bootstrap_to_window(app, &bootstrap, &notices);
+                app.set_repo_path("".into());
+            },
+        );
+    }
+
+    /// Quita un repositorio y refresca listas y avisos.
+    pub fn remove_repo(&self, id: String) {
+        let state = Arc::clone(&self.state);
+        let notices = Arc::clone(&self.notices);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || remove_repo(&state, &id))
+                    .await
+                    .map_err(|err| format!("No se pudo quitar el repositorio: {err}"))?
+            },
+            move |app, bootstrap| {
+                apply_bootstrap_to_window(app, &bootstrap, &notices);
+            },
+        );
+    }
+
+    /// Asigna o quita el perfil de un repositorio y refresca listas y avisos.
+    pub fn update_repo_profile(&self, id: String, profile_id: Option<String>) {
+        let state = Arc::clone(&self.state);
+        let notices = Arc::clone(&self.notices);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    update_repo_profile(&state, &id, profile_id.as_deref())
+                })
+                .await
+                .map_err(|err| format!("No se pudo actualizar el perfil: {err}"))?
+            },
+            move |app, bootstrap| {
+                apply_bootstrap_to_window(app, &bootstrap, &notices);
+                app.set_repo_profile("".into());
+            },
+        );
+    }
+
     /// Relanza el bootstrap en Tokio (fuera del hilo de Slint) y actualiza la
     /// lista de workspaces y los avisos cuando termina.
     pub fn refresh(&self) {
@@ -137,7 +210,17 @@ pub fn show_error_banner(window: &AppWindow, message: impl Into<String>) {
 fn apply_bootstrap_to_window(app: &AppWindow, bootstrap: &Bootstrap, notices: &Mutex<NoticeState>) {
     let items = workspace_items(bootstrap);
     let selected = resolve_selection(app.get_selected_index(), items.len());
-    apply_workspaces_to_window(app, bootstrap, items, selected, notices);
+    let repos = repo_items(bootstrap);
+    let selected_repo = resolve_selection(app.get_selected_repo_index(), repos.len());
+    apply_state_to_window(
+        app,
+        bootstrap,
+        items,
+        selected,
+        repos,
+        selected_repo,
+        notices,
+    );
 }
 
 fn apply_created_workspace_to_window(
@@ -147,18 +230,33 @@ fn apply_created_workspace_to_window(
 ) {
     let items = workspace_items(&created.bootstrap);
     let selected = resolve_selection(created.selected_index, items.len());
-    apply_workspaces_to_window(app, &created.bootstrap, items, selected, notices);
+    let repos = repo_items(&created.bootstrap);
+    let selected_repo = resolve_selection(app.get_selected_repo_index(), repos.len());
+    apply_state_to_window(
+        app,
+        &created.bootstrap,
+        items,
+        selected,
+        repos,
+        selected_repo,
+        notices,
+    );
 }
 
-fn apply_workspaces_to_window(
+#[allow(clippy::too_many_arguments)]
+fn apply_state_to_window(
     app: &AppWindow,
     bootstrap: &Bootstrap,
     items: Vec<crate::WorkspaceItem>,
     selected: i32,
+    repos: Vec<crate::RepoItem>,
+    selected_repo: i32,
     notices: &Mutex<NoticeState>,
 ) {
     app.set_workspaces(ModelRc::from(Rc::new(VecModel::from(items))));
     app.set_selected_index(selected);
+    app.set_repos(ModelRc::from(Rc::new(VecModel::from(repos))));
+    app.set_selected_repo_index(selected_repo);
 
     let mut state = lock_notices(notices);
     state.apply(NoticeEvent::Bootstrap {

@@ -11,6 +11,13 @@ export struct WorkspaceItem {
     active: bool,
 }
 
+export struct RepoItem {
+    id: string,
+    name: string,
+    detail: string,
+    profile: string,
+}
+
 component PrimaryButton inherits Rectangle {
     in property <string> label;
     in property <bool> enabled: true;
@@ -61,6 +68,31 @@ component GhostButton inherits Rectangle {
     }
 }
 
+component ModeButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 28px;
+    border-radius: 7px;
+    background: root.active ? #1a2530 : (ta.has-hover ? #151b22 : #11161c);
+    border-width: 1px;
+    border-color: root.active ? #2c3f35 : #232b35;
+
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+
+    Text {
+        text: root.label;
+        color: root.active ? #3ddc97 : #8b97a6;
+        font-size: 12px;
+        font-weight: root.active ? 600 : 400;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
 component TextField inherits Rectangle {
     in-out property <string> text;
     in property <string> placeholder;
@@ -100,16 +132,26 @@ export component AppWindow inherits Window {
     background: #0b0e12;
 
     in property <[WorkspaceItem]> workspaces;
+    in property <[RepoItem]> repos;
     in-out property <int> selected-index: -1;
+    in-out property <int> selected-repo-index: -1;
     in-out property <string> search-text: "";
     in-out property <string> new-name: "";
     in-out property <string> new-folder: "";
+    in-out property <string> new-mode: "adhoc";
+    in-out property <string> repo-path: "";
+    in-out property <string> repo-profile: "";
     in property <bool> notice-visible: false;
     in property <string> notice-text: "";
     in property <bool> notice-is-error: false;
 
     callback select-workspace(int);
     callback create-workspace();
+    callback select-repo(int);
+    callback add-repo();
+    callback remove-repo();
+    callback set-repo-profile();
+    callback clear-repo-profile();
     callback open-settings();
     callback dismiss-notice();
     callback refresh();
@@ -117,6 +159,10 @@ export component AppWindow inherits Window {
     property <WorkspaceItem> selected: root.selected-index >= 0 && root.selected-index < root.workspaces.length
         ? root.workspaces[root.selected-index]
         : { name: "", detail: "", active: false };
+
+    property <RepoItem> selected-repo: root.selected-repo-index >= 0 && root.selected-repo-index < root.repos.length
+        ? root.repos[root.selected-repo-index]
+        : { id: "", name: "", detail: "", profile: "" };
 
     HorizontalLayout {
         spacing: 0px;
@@ -326,29 +372,63 @@ export component AppWindow inherits Window {
                 // Contenido
                 VerticalLayout {
                     padding: 24px;
-                    spacing: 16px;
+                    spacing: 14px;
 
-                    if root.selected-index < 0 : Rectangle {
+                    // Alta de workspace: adhoc por carpeta o desde el repo seleccionado.
+                    Rectangle {
                         border-radius: 12px;
                         background: #11161c;
                         border-width: 1px;
                         border-color: #232b35;
 
                         VerticalLayout {
-                            padding: 24px;
-                            spacing: 14px;
+                            padding: 18px;
+                            spacing: 10px;
                             alignment: start;
 
                             Text {
-                                text: "Empieza creando un workspace";
+                                text: "Nuevo workspace";
                                 color: #eaf1f8;
-                                font-size: 18px;
+                                font-size: 16px;
                                 font-weight: 600;
                             }
-                            Text {
-                                text: "Un workspace agrupa un repositorio y su contexto de opencode.";
-                                color: #8b97a6;
-                                font-size: 13px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                height: 30px;
+                                Text {
+                                    text: "Modo:";
+                                    color: #8b97a6;
+                                    font-size: 12px;
+                                    vertical-alignment: center;
+                                }
+                                ModeButton {
+                                    width: 82px;
+                                    label: "Ad-hoc";
+                                    active: root.new-mode == "adhoc";
+                                    clicked => { root.new-mode = "adhoc"; }
+                                }
+                                ModeButton {
+                                    width: 96px;
+                                    label: "Principal";
+                                    active: root.new-mode == "principal";
+                                    clicked => { root.new-mode = "principal"; }
+                                }
+                                ModeButton {
+                                    width: 96px;
+                                    label: "Worktree";
+                                    active: root.new-mode == "worktree";
+                                    clicked => { root.new-mode = "worktree"; }
+                                }
+                                Text {
+                                    text: root.new-mode == "adhoc"
+                                        ? "Usa la carpeta indicada."
+                                        : "Usa el repositorio seleccionado abajo.";
+                                    color: #74808e;
+                                    font-size: 11px;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
                             }
                             HorizontalLayout {
                                 spacing: 8px;
@@ -362,15 +442,121 @@ export component AppWindow inherits Window {
                                 TextField {
                                     horizontal-stretch: 2;
                                     text <=> root.new-folder;
-                                    placeholder: "Carpeta del proyecto";
+                                    placeholder: "Carpeta del proyecto (solo ad-hoc)";
                                     accepted => { root.create-workspace(); }
                                 }
                                 PrimaryButton {
                                     label: "Crear workspace";
                                     clicked => { root.create-workspace(); }
                                 }
+                            }
+                        }
+                    }
+
+                    // Repositorios registrados.
+                    Rectangle {
+                        border-radius: 12px;
+                        background: #11161c;
+                        border-width: 1px;
+                        border-color: #232b35;
+
+                        VerticalLayout {
+                            padding: 18px;
+                            spacing: 10px;
+                            alignment: start;
+
+                            Text {
+                                text: "Repositorios";
+                                color: #eaf1f8;
+                                font-size: 16px;
+                                font-weight: 600;
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                height: 34px;
+                                TextField {
+                                    horizontal-stretch: 1;
+                                    text <=> root.repo-path;
+                                    placeholder: "Ruta del repositorio (admite ~)";
+                                    accepted => { root.add-repo(); }
+                                }
+                                PrimaryButton {
+                                    label: "Añadir repo";
+                                    clicked => { root.add-repo(); }
+                                }
+                            }
+                            if root.repos.length == 0 : Rectangle {
+                                height: 32px;
+                                background: transparent;
+                                Text {
+                                    text: "Sin repositorios registrados";
+                                    color: #74808e;
+                                    font-size: 12px;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            if root.repos.length > 0 : Rectangle {
+                                height: 140px;
+                                clip: true;
+                                background: transparent;
+                                VerticalLayout {
+                                    spacing: 4px;
+                                    for r[idx] in root.repos : Rectangle {
+                                        height: 44px;
+                                        border-radius: 8px;
+                                        background: idx == root.selected-repo-index ? #1a2530 : (repo-ta.has-hover ? #151b22 : transparent);
+                                        border-width: 1px;
+                                        border-color: idx == root.selected-repo-index ? #2c3f35 : transparent;
+
+                                        repo-ta := TouchArea {
+                                            clicked => { root.select-repo(idx); }
+                                        }
+
+                                        VerticalLayout {
+                                            padding-left: 10px;
+                                            padding-right: 10px;
+                                            alignment: center;
+                                            spacing: 1px;
+                                            Text {
+                                                text: r.name + (idx == root.selected-repo-index ? " · seleccionado" : "");
+                                                color: #e7edf4;
+                                                font-size: 13px;
+                                                font-weight: 600;
+                                                overflow: elide;
+                                            }
+                                            Text {
+                                                text: r.detail;
+                                                color: #74808e;
+                                                font-size: 11px;
+                                                overflow: elide;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                height: 34px;
+                                TextField {
+                                    horizontal-stretch: 1;
+                                    text <=> root.repo-profile;
+                                    placeholder: "Id del perfil del repo";
+                                    accepted => { root.set-repo-profile(); }
+                                }
                                 GhostButton {
-                                    label: "Abrir carpeta";
+                                    label: "Asignar perfil";
+                                    enabled: root.selected-repo-index >= 0;
+                                    clicked => { root.set-repo-profile(); }
+                                }
+                                GhostButton {
+                                    label: "Quitar perfil";
+                                    enabled: root.selected-repo-index >= 0;
+                                    clicked => { root.clear-repo-profile(); }
+                                }
+                                GhostButton {
+                                    label: "Quitar repo";
+                                    enabled: root.selected-repo-index >= 0;
+                                    clicked => { root.remove-repo(); }
                                 }
                             }
                         }
@@ -383,14 +569,14 @@ export component AppWindow inherits Window {
                         border-color: #232b35;
 
                         VerticalLayout {
-                            padding: 24px;
-                            spacing: 10px;
+                            padding: 18px;
+                            spacing: 8px;
                             alignment: start;
 
                             Text {
                                 text: root.selected.name;
                                 color: #eaf1f8;
-                                font-size: 18px;
+                                font-size: 16px;
                                 font-weight: 600;
                             }
                             Text {

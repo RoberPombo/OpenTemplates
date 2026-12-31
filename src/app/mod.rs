@@ -3,5 +3,6 @@
 pub mod bridge;
 pub mod create;
 pub mod notices;
+pub mod repos;
 pub mod runtime;
 pub mod view;

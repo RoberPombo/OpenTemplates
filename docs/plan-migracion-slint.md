@@ -38,7 +38,7 @@ vistas complejas (W). La app React/Tauri original (`../OpenConfApp`) no se toca.
     en modo `adhoc` (ruta canónica), refrescar lista y seleccionar el nuevo.
   - Validar entrada vacía/carpeta inválida; test del flujo con data dir temporal.
 
-- [ ] **T4 — Repos: alta, listado y borrado**
+- [x] **T4 — Repos: alta, listado y borrado**
   - UI de repositorios con `list_repos`, `add_repo`, `remove_repo`,
     `update_repo_profile`; tests de casos de error.
   - Crear workspace `principal`/`worktree` desde un repo y elegir perfil del repo.

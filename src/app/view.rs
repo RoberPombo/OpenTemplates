@@ -2,8 +2,8 @@
 
 use std::collections::HashSet;
 
-use crate::WorkspaceItem;
-use crate::core::model::{Bootstrap, Workspace, WorkspaceMode};
+use crate::core::model::{Bootstrap, ProfileManifest, Repo, Workspace, WorkspaceMode};
+use crate::{RepoItem, WorkspaceItem};
 
 fn mode_label(mode: WorkspaceMode) -> &'static str {
     match mode {
@@ -51,6 +51,34 @@ pub fn workspace_items(bootstrap: &Bootstrap) -> Vec<WorkspaceItem> {
         .workspaces
         .iter()
         .map(|workspace| workspace_item(workspace, &running))
+        .collect()
+}
+
+pub fn repo_item(repo: &Repo, profiles: &[ProfileManifest]) -> RepoItem {
+    let profile = repo
+        .profile_id
+        .as_deref()
+        .map(|id| {
+            profiles
+                .iter()
+                .find(|profile| profile.id == id)
+                .map(|profile| profile.name.as_str())
+                .unwrap_or(id)
+        })
+        .unwrap_or("sin perfil");
+    RepoItem {
+        id: repo.id.as_str().into(),
+        name: repo.name.as_str().into(),
+        detail: format!("{} · perfil: {}", repo.path, profile).into(),
+        profile: profile.into(),
+    }
+}
+
+pub fn repo_items(bootstrap: &Bootstrap) -> Vec<RepoItem> {
+    bootstrap
+        .repos
+        .iter()
+        .map(|repo| repo_item(repo, &bootstrap.profiles))
         .collect()
 }
 
