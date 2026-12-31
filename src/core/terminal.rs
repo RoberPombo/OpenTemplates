@@ -220,7 +220,8 @@ pub struct PtySession {
 }
 
 impl PtySession {
-    /// Abre una shell en `cwd` con el `$SHELL` del usuario (o `/bin/sh`).
+    /// Abre una shell en `cwd` con la shell por defecto del sistema
+    /// (`$SHELL`/`/bin/sh` en Unix, `%COMSPEC%`/`cmd.exe` en Windows).
     pub fn spawn(
         cwd: &Path,
         rows: u16,
@@ -443,6 +444,7 @@ impl Drop for PtySession {
     }
 }
 
+#[cfg(not(windows))]
 fn default_shell() -> String {
     if let Ok(shell) = std::env::var("SHELL") {
         let shell = shell.trim();
@@ -451,6 +453,17 @@ fn default_shell() -> String {
         }
     }
     "/bin/sh".to_string()
+}
+
+#[cfg(windows)]
+fn default_shell() -> String {
+    if let Ok(shell) = std::env::var("COMSPEC") {
+        let shell = shell.trim();
+        if !shell.is_empty() && Path::new(shell).is_file() {
+            return shell.to_string();
+        }
+    }
+    "cmd.exe".to_string()
 }
 
 fn lock_child(child: &Mutex<Box<dyn Child + Send + Sync>>) -> std::sync::MutexGuard<'_, Box<dyn Child + Send + Sync>> {
@@ -469,9 +482,12 @@ fn kill_process_group(pid: u32, signal: libc::c_int) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::path::PathBuf;
+    #[cfg(unix)]
     use std::sync::mpsc;
 
+    #[cfg(unix)]
     fn temp_dir(label: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
             "opentemplates-terminal-{label}-{}",

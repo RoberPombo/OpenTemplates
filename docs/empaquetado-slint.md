@@ -39,9 +39,25 @@ este repositorio, y qué metadatos faltan antes de publicar artefactos.
   - P4 (handlers de paleta) reutiliza el mismo diálogo y tickets de
     `session_files` para exportar la sesión JSON/Markdown, sin cambios en el
     empaquetado.
-- **Pendiente**: AppDir de AppImage, `Info.plist`/bundle de macOS, instalador
-  de Windows, workflow de release/updater y pruebas del `.deb` en máquinas
-  limpias (checklist en [`docs/verificacion-manual.md`](verificacion-manual.md)).
+- **Multiplataforma (P6)**:
+  - Dependencias por target en `Cargo.toml`: `libc` solo Unix; `rfd` con
+    `xdg-portal` + `wayland` solo en Linux; `notify-rust` con `z` solo en
+    Linux. En macOS y Windows ambas crates usan `default-features = false` sin
+    features de Linux.
+  - En `src/core/terminal.rs` la shell por defecto es `$SHELL` o `/bin/sh` en
+    Unix y `%COMSPEC%` o `cmd.exe` en Windows; los tests de PTY y sus helpers
+    quedan bajo `cfg(unix)`.
+  - `src/main.rs` usa `windows_subsystem = "windows"` en builds release de
+    Windows (en depuración conserva consola para logs).
+  - `packaging/build-macos.sh` monta `OpenTemplates.app` y genera `.dmg` (o
+    `.zip` si falta `hdiutil`); `packaging/build-windows.ps1` + plantilla NSIS
+    `packaging/windows/installer.nsi` generan el instalador `.exe` (o `.zip`
+    portable de respaldo si falta `makensis`).
+- **Pendiente**: verificación real de los scripts de macOS/Windows y del `.deb`
+  en máquinas limpias (checklist en
+  [`docs/verificacion-manual.md`](verificacion-manual.md)), firma/notarización
+  y workflow de release/updater (P7). En Linux el artefacto es `.deb`; **no se
+  hace AppImage**.
 - El diálogo «Acerca de» (`Acerca de OpenTemplates` en el encabezado de Ajustes
   y en la paleta con `Ctrl+K`) muestra la versión de la app y `AboutSlint`
   junto al texto de atribución, cubriendo la condición de la licencia Slint
@@ -228,59 +244,68 @@ El workflow de CI (P2) se ejecuta en `ubuntu-latest` para `push` a `main` y
 
 No publica releases, no firma binarios y no toca `../OpenConfApp`.
 
-### AppImage (pendiente, no verificable aquí)
+### Sin AppImage (decisión de la fase 4b)
 
-No hay AppDir ni `appimagetool` en el repo ni en esta máquina, así que queda
-pendiente de verificar. El AppDir mínimo sería:
+En Linux el artefacto es solo el `.deb` de `packaging/build-deb.sh`; no se
+añade AppDir ni `appimagetool` ni se publica AppImage.
 
-```text
-OpenTemplates.AppDir/
-├── AppRun                  # exec usr/bin/opentemplates-ui
-├── opentemplates.desktop   # copia del .desktop
-├── opentemplates.png       # icono 256×256
-└── usr/bin/opentemplates-ui
-```
+## macOS (`packaging/build-macos.sh`)
 
-Empaquetado con `appimagetool OpenTemplates.AppDir OpenTemplates-0.2.4-x86_64.AppImage`
-(herramienta externa, no verificada en esta sesión). Antes de publicar hay que
-probar el AppImage en un entorno limpio y comprobar que encuentra las
-bibliotecas del sistema y el binario `opencode`.
-
-## macOS (pendiente, no verificable aquí)
-
-Solo se puede compilar en macOS (backend `winit` nativo), que no está
-disponible en esta máquina. No hay bundle configurado; el `.app` mínimo sería:
+El script `packaging/build-macos.sh` solo se ejecuta en macOS (el binario se
+compila nativo con el backend `winit` de macOS). Añade `~/.cargo/bin` al
+`PATH`, lee la versión de `Cargo.toml`, ejecuta
+`cargo build --release --offline --locked` y monta:
 
 ```text
-OpenTemplates.app/
+target/dist/OpenTemplates.app/
 └── Contents/
     ├── Info.plist
     ├── MacOS/opentemplates-ui
     └── Resources/AppIcon.icns
 ```
 
-`Info.plist` debe incluir al menos `CFBundleName=OpenTemplates`,
+`Info.plist` incluye `CFBundleName=OpenTemplates`,
 `CFBundleIdentifier=com.alukard.opentemplates`,
-`CFBundleShortVersionString=0.2.4`, `CFBundleExecutable=opentemplates-ui`,
-`CFBundleIconFile=AppIcon` y `NSHighResolutionCapable=true`. El icono
-`packaging/icons/icon.icns` ya está en el repo, pero faltan la configuración
-del bundle y de firma/notarización; sin firma, Gatekeeper
-avisará al abrir el `.app` descargado.
+`CFBundleVersion`/`CFBundleShortVersionString=<version>`,
+`CFBundleExecutable=opentemplates-ui`, `CFBundleIconFile=AppIcon`,
+`CFBundlePackageType=APPL` y `NSHighResolutionCapable=true`. El icono sale de
+`packaging/icons/icon.icns`.
 
-## Windows (pendiente, no verificable aquí)
+Después genera `target/dist/OpenTemplates_<version>_macos_<arch>.dmg` con
+`hdiutil` (`UDZO`). Si `hdiutil` no está disponible, genera el respaldo
+`target/dist/OpenTemplates_<version>_macos_<arch>.zip` con `zip`. `DIST_DIR`
+permite cambiar el directorio de salida.
 
-En Windows (no disponible en esta máquina), `cargo build --release --offline` produce
-`target\release\opentemplates-ui.exe`. El icono
-`packaging/icons/icon.ico` ya está en el repo, pero no hay instalador
-NSIS/WiX. Para empaquetarlo como app de escritorio hará falta:
+No verificado en esta máquina Linux: falta probar el script en macOS real.
+No hay firma ni notarización; sin firma, Gatekeeper avisará al abrir el `.app`
+o el `.dmg` descargado.
 
-- usar ese `.ico` y, si se quiere ocultar la consola, compilar con el
-  atributo de subsistema GUI de Windows (`windows_subsystem = "windows"` en
-  release) o empaquetar con un lanzador que lo oculte;
-- un instalador (NSIS o WiX) con metadatos de fabricante, versión e
-  identificador `com.alukard.opentemplates`.
+## Windows (`packaging/build-windows.ps1` + NSIS)
 
-No hay build ni verificación de Windows en esta sesión.
+El script `packaging/build-windows.ps1` se ejecuta en Windows con PowerShell.
+Añade `%USERPROFILE%\.cargo\bin` al `PATH`, lee la versión de `Cargo.toml`,
+deduce la arquitectura de `PROCESSOR_ARCHITECTURE` (`AMD64`→`x64`,
+`ARM64`→`arm64`) y ejecuta `cargo build --release --offline --locked`.
+
+Prepara una carpeta portable interna en
+`target/dist/OpenTemplates_<version>_windows_<arch>/` con
+`opentemplates-ui.exe`, `LICENSE` y `packaging/windows/AVISO.txt`.
+
+- Si `makensis` está instalado, compila la plantilla
+  `packaging/windows/installer.nsi` con `packaging/icons/icon.ico` y genera el
+  instalador principal `target/dist/OpenTemplates_<version>_windows_<arch>_setup.exe`
+  (instalación por usuario en `%LOCALAPPDATA%\Programs\OpenTemplates`,
+  accesos directos, desinstalador y claves de «Aplicaciones instaladas»).
+- Si `makensis` no está disponible, genera como respaldo
+  `target/dist/OpenTemplates_<version>_windows_<arch>.zip` con
+  `Compress-Archive`.
+
+`-DistDir` o `DIST_DIR` permiten cambiar el directorio de salida. El atributo
+`windows_subsystem = "windows"` en release evita abrir consola.
+
+No verificado en esta máquina Linux: falta probar la compilación, el
+instalador NSIS y el desinstalador en Windows real, idealmente en una máquina
+limpia. No hay firma de código Authenticode.
 
 ## Requisitos de metadatos antes de publicar
 
@@ -299,9 +324,12 @@ No hay build ni verificación de Windows en esta sesión.
 6. ~~Checklist de verificación manual con GUI y `.deb` instalado.~~ Documentada
    en P5 en [`docs/verificacion-manual.md`](verificacion-manual.md); **su
    ejecución real sigue pendiente**.
-7. Prueba en una máquina/VM limpia de Linux (X11 y Wayland), macOS y Windows;
-   también quedan pendientes AppImage, bundle macOS e instalador Windows.
+7. Prueba en una máquina/VM limpia de Linux (X11 y Wayland), macOS y Windows.
+   Los scripts de empaquetado `.deb`, `.dmg`/`.zip` y `.exe` NSIS/`.zip` ya
+   existen (P6), pero solo el `.deb` está verificado en Linux; los de macOS y
+   Windows y las pruebas en máquinas limpias siguen pendientes. AppImage queda
+   descartado por decisión de la fase 4b.
 
-Los puntos 5 (release/updater), 6 (ejecutar la checklist manual) y 7
-(artefactos por plataforma y máquinas limpias) siguen pendientes;
-`../OpenConfApp` permanece intacto.
+Los puntos 5 (release/updater, P7), 6 (ejecutar la checklist manual) y 7
+(verificación de artefactos macOS/Windows y máquinas limpias) siguen
+pendientes; `../OpenConfApp` permanece intacto.

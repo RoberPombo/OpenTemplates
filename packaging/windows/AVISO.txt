@@ -1,0 +1,19 @@
+OpenTemplates (opentemplates-ui)
+=================================
+
+Aplicación de escritorio nativa (Rust + Slint) para gestionar workspaces,
+perfiles y contextos de opencode.
+
+Requisitos en tiempo de ejecución:
+- opencode en PATH, en ~/.opencode/bin o indicado con OPENCODE_BIN.
+- git en PATH (gh es opcional para pull requests).
+
+Datos:
+- La aplicación guarda sus datos en el directorio de datos del usuario bajo
+  com.alukard.opentemplates y migra el legado com.alukard.openconf al arrancar.
+- Este paquete es portable/instalable y no incluye datos de usuario.
+
+Licencia:
+- MIT. Consulta el fichero LICENSE incluido en este directorio.
+
+Copyright (c) 2026 Roberto Pombo Otero.

@@ -201,20 +201,27 @@ conocidas de `docs/paridad-slint.md` y el empaquetado mínimo.
 Decisión: en Linux el artefacto es `.deb` (no se hace AppImage). La retirada de
 Tauri sigue fuera de esta fase.
 
-- [ ] **P6 — Compatibilidad multiplataforma y scripts nativos**
-  - Ajustar `Cargo.toml`/código para compilar en macOS y Windows: dependencias
-    por target (`rfd` Linux con `xdg-portal`+`wayland`; `notify-rust` Linux con
-    `z`; `libc` solo Unix), shell por defecto en Windows (`COMSPEC`/`cmd.exe`),
-    atributo `windows_subsystem` en release, revisar `cfg` de Unix en tests.
-  - Añadir `packaging/build-macos.sh`: compila release offline, monta
-    `OpenTemplates.app` (Info.plist, binario, `AppIcon.icns`) y genera `.dmg`
-    con `hdiutil` si existe (si no, `.zip`).
-  - Añadir `packaging/build-windows.ps1` (+ icono `.ico` y plantilla NSIS si
-    aplica): compila release offline, prepara carpeta portable y genera `.zip`
-    y, si `makensis` está disponible, instalador `.exe`.
-  - Mantener `packaging/build-deb.sh` como artefacto Linux; documentar en
-    `docs/empaquetado-slint.md` y marcar P6 en el plan. Verificar en Linux con
-    `cargo test --offline` y `cargo build --offline`.
+- [x] **P6 — Compatibilidad multiplataforma y scripts nativos**
+  - `Cargo.toml` con dependencias por target: `libc` solo Unix; `rfd` con
+    `xdg-portal` + `wayland` solo en Linux; `notify-rust` con `z` solo en
+    Linux (en macOS/Windows sin features de Linux).
+  - `src/core/terminal.rs` usa `$SHELL`/`/bin/sh` en Unix y
+    `%COMSPEC%`/`cmd.exe` en Windows; helpers y tests de PTY bajo `cfg(unix)`.
+    `src/main.rs` aplica `windows_subsystem = "windows"` en release.
+  - Añadido `packaging/build-macos.sh`: compila release offline, monta
+    `target/dist/OpenTemplates.app` (`Info.plist`, binario, `AppIcon.icns`) y
+    genera `target/dist/OpenTemplates_<version>_macos_<arch>.dmg` con
+    `hdiutil` (o `.zip` si no está disponible).
+  - Añadidos `packaging/build-windows.ps1`, plantilla NSIS
+    `packaging/windows/installer.nsi` y `packaging/windows/AVISO.txt`: compila
+    release offline, prepara carpeta portable interna y genera el instalador
+    `.exe` con `makensis` + `packaging/icons/icon.ico` (o `.zip` con
+    `Compress-Archive` si falta `makensis`).
+  - `packaging/build-deb.sh` se mantiene como artefacto Linux (`.deb`, sin
+    AppImage); `docs/empaquetado-slint.md` actualizado con scripts, artefactos
+    y lo no verificable en Linux. Verificado en Linux con `cargo test --offline`,
+    `cargo build --offline`, `bash -n` de scripts y regeneración del `.deb`;
+    `../OpenConfApp` intacto.
 
 - [ ] **P7 — Workflow de release multiplataforma**
   - Añadir `.github/workflows/release.yml` (workflow_dispatch + tags `v*`) con
