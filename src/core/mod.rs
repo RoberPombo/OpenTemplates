@@ -35,3 +35,4 @@ pub mod server;
 pub mod skill_catalog;
 pub mod state;
 pub mod store;
+pub mod terminal;

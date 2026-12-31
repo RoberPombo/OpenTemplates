@@ -8,6 +8,7 @@ use opentemplates_ui::app::features::FeatureForm;
 use opentemplates_ui::app::profiles::{ProfileForm, SubprofileForm};
 use opentemplates_ui::app::race::RaceForm;
 use opentemplates_ui::app::runtime::AppRuntime;
+use opentemplates_ui::app::terminal as terminal_ui;
 #[cfg(test)]
 use opentemplates_ui::app::view::{resolve_selection, workspace_items};
 #[cfg(test)]
@@ -58,10 +59,16 @@ fn main() -> Result<(), slint::PlatformError> {
                         bridge.load_changes(id.clone(), app.get_changes_diff_staged());
                     }
                     if app.get_active_tab() == "chat" {
-                        bridge.load_chat(id, None);
+                        bridge.load_chat(id.clone(), None);
                     }
                     if app.get_active_tab() == "delegaciones" {
                         bridge.refresh_delegations();
+                    }
+                    if app.get_active_tab() == "terminal" {
+                        match terminal_size_from_window(&app) {
+                            Ok((rows, cols)) => bridge.open_terminal(id.clone(), rows, cols),
+                            Err(error) => show_error_banner(&app, error),
+                        }
                     }
                 }
             }
@@ -1589,7 +1596,140 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
+    let open_terminal_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_open_terminal(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_workspace_id(&app) else {
+            show_error_banner(&app, "Selecciona un workspace");
+            return;
+        };
+        let (rows, cols) = match terminal_size_from_window(&app) {
+            Ok(size) => size,
+            Err(error) => {
+                show_error_banner(&app, error);
+                return;
+            }
+        };
+        if let Some(bridge) = &open_terminal_bridge {
+            bridge.open_terminal(id, rows, cols);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo abrir la terminal: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let restart_terminal_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_restart_terminal(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_workspace_id(&app) else {
+            show_error_banner(&app, "Selecciona un workspace");
+            return;
+        };
+        let (rows, cols) = match terminal_size_from_window(&app) {
+            Ok(size) => size,
+            Err(error) => {
+                show_error_banner(&app, error);
+                return;
+            }
+        };
+        if let Some(bridge) = &restart_terminal_bridge {
+            bridge.restart_terminal(id, rows, cols);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo reiniciar la terminal: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let close_terminal_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_close_terminal(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_workspace_id(&app) else {
+            show_error_banner(&app, "Selecciona un workspace");
+            return;
+        };
+        if let Some(bridge) = &close_terminal_bridge {
+            bridge.close_terminal(&id);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo cerrar la terminal: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let send_terminal_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_terminal_send_input(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_workspace_id(&app) else {
+            show_error_banner(&app, "Selecciona un workspace");
+            return;
+        };
+        let text = app.get_terminal_input().to_string();
+        let mut bytes = text.into_bytes();
+        bytes.push(b'\r');
+        let result = send_terminal_bridge
+            .as_ref()
+            .map(|bridge| bridge.write_terminal_input(&id, &bytes))
+            .unwrap_or_else(|| {
+                Err("No se pudo enviar entrada a la terminal: la aplicación no está disponible"
+                    .to_string())
+            });
+        match result {
+            Ok(()) => app.set_terminal_input("".into()),
+            Err(error) => show_error_banner(&app, error),
+        }
+    });
+
+    let resize_terminal_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_terminal_resize(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_workspace_id(&app) else {
+            show_error_banner(&app, "Selecciona un workspace");
+            return;
+        };
+        let (rows, cols) = match terminal_size_from_window(&app) {
+            Ok(size) => size,
+            Err(error) => {
+                show_error_banner(&app, error);
+                return;
+            }
+        };
+        let result = resize_terminal_bridge
+            .as_ref()
+            .map(|bridge| bridge.resize_terminal(&id, rows, cols))
+            .unwrap_or_else(|| {
+                Err("No se pudo redimensionar la terminal: la aplicación no está disponible".into())
+            });
+        if let Err(error) = result {
+            show_error_banner(&app, error);
+        }
+    });
+
     let result = app.run();
+    if let Some(bridge) = &bridge {
+        bridge.shutdown_terminals();
+    }
+    drop(bridge);
+    drop(app);
     drop(runtime);
     result
 }
@@ -1701,6 +1841,13 @@ fn selected_repo_id(app: &AppWindow) -> Option<String> {
     repos
         .row_data(index as usize)
         .map(|repo| repo.id.to_string())
+}
+
+fn terminal_size_from_window(app: &AppWindow) -> Result<(u16, u16), String> {
+    terminal_ui::parse_terminal_size(
+        app.get_terminal_rows_text().as_str(),
+        app.get_terminal_cols_text().as_str(),
+    )
 }
 
 #[cfg(test)]

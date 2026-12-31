@@ -21,7 +21,8 @@ use crate::core::domain::chat::{
 };
 use crate::core::model::Bootstrap;
 use crate::core::state::AppState;
-use crate::{AppWindow, ChatBlockItem};
+use crate::core::terminal::{PtyEvent, PtySession};
+use crate::{AppWindow, ChatBlockItem, TerminalLineItem, TerminalSpanItem};
 
 use super::changes::{self as changes_ui, ChangesSnapshot, CommitOutcome, DiffView};
 use super::chat::{self as chat_ui, ChatBlockData, ChatSnapshot};
@@ -45,6 +46,7 @@ use super::repos::{add_repo, remove_repo, update_repo_profile};
 use super::runtime::AppRuntime;
 use super::session_files::{ExportOutcome, read_session_path, write_session_path};
 use super::settings::{SettingsForm, load_settings, save_settings};
+use super::terminal as terminal_ui;
 use super::view::{repo_items, resolve_selection, workspace_items};
 
 struct ChatStreamHandle {
@@ -63,6 +65,7 @@ pub struct UiBridge {
     window: Weak<AppWindow>,
     notices: Arc<Mutex<NoticeState>>,
     chat_stream: Arc<Mutex<Option<ChatStreamHandle>>>,
+    terminals: Arc<Mutex<terminal_ui::TerminalManager>>,
 }
 
 impl UiBridge {
@@ -75,6 +78,7 @@ impl UiBridge {
             window: window.as_weak(),
             notices: Arc::new(Mutex::new(NoticeState::default())),
             chat_stream: Arc::new(Mutex::new(None)),
+            terminals: Arc::new(Mutex::new(terminal_ui::TerminalManager::new())),
         };
         bridge.apply_bootstrap(runtime.bootstrap());
         sync_profile_form(window);
@@ -1461,6 +1465,166 @@ impl UiBridge {
         );
     }
 
+    /// Abre la terminal del workspace si no existe ya y pinta su snapshot.
+    pub fn open_terminal(&self, workspace_id: String, rows: u16, cols: u16) {
+        self.open_terminal_with(workspace_id, rows, cols, false);
+    }
+
+    /// Cierra la terminal actual (si existe) y abre una nueva.
+    pub fn restart_terminal(&self, workspace_id: String, rows: u16, cols: u16) {
+        self.open_terminal_with(workspace_id, rows, cols, true);
+    }
+
+    fn open_terminal_with(&self, workspace_id: String, rows: u16, cols: u16, restart: bool) {
+        let (session_id, old_session, must_spawn) = {
+            let mut manager = terminal_ui::lock_terminals(&self.terminals);
+            if restart {
+                let (session_id, old) = manager.begin_restart(&workspace_id, rows, cols);
+                (session_id, old, true)
+            } else {
+                let (session_id, created) = manager.begin_open(&workspace_id, rows, cols);
+                (session_id, None, created)
+            }
+        };
+        let initial = {
+            let manager = terminal_ui::lock_terminals(&self.terminals);
+            manager.snapshot(&workspace_id)
+        };
+        if let Some(app) = self.window.upgrade()
+            && selected_workspace_id(&app).as_deref() == Some(workspace_id.as_str())
+            && app.get_active_tab() == "terminal"
+            && let Some(snapshot) = initial
+        {
+            apply_terminal_snapshot(&app, &snapshot);
+        }
+        if !must_spawn {
+            return;
+        }
+        let state = Arc::clone(&self.state);
+        let terminals_weak = Arc::downgrade(&self.terminals);
+        let window_for_handler = self.window.clone();
+        let session_for_handler = session_id.clone();
+        let manager_for_handler = terminals_weak.clone();
+        let workspace_for_blocking = workspace_id.clone();
+        let workspace_for_result = workspace_id.clone();
+        let session_for_result = session_id.clone();
+        let manager_for_failure = terminals_weak;
+        let window_for_failure = self.window.clone();
+        let future = async move {
+            let result = tokio::task::spawn_blocking(move || -> Result<PtySession, String> {
+                if let Some(mut old) = old_session {
+                    old.close();
+                }
+                let cwd = terminal_ui::workspace_cwd(&state, &workspace_for_blocking)?;
+                PtySession::spawn(&cwd, rows, cols, move |event| {
+                    handle_terminal_event(
+                        &manager_for_handler,
+                        &window_for_handler,
+                        &session_for_handler,
+                        event,
+                    );
+                })
+            })
+            .await
+            .map_err(|err| format!("No se pudo abrir la terminal: {err}"))?;
+            match result {
+                Ok(session) => Ok((workspace_for_result, session_for_result, session)),
+                Err(error) => {
+                    if let Some(manager) = manager_for_failure.upgrade() {
+                        let mut guard = terminal_ui::lock_terminals(&manager);
+                        let _ = guard.fail_open(&workspace_for_result, &session_for_result, &error);
+                    }
+                    schedule_terminal_paint(
+                        manager_for_failure,
+                        window_for_failure,
+                        workspace_for_result.clone(),
+                    );
+                    Err(error)
+                }
+            }
+        };
+        let terminals_for_cb = Arc::clone(&self.terminals);
+        self.spawn(future, move |app, (workspace_id, session_id, session)| {
+            let pid = session.pid();
+            let outcome = {
+                let mut manager = terminal_ui::lock_terminals(&terminals_for_cb);
+                manager.attach(&workspace_id, &session_id, session, pid)
+            };
+            match outcome {
+                Ok(snapshot) => {
+                    if selected_workspace_id(app).as_deref() == Some(workspace_id.as_str())
+                        && app.get_active_tab() == "terminal"
+                    {
+                        apply_terminal_snapshot(app, &snapshot);
+                    }
+                }
+                Err(session) => drop(session),
+            }
+        });
+    }
+
+    /// Cierra la PTY del workspace y limpia el panel de la terminal.
+    pub fn close_terminal(&self, workspace_id: &str) {
+        let (existed, session) = {
+            let mut manager = terminal_ui::lock_terminals(&self.terminals);
+            manager.take_session(workspace_id)
+        };
+        if !existed {
+            self.report_error("No hay terminal abierta para este workspace".into());
+            return;
+        }
+        if let Some(app) = self.window.upgrade()
+            && selected_workspace_id(&app).as_deref() == Some(workspace_id)
+            && app.get_active_tab() == "terminal"
+        {
+            clear_terminal_view(&app);
+        }
+        if let Some(mut session) = session {
+            let handle = self.handle.clone();
+            handle.spawn(async move {
+                let _ = tokio::task::spawn_blocking(move || session.close()).await;
+            });
+        }
+    }
+
+    pub fn write_terminal_input(&self, workspace_id: &str, bytes: &[u8]) -> Result<(), String> {
+        let manager = terminal_ui::lock_terminals(&self.terminals);
+        manager.write_input(workspace_id, bytes)
+    }
+
+    pub fn resize_terminal(&self, workspace_id: &str, rows: u16, cols: u16) -> Result<(), String> {
+        let snapshot = {
+            let mut manager = terminal_ui::lock_terminals(&self.terminals);
+            manager.resize(workspace_id, rows, cols)?
+        };
+        if let Some(app) = self.window.upgrade()
+            && selected_workspace_id(&app).as_deref() == Some(workspace_id)
+        {
+            apply_terminal_snapshot(&app, &snapshot);
+        }
+        Ok(())
+    }
+
+    /// Cierra todas las PTY vivas antes de salir de la aplicación.
+    pub fn shutdown_terminals(&self) {
+        let sessions = {
+            let mut manager = terminal_ui::lock_terminals(&self.terminals);
+            manager.take_all_sessions()
+        };
+        for mut session in sessions {
+            session.close();
+        }
+    }
+
+    fn report_error(&self, message: String) {
+        let Some(app) = self.window.upgrade() else {
+            return;
+        };
+        let mut state = lock_notices(&self.notices);
+        state.apply(NoticeEvent::ActionFailed(message));
+        render_notice(&app, &state);
+    }
+
     /// Lanza una acción en el runtime Tokio. `on_ok` se ejecuta en el hilo de
     /// UI con la ventana viva; los errores se muestran en el banner.
     pub fn spawn<Fut, T, C>(&self, action: Fut, on_ok: C)
@@ -1495,6 +1659,76 @@ pub fn show_error_banner(window: &AppWindow, message: impl Into<String>) {
     let mut state = NoticeState::default();
     state.apply(NoticeEvent::ActionFailed(message.into()));
     render_notice(window, &state);
+}
+
+fn handle_terminal_event(
+    manager: &std::sync::Weak<Mutex<terminal_ui::TerminalManager>>,
+    window: &Weak<AppWindow>,
+    session_id: &str,
+    event: PtyEvent,
+) {
+    let Some(manager) = manager.upgrade() else {
+        return;
+    };
+    let workspace_id = {
+        let mut guard = terminal_ui::lock_terminals(&manager);
+        guard.handle_event(session_id, event)
+    };
+    let Some(workspace_id) = workspace_id else {
+        return;
+    };
+    schedule_terminal_paint(Arc::downgrade(&manager), window.clone(), workspace_id);
+}
+
+fn schedule_terminal_paint(
+    manager: std::sync::Weak<Mutex<terminal_ui::TerminalManager>>,
+    window: Weak<AppWindow>,
+    workspace_id: String,
+) {
+    let _ = slint::invoke_from_event_loop(move || {
+        let Some(app) = window.upgrade() else {
+            return;
+        };
+        let Some(manager) = manager.upgrade() else {
+            return;
+        };
+        let snapshot = {
+            let mut guard = terminal_ui::lock_terminals(&manager);
+            let snapshot = guard.snapshot(&workspace_id);
+            guard.clear_render_pending(&workspace_id);
+            snapshot
+        };
+        let Some(snapshot) = snapshot else {
+            return;
+        };
+        if selected_workspace_id(&app).as_deref() == Some(workspace_id.as_str())
+            && app.get_active_tab() == "terminal"
+        {
+            apply_terminal_snapshot(&app, &snapshot);
+        }
+    });
+}
+
+fn apply_terminal_snapshot(app: &AppWindow, snapshot: &terminal_ui::TerminalSnapshot) {
+    app.set_terminal_status(snapshot.status.as_str().into());
+    app.set_terminal_connected(snapshot.connected());
+    app.set_terminal_lines(ModelRc::from(Rc::new(VecModel::from(
+        snapshot.lines.clone(),
+    ))));
+    app.set_terminal_spans(ModelRc::from(Rc::new(VecModel::from(
+        snapshot.spans.clone(),
+    ))));
+}
+
+fn clear_terminal_view(app: &AppWindow) {
+    app.set_terminal_status("Sin terminal".into());
+    app.set_terminal_connected(false);
+    app.set_terminal_lines(ModelRc::from(Rc::new(VecModel::from(
+        Vec::<TerminalLineItem>::new(),
+    ))));
+    app.set_terminal_spans(ModelRc::from(Rc::new(VecModel::from(
+        Vec::<TerminalSpanItem>::new(),
+    ))));
 }
 
 fn apply_bootstrap_to_window(app: &AppWindow, bootstrap: &Bootstrap, notices: &Mutex<NoticeState>) {

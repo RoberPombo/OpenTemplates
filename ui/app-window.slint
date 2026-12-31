@@ -102,6 +102,17 @@ export struct PullRequestCheckItem {
     url: string,
 }
 
+export struct TerminalLineItem {
+    line: int,
+}
+
+export struct TerminalSpanItem {
+    line: int,
+    text: string,
+    color: color,
+    bold: bool,
+}
+
 export struct ChatSessionItem {
     id: string,
     title: string,
@@ -474,6 +485,13 @@ export component AppWindow inherits Window {
     in-out property <string> repo-profile: "";
     in-out property <string> workspace-log: "";
     in-out property <string> active-tab: "workspace";
+    in property <[TerminalLineItem]> terminal-lines;
+    in property <[TerminalSpanItem]> terminal-spans;
+    in-out property <string> terminal-status: "Sin terminal";
+    in-out property <string> terminal-input: "";
+    in-out property <string> terminal-rows-text: "24";
+    in-out property <string> terminal-cols-text: "100";
+    in-out property <bool> terminal-connected: false;
     in-out property <string> session-file-path: "";
     in-out property <string> session-file-contents: "";
     in-out property <string> session-file-format: "json";
@@ -665,6 +683,11 @@ export component AppWindow inherits Window {
     callback refresh-delegations();
     callback create-delegation();
     callback refresh-races();
+    callback open-terminal();
+    callback restart-terminal();
+    callback close-terminal();
+    callback terminal-send-input();
+    callback terminal-resize();
     callback select-race(int);
     callback create-race();
     callback estimate-race();
@@ -1540,6 +1563,15 @@ export component AppWindow inherits Window {
                             label: "Archivos";
                             active: root.active-tab == "archivos";
                             clicked => { root.active-tab = "archivos"; }
+                        }
+                        ModeButton {
+                            width: 88px;
+                            label: "Terminal";
+                            active: root.active-tab == "terminal";
+                            clicked => {
+                                root.active-tab = "terminal";
+                                root.open-terminal();
+                            }
                         }
                         ModeButton {
                             width: 78px;
@@ -4046,6 +4078,144 @@ export component AppWindow inherits Window {
                                     label: "Crear carrera";
                                     enabled: root.race-prompt != "" && root.race-models != "";
                                     clicked => { root.create-race(); }
+                                }
+                            }
+                        }
+                    }
+
+                    // Dock de terminal del workspace: PTY + emulador vt100.
+                    if !root.settings-visible && root.active-tab == "terminal" : Rectangle {
+                        border-radius: 12px;
+                        background: Theme.panel;
+                        border-width: 1px;
+                        border-color: Theme.border;
+
+                        VerticalLayout {
+                            padding: 14px;
+                            spacing: 10px;
+
+                            HorizontalLayout {
+                                height: 30px;
+                                spacing: 8px;
+                                Text {
+                                    text: "Terminal · " + root.selected.name;
+                                    color: Theme.text-strong;
+                                    font-size: 16px;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
+                                GhostButton {
+                                    width: 100px;
+                                    height: 28px;
+                                    label: "Reiniciar";
+                                    clicked => { root.restart-terminal(); }
+                                }
+                                GhostButton {
+                                    width: 84px;
+                                    height: 28px;
+                                    label: "Cerrar";
+                                    clicked => { root.close-terminal(); }
+                                }
+                            }
+
+                            Text {
+                                text: root.terminal-status;
+                                color: root.terminal-connected ? #9fe6c1 : Theme.text-muted;
+                                font-size: 11px;
+                            }
+
+                            Rectangle {
+                                vertical-stretch: 1;
+                                clip: true;
+                                background: #080b0e;
+                                border-radius: 8px;
+                                border-width: 1px;
+                                border-color: Theme.border;
+
+                                if root.terminal-lines.length == 0 : Text {
+                                    text: "Sin terminal abierta. Selecciona un workspace y pulsa Terminal o Reiniciar.";
+                                    color: #74808e;
+                                    font-size: 12px;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                    wrap: word-wrap;
+                                }
+
+                                if root.terminal-lines.length > 0 : ScrollView {
+                                    VerticalLayout {
+                                        padding: 8px;
+                                        spacing: 0px;
+                                        for line in root.terminal-lines : HorizontalLayout {
+                                            height: 16px;
+                                            spacing: 0px;
+                                            for span in root.terminal-spans : Text {
+                                                visible: span.line == line.line;
+                                                text: span.text;
+                                                color: span.color;
+                                                font-family: "monospace";
+                                                font-size: 12px;
+                                                font-weight: span.bold ? 700 : 400;
+                                                height: 16px;
+                                                vertical-alignment: center;
+                                                wrap: no-wrap;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                height: 34px;
+                                spacing: 8px;
+                                TextField {
+                                    horizontal-stretch: 1;
+                                    text <=> root.terminal-input;
+                                    placeholder: "Escribe y pulsa Enter";
+                                    accepted => { root.terminal-send-input(); }
+                                }
+                                PrimaryButton {
+                                    width: 90px;
+                                    label: "Enviar";
+                                    clicked => { root.terminal-send-input(); }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                height: 32px;
+                                spacing: 8px;
+                                Text {
+                                    text: "Filas";
+                                    color: Theme.text-muted;
+                                    font-size: 12px;
+                                    vertical-alignment: center;
+                                }
+                                TextField {
+                                    width: 64px;
+                                    height: 30px;
+                                    text <=> root.terminal-rows-text;
+                                    placeholder: "24";
+                                    accepted => { root.terminal-resize(); }
+                                }
+                                Text {
+                                    text: "Columnas";
+                                    color: Theme.text-muted;
+                                    font-size: 12px;
+                                    vertical-alignment: center;
+                                }
+                                TextField {
+                                    width: 64px;
+                                    height: 30px;
+                                    text <=> root.terminal-cols-text;
+                                    placeholder: "100";
+                                    accepted => { root.terminal-resize(); }
+                                }
+                                GhostButton {
+                                    width: 130px;
+                                    height: 30px;
+                                    label: "Redimensionar";
+                                    clicked => { root.terminal-resize(); }
                                 }
                             }
                         }
