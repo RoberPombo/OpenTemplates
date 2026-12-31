@@ -1,12 +1,11 @@
+use opentemplates_ui::AppWindow;
 use opentemplates_ui::app::bridge::{UiBridge, show_error_banner};
 use opentemplates_ui::app::runtime::AppRuntime;
 #[cfg(test)]
 use opentemplates_ui::app::view::{resolve_selection, workspace_items};
 #[cfg(test)]
 use opentemplates_ui::core::model::{Bootstrap, Workspace, WorkspaceMode};
-use opentemplates_ui::{AppWindow, WorkspaceItem};
-use slint::{ComponentHandle, Model, ModelRc, VecModel};
-use std::rc::Rc;
+use slint::ComponentHandle;
 
 fn main() -> Result<(), slint::PlatformError> {
     let (runtime, startup_error) = match AppRuntime::start() {
@@ -33,23 +32,21 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
+    let create_bridge = bridge.clone();
     let weak = app.as_weak();
     app.on_create_workspace(move || {
-        if let Some(app) = weak.upgrade() {
-            let name = app.get_new_name().trim().to_string();
-            if name.is_empty() {
-                return;
-            }
-            let mut items: Vec<WorkspaceItem> = app.get_workspaces().iter().collect();
-            items.push(WorkspaceItem {
-                name: name.into(),
-                detail: "nuevo".into(),
-                active: false,
-            });
-            let index = items.len() as i32 - 1;
-            app.set_workspaces(ModelRc::from(Rc::new(VecModel::from(items))));
-            app.set_selected_index(index);
-            app.set_new_name("".into());
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let name = app.get_new_name().trim().to_string();
+        let folder = app.get_new_folder().trim().to_string();
+        if let Some(bridge) = &create_bridge {
+            bridge.create_workspace(name, folder);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo crear el workspace: la aplicación no está disponible",
+            );
         }
     });
 

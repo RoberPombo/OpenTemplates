@@ -33,7 +33,7 @@ vistas complejas (W). La app React/Tauri original (`../OpenConfApp`) no se toca.
   - Mostrar `notices`/`error` del bootstrap y errores de acciones en un banner
     o toast de Slint; tests de la reducción de estado.
 
-- [ ] **T3 — Crear workspace adhoc**
+- [x] **T3 — Crear workspace adhoc**
   - Conectar el formulario de creación a `commands::workspaces::create_workspace`
     en modo `adhoc` (ruta canónica), refrescar lista y seleccionar el nuevo.
   - Validar entrada vacía/carpeta inválida; test del flujo con data dir temporal.

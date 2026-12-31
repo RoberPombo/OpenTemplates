@@ -103,6 +103,7 @@ export component AppWindow inherits Window {
     in-out property <int> selected-index: -1;
     in-out property <string> search-text: "";
     in-out property <string> new-name: "";
+    in-out property <string> new-folder: "";
     in property <bool> notice-visible: false;
     in property <string> notice-text: "";
     in property <bool> notice-is-error: false;
@@ -355,7 +356,13 @@ export component AppWindow inherits Window {
                                 TextField {
                                     horizontal-stretch: 1;
                                     text <=> root.new-name;
-                                    placeholder: "Ruta o nombre del workspace";
+                                    placeholder: "Nombre del workspace";
+                                    accepted => { root.create-workspace(); }
+                                }
+                                TextField {
+                                    horizontal-stretch: 2;
+                                    text <=> root.new-folder;
+                                    placeholder: "Carpeta del proyecto";
                                     accepted => { root.create-workspace(); }
                                 }
                                 PrimaryButton {

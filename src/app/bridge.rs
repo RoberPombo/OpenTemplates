@@ -16,6 +16,7 @@ use crate::core::commands::library;
 use crate::core::model::Bootstrap;
 use crate::core::state::AppState;
 
+use super::create::{CreatedWorkspace, create_adhoc_workspace};
 use super::notices::{NoticeEvent, NoticeState};
 use super::runtime::AppRuntime;
 use super::view::{resolve_selection, workspace_items};
@@ -59,6 +60,25 @@ impl UiBridge {
         let mut state = lock_notices(&self.notices);
         state.apply(NoticeEvent::Dismiss);
         render_notice(&app, &state);
+    }
+
+    /// Crea un workspace adhoc en Tokio (fuera del hilo de Slint), refresca la
+    /// lista desde el bootstrap y selecciona el nuevo.
+    pub fn create_workspace(&self, name: String, folder: String) {
+        let state = Arc::clone(&self.state);
+        let notices = Arc::clone(&self.notices);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || create_adhoc_workspace(&state, &name, &folder))
+                    .await
+                    .map_err(|err| format!("No se pudo crear el workspace: {err}"))?
+            },
+            move |app, created| {
+                apply_created_workspace_to_window(app, &created, &notices);
+                app.set_new_name("".into());
+                app.set_new_folder("".into());
+            },
+        );
     }
 
     /// Relanza el bootstrap en Tokio (fuera del hilo de Slint) y actualiza la
@@ -117,6 +137,26 @@ pub fn show_error_banner(window: &AppWindow, message: impl Into<String>) {
 fn apply_bootstrap_to_window(app: &AppWindow, bootstrap: &Bootstrap, notices: &Mutex<NoticeState>) {
     let items = workspace_items(bootstrap);
     let selected = resolve_selection(app.get_selected_index(), items.len());
+    apply_workspaces_to_window(app, bootstrap, items, selected, notices);
+}
+
+fn apply_created_workspace_to_window(
+    app: &AppWindow,
+    created: &CreatedWorkspace,
+    notices: &Mutex<NoticeState>,
+) {
+    let items = workspace_items(&created.bootstrap);
+    let selected = resolve_selection(created.selected_index, items.len());
+    apply_workspaces_to_window(app, &created.bootstrap, items, selected, notices);
+}
+
+fn apply_workspaces_to_window(
+    app: &AppWindow,
+    bootstrap: &Bootstrap,
+    items: Vec<crate::WorkspaceItem>,
+    selected: i32,
+    notices: &Mutex<NoticeState>,
+) {
     app.set_workspaces(ModelRc::from(Rc::new(VecModel::from(items))));
     app.set_selected_index(selected);
 
