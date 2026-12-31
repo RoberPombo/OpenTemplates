@@ -226,8 +226,46 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
-    app.on_open_settings(|| {
-        eprintln!("ajustes: pendiente de migrar");
+    let open_settings_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_open_settings(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        app.set_settings_visible(true);
+        if let Some(bridge) = &open_settings_bridge {
+            bridge.load_settings();
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudieron cargar los ajustes: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let weak = app.as_weak();
+    app.on_close_settings(move || {
+        if let Some(app) = weak.upgrade() {
+            app.set_settings_visible(false);
+        }
+    });
+
+    let save_settings_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_save_settings(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let worktrees_root = app.get_settings_worktrees_root().to_string();
+        let idle_minutes = app.get_settings_idle_minutes().to_string();
+        if let Some(bridge) = &save_settings_bridge {
+            bridge.save_settings(worktrees_root, idle_minutes);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudieron guardar los ajustes: la aplicación no está disponible",
+            );
+        }
     });
 
     let result = app.run();

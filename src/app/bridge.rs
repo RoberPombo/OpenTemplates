@@ -21,6 +21,7 @@ use super::lifecycle::{self, LifecycleSnapshot};
 use super::notices::{NoticeEvent, NoticeState};
 use super::repos::{add_repo, remove_repo, update_repo_profile};
 use super::runtime::AppRuntime;
+use super::settings::{SettingsForm, load_settings, save_settings};
 use super::view::{repo_items, resolve_selection, workspace_items};
 
 #[derive(Clone)]
@@ -226,6 +227,42 @@ impl UiBridge {
         );
     }
 
+    /// Carga los ajustes globales y rellena el formulario de la ventana.
+    pub fn load_settings(&self) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || load_settings(&state))
+                    .await
+                    .map_err(|err| format!("No se pudieron cargar los ajustes: {err}"))
+            },
+            |app, form| apply_settings_form(app, &form),
+        );
+    }
+
+    /// Valida y guarda los ajustes globales, refresca el estado y actualiza el
+    /// formulario con los valores efectivos.
+    pub fn save_settings(&self, worktrees_root: String, idle_minutes: String) {
+        let form = SettingsForm {
+            worktrees_root,
+            idle_minutes,
+        };
+        let state = Arc::clone(&self.state);
+        let notices = Arc::clone(&self.notices);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || save_settings(&state, &form))
+                    .await
+                    .map_err(|err| format!("No se pudieron guardar los ajustes: {err}"))?
+            },
+            move |app, saved| {
+                apply_settings_form(app, &saved.form);
+                apply_bootstrap_to_window(app, &saved.bootstrap, &notices);
+                app.set_settings_visible(false);
+            },
+        );
+    }
+
     /// Relanza el bootstrap y el estado de ciclo de vida en Tokio (fuera del
     /// hilo de Slint) y actualiza lista, estado, log y avisos.
     pub fn refresh(&self) {
@@ -409,6 +446,11 @@ fn apply_state_to_window(
         notices: bootstrap.notices.clone(),
     });
     render_notice(app, &state);
+}
+
+fn apply_settings_form(app: &AppWindow, form: &SettingsForm) {
+    app.set_settings_worktrees_root(form.worktrees_root.clone().into());
+    app.set_settings_idle_minutes(form.idle_minutes.clone().into());
 }
 
 fn show_action_error(app: &AppWindow, notices: &Mutex<NoticeState>, message: String) {

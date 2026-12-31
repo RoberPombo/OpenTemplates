@@ -48,7 +48,7 @@ vistas complejas (W). La app React/Tauri original (`../OpenConfApp`) no se toca.
     `workspace_log`; indicador de arrancando/activo/suspendido.
   - Tests de mapeo de estado y del refresco de la lista.
 
-- [ ] **T6 — Ajustes globales**
+- [x] **T6 — Ajustes globales**
   - Pantalla de ajustes con `get_settings`/`save_settings` (raíz de worktrees,
     minutos de inactividad); tema oscuro/claro según tokens existentes.
   - Tests de validación ya existentes + mapeo a Slint.

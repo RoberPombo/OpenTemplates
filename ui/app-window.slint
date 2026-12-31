@@ -5,6 +5,26 @@
 
 import { VerticalBox } from "std-widgets.slint";
 
+// Tokens actuales del tema oscuro con acento verde.
+global Theme {
+    out property <color> background: #0b0e12;
+    out property <color> panel: #11161c;
+    out property <color> input: #0f141a;
+    out property <color> border: #232b35;
+    out property <color> border-hover: #34434f;
+    out property <color> border-focus: #2c3f35;
+    out property <color> surface-hover: #161c24;
+    out property <color> surface-pressed: #1d2630;
+    out property <color> text: #e7edf4;
+    out property <color> text-strong: #eaf1f8;
+    out property <color> text-secondary: #c7d4e2;
+    out property <color> text-muted: #8b97a6;
+    out property <color> placeholder: #586574;
+    out property <color> accent: #3ddc97;
+    out property <color> accent-pressed: #2bbf83;
+    out property <color> accent-text: #07120d;
+}
+
 export struct WorkspaceItem {
     id: string,
     name: string,
@@ -27,7 +47,7 @@ component PrimaryButton inherits Rectangle {
 
     height: 34px;
     border-radius: 8px;
-    background: ta.pressed ? #2bbf83 : #3ddc97;
+    background: ta.pressed ? Theme.accent-pressed : Theme.accent;
     opacity: root.enabled ? 1.0 : 0.55;
 
     ta := TouchArea {
@@ -37,7 +57,7 @@ component PrimaryButton inherits Rectangle {
 
     Text {
         text: root.label;
-        color: #07120d;
+        color: Theme.accent-text;
         font-weight: 600;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -51,9 +71,9 @@ component GhostButton inherits Rectangle {
 
     height: 34px;
     border-radius: 8px;
-    background: ta.pressed ? #1d2630 : (ta.has-hover ? #161c24 : #11161c);
+    background: ta.pressed ? Theme.surface-pressed : (ta.has-hover ? Theme.surface-hover : Theme.panel);
     border-width: 1px;
-    border-color: ta.has-hover ? #34434f : #232b35;
+    border-color: ta.has-hover ? Theme.border-hover : Theme.border;
     opacity: root.enabled ? 1.0 : 0.55;
 
     ta := TouchArea {
@@ -63,7 +83,7 @@ component GhostButton inherits Rectangle {
 
     Text {
         text: root.label;
-        color: #c7d4e2;
+        color: Theme.text-secondary;
         font-weight: 500;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -102,9 +122,9 @@ component TextField inherits Rectangle {
 
     height: 34px;
     border-radius: 8px;
-    background: #0f141a;
+    background: Theme.input;
     border-width: 1px;
-    border-color: input.has-focus ? #2c3f35 : #232b35;
+    border-color: input.has-focus ? Theme.border-focus : Theme.border;
 
     Text {
         visible: root.text == "";
@@ -112,7 +132,7 @@ component TextField inherits Rectangle {
         vertical-alignment: center;
         height: parent.height;
         text: root.placeholder;
-        color: #586574;
+        color: Theme.placeholder;
     }
 
     input := TextInput {
@@ -120,7 +140,7 @@ component TextField inherits Rectangle {
         width: parent.width - 20px;
         height: parent.height;
         vertical-alignment: center;
-        color: #e7edf4;
+        color: Theme.text;
         single-line: true;
         text <=> root.text;
         accepted => { root.accepted(); }
@@ -144,6 +164,9 @@ export component AppWindow inherits Window {
     in-out property <string> repo-path: "";
     in-out property <string> repo-profile: "";
     in-out property <string> workspace-log: "";
+    in-out property <bool> settings-visible: false;
+    in-out property <string> settings-worktrees-root: "";
+    in-out property <string> settings-idle-minutes: "";
     in property <bool> notice-visible: false;
     in property <string> notice-text: "";
     in property <bool> notice-is-error: false;
@@ -156,6 +179,8 @@ export component AppWindow inherits Window {
     callback set-repo-profile();
     callback clear-repo-profile();
     callback open-settings();
+    callback close-settings();
+    callback save-settings();
     callback dismiss-notice();
     callback refresh();
     callback start-workspace();
@@ -380,8 +405,70 @@ export component AppWindow inherits Window {
                     padding: 24px;
                     spacing: 14px;
 
+                    // Ajustes globales.
+                    if root.settings-visible : Rectangle {
+                        border-radius: 12px;
+                        background: Theme.panel;
+                        border-width: 1px;
+                        border-color: Theme.border;
+
+                        VerticalLayout {
+                            padding: 18px;
+                            spacing: 12px;
+                            alignment: start;
+
+                            Text {
+                                text: "Ajustes";
+                                color: Theme.text-strong;
+                                font-size: 16px;
+                                font-weight: 600;
+                            }
+                            Text {
+                                text: "Raíz de worktrees";
+                                color: Theme.text-muted;
+                                font-size: 12px;
+                            }
+                            TextField {
+                                text <=> root.settings-worktrees-root;
+                                placeholder: "Ruta absoluta (vacío = raíz predeterminada)";
+                                accepted => { root.save-settings(); }
+                            }
+                            Text {
+                                text: "Minutos de inactividad (1–1440)";
+                                color: Theme.text-muted;
+                                font-size: 12px;
+                            }
+                            TextField {
+                                text <=> root.settings-idle-minutes;
+                                placeholder: "30";
+                                accepted => { root.save-settings(); }
+                            }
+                            Text {
+                                text: "Los cambios se aplican a los ajustes globales.";
+                                color: Theme.placeholder;
+                                font-size: 11px;
+                            }
+                            HorizontalLayout {
+                                height: 34px;
+                                spacing: 8px;
+                                alignment: end;
+                                GhostButton {
+                                    width: 96px;
+                                    label: "Cancelar";
+                                    clicked => { root.close-settings(); }
+                                }
+                                PrimaryButton {
+                                    width: 120px;
+                                    label: "Guardar cambios";
+                                    clicked => { root.save-settings(); }
+                                }
+                            }
+                        }
+                    }
+
                     // Alta de workspace: adhoc por carpeta o desde el repo seleccionado.
                     Rectangle {
+                        visible: !root.settings-visible;
                         border-radius: 12px;
                         background: #11161c;
                         border-width: 1px;
@@ -461,6 +548,7 @@ export component AppWindow inherits Window {
 
                     // Repositorios registrados.
                     Rectangle {
+                        visible: !root.settings-visible;
                         border-radius: 12px;
                         background: #11161c;
                         border-width: 1px;
@@ -568,7 +656,7 @@ export component AppWindow inherits Window {
                         }
                     }
 
-                    if root.selected-index >= 0 : Rectangle {
+                    if !root.settings-visible && root.selected-index >= 0 : Rectangle {
                         border-radius: 12px;
                         background: #11161c;
                         border-width: 1px;

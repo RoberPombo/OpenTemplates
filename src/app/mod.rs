@@ -6,4 +6,5 @@ pub mod lifecycle;
 pub mod notices;
 pub mod repos;
 pub mod runtime;
+pub mod settings;
 pub mod view;
