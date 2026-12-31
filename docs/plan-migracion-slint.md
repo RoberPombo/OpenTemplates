@@ -70,7 +70,7 @@ vistas complejas (W). La app React/Tauri original (`../OpenConfApp`) no se toca.
   `core/domain/theme` con tests; tokens usados por Slint.
 - [x] **D3 — Workspace domain**: `workspace/{labels,navigation,wizard,config,git,changes,grouping,pullRequest}.ts`
   a `core/domain/workspace.rs` (o submódulos) con tests de sus `__tests__`.
-- [ ] **D4 — Features (modelo y flujo)**: `features/{model,flow,steps,provision,issue,bootstrap}.ts`
+- [x] **D4 — Features (modelo y flujo)**: `features/{model,flow,steps,provision,issue,bootstrap}.ts`
   + use cases `CreateWorkspace`, `StartFeature`, `RepairWorkspace`, `DeleteFeature`.
 - [ ] **D5 — Features (planificación)**: `features/{decomposition,coordinator,deletion}.ts`,
   `LaunchStep`, `AdvanceStep`, `ApproveDecomposition`, `LaunchCoordinator`.
