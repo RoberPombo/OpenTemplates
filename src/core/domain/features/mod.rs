@@ -1,9 +1,12 @@
 //! Dominio de features, portado de `OpenConfApp/src/domain/features`.
 //!
-//! Incluye modelo, flujo, pasos, bootstrap, issue, provisión y los casos de
-//! uso de alta/arranque/reparación/borrado de D4.
+//! Incluye modelo, flujo, pasos, bootstrap, issue, provisión, descomposición,
+//! coordinador, borrado y los casos de uso de D4/D5.
 
 pub mod bootstrap;
+pub mod coordinator;
+pub mod decomposition;
+pub mod deletion;
 pub mod flow;
 pub mod issue;
 pub mod model;
@@ -17,6 +20,18 @@ pub(crate) mod test_support;
 pub use bootstrap::{
     BootstrapProposal, accepted_bootstrap, bootstrap_key, decisions_to_bootstrap,
     is_proposal_accepted, propose_bootstrap,
+};
+pub use coordinator::{
+    BRIEF_FILE, CoordinatorProfile, DECOMPOSITION_FILE, NOTES_FILE, coordinator_profile_id,
+    coordinator_prompt, coordinator_scope, coordinator_workspace_id, decomposition_template,
+};
+pub use decomposition::{
+    DECOMPOSITION_BLOCK, DecompositionOutcome, DecompositionProposal, DecompositionStepRequest,
+    DecompositionTargetRequest, apply_decomposition, decomposition_block, parse_decomposition,
+};
+pub use deletion::{
+    branch_status_label, can_confirm_deletion, deletion_error, deletion_notice, dirty_worktrees,
+    needs_dirty_confirmation,
 };
 pub use flow::{
     FAST_STEPS, STANDARD_STEPS, expand_steps, ready_steps, start_feature, step_id, step_label,

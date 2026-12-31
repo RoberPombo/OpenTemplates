@@ -7,11 +7,13 @@
 //! dobles en memoria. Las funciones son libres y reciben el gateway por
 //! `&mut`, sin estado propio.
 
-use crate::core::domain::features::flow;
+use crate::core::domain::features::model::STEP_TYPES;
+use crate::core::domain::features::{coordinator, decomposition, flow, steps as feature_steps};
 use crate::core::domain::workspace::workspace_name_error;
 use crate::core::model::{
-    ConfigOutcome, CreateWorkspaceInput, Feature, FeatureDeleteOutcome, FeatureDeletePreview,
-    Workspace, WorkspaceMode,
+    ConfigOutcome, CreateWorkspaceInput, Feature, FeatureArtifact, FeatureDeleteOutcome,
+    FeatureDeletePreview, FeatureProvisionOutcome, FeatureRunnerInfo, ModelPolicy, ProfileManifest,
+    ServerInfo, Workspace, WorkspaceMode,
 };
 
 /// Métodos del gateway de workspaces que usan estos casos de uso.
@@ -129,11 +131,498 @@ pub fn delete_feature<G: FeatureDeleter>(
     gateway.delete(id, force_dirty)
 }
 
+/// Métodos de arranque del contexto/servidor de un paso.
+pub trait FeatureStepRunner {
+    fn start_step_runner(
+        &mut self,
+        feature_id: &str,
+        step_id: &str,
+        profile_id: &str,
+    ) -> Result<FeatureRunnerInfo, String>;
+}
+
+/// Métodos de arranque del contexto/servidor del coordinador.
+pub trait FeatureRunner {
+    fn start_runner(
+        &mut self,
+        feature_id: &str,
+        profile_id: Option<&str>,
+    ) -> Result<FeatureRunnerInfo, String>;
+}
+
+/// Escritura de artefactos compartidos de una feature.
+pub trait FeatureArtifacts {
+    fn write_artifact(
+        &mut self,
+        feature_id: &str,
+        name: &str,
+        content: &str,
+    ) -> Result<FeatureArtifact, String>;
+}
+
+/// Provisión de worktrees de los targets de una feature.
+pub trait FeatureProvisioner {
+    fn provision(&mut self, feature_id: &str) -> Result<FeatureProvisionOutcome, String>;
+}
+
+/// Listado de perfiles que necesitan los casos de lanzamiento.
+pub trait ProfileGateway {
+    fn list(&mut self) -> Result<Vec<ProfileManifest>, String>;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelRef {
+    pub provider_id: String,
+    pub id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionCreateInput {
+    pub directory: String,
+    pub title: String,
+    pub agent: Option<String>,
+    pub model: Option<ModelRef>,
+}
+
+/// Sesiones del servidor opencode (`ChatServer` de TS).
+pub trait ChatGateway {
+    fn create_session(
+        &mut self,
+        server: &ServerInfo,
+        input: &SessionCreateInput,
+    ) -> Result<String, String>;
+    fn prompt_session(
+        &mut self,
+        server: &ServerInfo,
+        session_id: &str,
+        text: &str,
+    ) -> Result<(), String>;
+    fn remove_session(&mut self, server: &ServerInfo, session_id: &str) -> Result<(), String>;
+}
+
+fn parse_model_ref(raw: &str) -> Option<ModelRef> {
+    let value = raw.trim();
+    if value.is_empty() {
+        return None;
+    }
+    let slash = value.find('/')?;
+    if slash == 0 || slash == value.len() - 1 {
+        return None;
+    }
+    Some(ModelRef {
+        provider_id: value[..slash].to_string(),
+        id: value[slash + 1..].to_string(),
+    })
+}
+
+fn clean_model(raw: &str) -> Option<String> {
+    let value = raw.trim();
+    if parse_model_ref(value).is_some() {
+        Some(value.to_string())
+    } else {
+        None
+    }
+}
+
+fn clean_agent_id(raw: &str) -> Option<String> {
+    let id = raw.trim();
+    if id.is_empty()
+        || id == "."
+        || id == ".."
+        || id.contains('/')
+        || id.contains('\\')
+        || id.contains("..")
+        || id.chars().any(char::is_whitespace)
+    {
+        return None;
+    }
+    Some(id.to_string())
+}
+
+fn normalize_model_policy(raw: Option<&ModelPolicy>) -> Option<ModelPolicy> {
+    let raw = raw?;
+    let mut agents = std::collections::BTreeMap::new();
+    for (raw_id, raw_model) in &raw.agents {
+        if let (Some(id), Some(model)) = (clean_agent_id(raw_id), clean_model(raw_model)) {
+            agents.insert(id, model);
+        }
+    }
+    let mut steps = std::collections::BTreeMap::new();
+    for (raw_step, raw_model) in &raw.steps {
+        let step = raw_step.trim();
+        if STEP_TYPES.contains(&step)
+            && let Some(model) = clean_model(raw_model)
+        {
+            steps.insert(step.to_string(), model);
+        }
+    }
+    let escalation = raw.escalation.as_deref().and_then(clean_model);
+    if agents.is_empty() && steps.is_empty() && escalation.is_none() {
+        return None;
+    }
+    Some(ModelPolicy {
+        agents,
+        steps,
+        escalation,
+    })
+}
+
+fn resolve_step_model(
+    policy: Option<&ModelPolicy>,
+    step_type: &str,
+    agent_id: Option<&str>,
+    fallback: Option<&str>,
+) -> Option<String> {
+    let policy = normalize_model_policy(policy);
+    if STEP_TYPES.contains(&step_type)
+        && let Some(model) = policy.as_ref().and_then(|policy| policy.steps.get(step_type))
+    {
+        return Some(model.clone());
+    }
+    let agent_id = agent_id.map(str::trim).filter(|id| !id.is_empty());
+    if let Some(agent_id) = agent_id
+        && let Some(model) = policy
+            .as_ref()
+            .and_then(|policy| policy.agents.get(agent_id))
+    {
+        return Some(model.clone());
+    }
+    match fallback {
+        Some(fallback) => Some(clean_model(fallback).unwrap_or_else(|| fallback.trim().to_string())),
+        None => None,
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct StepLaunch {
+    pub feature: Feature,
+    pub runner: FeatureRunnerInfo,
+    pub step_id: String,
+    pub session_id: String,
+}
+
+/// Lanzar o reabrir la sesión de un paso. La app crea la sesión, la guarda en
+/// el paso antes de enviar el encargo y reutiliza `session_id` al reabrir,
+/// nunca la duplica.
+pub fn launch_step<F, P, C>(
+    features: &mut F,
+    profiles: &mut P,
+    chat: &mut C,
+    feature: Feature,
+    step_id: &str,
+    profile_id: Option<&str>,
+    default_profile_id: Option<&str>,
+    now: u64,
+) -> Result<StepLaunch, String>
+where
+    F: FeatureStore + FeatureStepRunner,
+    P: ProfileGateway,
+    C: ChatGateway,
+{
+    let step = feature_steps::can_launch_step(&feature, step_id)?.clone();
+    let profile_list = profiles.list()?;
+    let profile_refs: Vec<feature_steps::StepProfileRef> = profile_list
+        .iter()
+        .map(|profile| feature_steps::StepProfileRef {
+            id: profile.id.clone(),
+            name: profile.name.clone(),
+        })
+        .collect();
+    let resolved_profile =
+        feature_steps::resolve_step_profile(&step, &profile_refs, default_profile_id, profile_id)
+            .ok_or_else(|| "Crea un perfil antes de lanzar la sesión del paso.".to_string())?;
+    let manifest = profile_list
+        .iter()
+        .find(|profile| profile.id == resolved_profile);
+    let agent_id = feature_steps::resolve_step_agent(&step, manifest);
+
+    let mut runner = features.start_step_runner(&feature.id, &step.id, &resolved_profile)?;
+    if let Some(session_id) = step
+        .session_id
+        .as_deref()
+        .filter(|session| !session.is_empty())
+    {
+        if let Some(hash) = step
+            .context_hash
+            .as_deref()
+            .filter(|hash| !hash.is_empty())
+            && hash != runner.context_hash
+        {
+            runner.warnings.push(
+                "El contexto del paso cambió; la sesión guardada puede no estar en este servidor."
+                    .into(),
+            );
+        }
+        return Ok(StepLaunch {
+            feature,
+            runner,
+            step_id: step.id,
+            session_id: session_id.to_string(),
+        });
+    }
+
+    let chosen_model = resolve_step_model(
+        manifest.and_then(|profile| profile.model_policy.as_ref()),
+        &step.step_type,
+        agent_id.as_deref(),
+        runner.server.model.as_deref(),
+    );
+    let input = SessionCreateInput {
+        directory: runner.directory.clone(),
+        title: feature_steps::step_session_title(&feature, &step),
+        agent: agent_id.clone(),
+        model: chosen_model.as_deref().and_then(parse_model_ref),
+    };
+    let session_id = chat.create_session(&runner.server, &input)?;
+    let prompt = feature_steps::step_prompt(
+        &feature,
+        &step,
+        &feature_steps::StepLaunchContext {
+            profile: manifest,
+            agent_id: agent_id.as_deref(),
+            model: chosen_model.as_deref(),
+            directory: &runner.directory,
+        },
+    )
+    .ok_or_else(|| "Este paso se abre desde el panel del coordinador.".to_string())?;
+
+    let steps = feature
+        .steps
+        .iter()
+        .map(|item| {
+            if item.id == step.id {
+                crate::core::model::FeatureStep {
+                    session_id: Some(session_id.clone()),
+                    profile_id: Some(resolved_profile.clone()),
+                    agent_id: agent_id.clone(),
+                    context_hash: Some(runner.context_hash.clone()),
+                    status: if item.status == "pending" {
+                        "running".into()
+                    } else {
+                        item.status.clone()
+                    },
+                    ..item.clone()
+                }
+            } else {
+                item.clone()
+            }
+        })
+        .collect();
+    let status = if feature.status == "confirmed" {
+        "running".to_string()
+    } else {
+        feature.status.clone()
+    };
+    let updated = Feature {
+        status,
+        steps,
+        updated_at: now,
+        ..feature
+    };
+
+    let saved = match features.save(updated) {
+        Ok(saved) => saved,
+        Err(error) => {
+            let _ = chat.remove_session(&runner.server, &session_id);
+            return Err(error);
+        }
+    };
+
+    // El encargo va después de guardar: si falla el envío, la sesión queda
+    // recuperable desde el paso.
+    chat.prompt_session(&runner.server, &session_id, &prompt)?;
+    Ok(StepLaunch {
+        feature: saved,
+        runner,
+        step_id: step.id,
+        session_id,
+    })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AdvanceStepAction {
+    Finish,
+    Approve,
+}
+
+/// Avanzar un paso del grafo: terminar la sesión (`awaiting-review`) o
+/// aprobar el gate (`done`). No lanza pasos siguientes.
+pub fn advance_step<F: FeatureStore>(
+    features: &mut F,
+    feature: Feature,
+    step_id: &str,
+    action: AdvanceStepAction,
+    now: u64,
+) -> Result<Feature, String> {
+    let to = match action {
+        AdvanceStepAction::Finish => "awaiting-review",
+        AdvanceStepAction::Approve => "done",
+    };
+    let result = feature_steps::advance_step(feature, step_id, to, now)?;
+    features.save(result)
+}
+
+#[derive(Debug, Clone)]
+pub struct DecompositionApproval {
+    pub feature: Feature,
+    pub added_targets: usize,
+    pub warnings: Vec<String>,
+}
+
+/// Aprobar la descomposición del coordinador: valida el bloque propuesto,
+/// refresca el grafo de pasos y provisiona los worktrees de los targets nuevos.
+pub fn approve_decomposition<F>(
+    features: &mut F,
+    feature: Feature,
+    content: &str,
+    now: u64,
+) -> Result<DecompositionApproval, String>
+where
+    F: FeatureStore + FeatureArtifacts + FeatureProvisioner,
+{
+    let parsed = decomposition::parse_decomposition(content)?;
+    let applied = decomposition::apply_decomposition(&feature, &parsed, now)?;
+    let added_targets = applied.added_target_ids.len();
+
+    // El documento aprobado queda como artefacto compartido, no solo en el hilo.
+    features.write_artifact(&feature.id, coordinator::DECOMPOSITION_FILE, content)?;
+    let mut saved = features.save(applied.feature)?;
+    let mut warnings = Vec::new();
+    if added_targets > 0 {
+        let outcome = features.provision(&saved.id)?;
+        saved = outcome.feature;
+        warnings.extend(outcome.errors);
+        warnings.extend(outcome.warnings);
+    }
+    Ok(DecompositionApproval {
+        feature: saved,
+        added_targets,
+        warnings,
+    })
+}
+
+#[derive(Debug, Clone)]
+pub struct CoordinatorLaunch {
+    pub feature: Feature,
+    pub runner: FeatureRunnerInfo,
+    pub session_id: String,
+}
+
+/// Lanzar el coordinador de una feature estándar: arranca su contexto/servidor,
+/// crea la sesión y le envía el encargo.
+pub fn launch_coordinator<F, P, C>(
+    features: &mut F,
+    profiles: &mut P,
+    chat: &mut C,
+    feature: Feature,
+    profile_id: Option<&str>,
+    now: u64,
+) -> Result<CoordinatorLaunch, String>
+where
+    F: FeatureStore + FeatureRunner,
+    P: ProfileGateway,
+    C: ChatGateway,
+{
+    let prompt = coordinator::coordinator_prompt(&feature)
+        .ok_or_else(|| "El flujo rápido no tiene coordinador.".to_string())?;
+    let coordinate = feature
+        .steps
+        .iter()
+        .find(|step| step.step_type == "coordinate")
+        .cloned()
+        .ok_or_else(|| "La feature no tiene paso de coordinación.".to_string())?;
+
+    let runner = features.start_runner(
+        &feature.id,
+        coordinate.profile_id.as_deref().or(profile_id),
+    )?;
+    if let Some(session_id) = coordinate
+        .session_id
+        .as_deref()
+        .filter(|session| !session.is_empty())
+    {
+        return Ok(CoordinatorLaunch {
+            feature,
+            runner,
+            session_id: session_id.to_string(),
+        });
+    }
+
+    let all_profiles = profiles.list()?;
+    let resolved_profile_id = runner
+        .profile_id
+        .clone()
+        .or_else(|| coordinate.profile_id.clone())
+        .or_else(|| profile_id.map(str::to_string));
+    let manifest = resolved_profile_id
+        .as_deref()
+        .and_then(|id| all_profiles.iter().find(|profile| profile.id == id));
+    let agent_id = feature_steps::resolve_step_agent(&coordinate, manifest);
+    let chosen_model = resolve_step_model(
+        manifest.and_then(|profile| profile.model_policy.as_ref()),
+        &coordinate.step_type,
+        agent_id.as_deref(),
+        runner.server.model.as_deref(),
+    );
+    let input = SessionCreateInput {
+        directory: runner.directory.clone(),
+        title: format!("Coordinación · {}", feature.name),
+        agent: agent_id.clone(),
+        model: chosen_model.as_deref().and_then(parse_model_ref),
+    };
+    let session_id = chat.create_session(&runner.server, &input)?;
+
+    let steps = feature
+        .steps
+        .iter()
+        .map(|step| {
+            if step.id == coordinate.id {
+                crate::core::model::FeatureStep {
+                    session_id: Some(session_id.clone()),
+                    profile_id: runner.profile_id.clone().or_else(|| step.profile_id.clone()),
+                    agent_id: agent_id.clone(),
+                    status: if step.status == "pending" {
+                        "running".into()
+                    } else {
+                        step.status.clone()
+                    },
+                    ..step.clone()
+                }
+            } else {
+                step.clone()
+            }
+        })
+        .collect();
+    let status = if feature.status == "confirmed" {
+        "running".to_string()
+    } else {
+        feature.status.clone()
+    };
+    let updated = Feature {
+        status,
+        steps,
+        updated_at: now,
+        ..feature
+    };
+    let saved = features.save(updated)?;
+    // El encargo va al hilo después de guardar la sesión: si falla el envío, la
+    // sesión queda recuperable desde la UI.
+    chat.prompt_session(&runner.server, &session_id, &prompt)?;
+    Ok(CoordinatorLaunch {
+        feature: saved,
+        runner,
+        session_id,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::domain::features::test_support::make_feature;
-    use crate::core::model::FeatureDeleteSkip;
+    use crate::core::domain::features::test_support::{
+        make_feature, make_profile, make_started_feature, make_started_feature_with,
+    };
+    use crate::core::model::{FeatureDeleteSkip, FeatureStep};
+    use std::collections::BTreeMap;
 
     fn outcome(workspace: Workspace) -> ConfigOutcome {
         ConfigOutcome {
@@ -512,5 +1001,1130 @@ mod tests {
             reason: "publicada".into(),
         };
         assert_eq!(skipped.reason, "publicada");
+    }
+
+    // -----------------------------------------------------------------------
+    // D5: LaunchStep, AdvanceStep, ApproveDecomposition y LaunchCoordinator
+    // -----------------------------------------------------------------------
+
+    fn test_runner(feature_id: &str) -> FeatureRunnerInfo {
+        FeatureRunnerInfo {
+            feature_id: feature_id.into(),
+            profile_id: Some("coord".into()),
+            directory: format!("/data/features/{feature_id}/web"),
+            context_hash: "hash".into(),
+            server: ServerInfo {
+                workspace_id: feature_id.into(),
+                context_hash: "hash".into(),
+                base_url: "http://127.0.0.1:4100".into(),
+                password: "pw".into(),
+                port: 4100,
+                pid: 10,
+                model: None,
+                models: Vec::new(),
+            },
+            warnings: Vec::new(),
+        }
+    }
+
+    fn step_of<'a>(feature: &'a Feature, kind: &str) -> &'a FeatureStep {
+        feature
+            .steps
+            .iter()
+            .find(|step| step.step_type == kind)
+            .unwrap_or_else(|| panic!("falta el paso {kind}"))
+    }
+
+    #[derive(Default)]
+    struct FakePlanningGateway {
+        saved: Vec<Feature>,
+        last_saved: Option<Feature>,
+        save_error: Option<String>,
+        step_runner_calls: Vec<(String, String, String)>,
+        step_runner: Option<FeatureRunnerInfo>,
+        step_runner_error: Option<String>,
+        runner_calls: Vec<(String, Option<String>)>,
+        runner: Option<FeatureRunnerInfo>,
+        runner_error: Option<String>,
+        artifact_calls: Vec<(String, String, String)>,
+        artifact_error: Option<String>,
+        provision_calls: Vec<String>,
+        provision_feature: Option<Feature>,
+        provision_errors: Vec<String>,
+        provision_warnings: Vec<String>,
+        provision_error: Option<String>,
+    }
+
+    impl FeatureStore for FakePlanningGateway {
+        fn save(&mut self, feature: Feature) -> Result<Feature, String> {
+            if let Some(error) = &self.save_error {
+                return Err(error.clone());
+            }
+            self.last_saved = Some(feature.clone());
+            self.saved.push(feature.clone());
+            Ok(feature)
+        }
+    }
+
+    impl FeatureStepRunner for FakePlanningGateway {
+        fn start_step_runner(
+            &mut self,
+            feature_id: &str,
+            step_id: &str,
+            profile_id: &str,
+        ) -> Result<FeatureRunnerInfo, String> {
+            self.step_runner_calls.push((
+                feature_id.to_string(),
+                step_id.to_string(),
+                profile_id.to_string(),
+            ));
+            if let Some(error) = &self.step_runner_error {
+                return Err(error.clone());
+            }
+            Ok(self
+                .step_runner
+                .clone()
+                .unwrap_or_else(|| test_runner(feature_id)))
+        }
+    }
+
+    impl FeatureRunner for FakePlanningGateway {
+        fn start_runner(
+            &mut self,
+            feature_id: &str,
+            profile_id: Option<&str>,
+        ) -> Result<FeatureRunnerInfo, String> {
+            self.runner_calls
+                .push((feature_id.to_string(), profile_id.map(str::to_string)));
+            if let Some(error) = &self.runner_error {
+                return Err(error.clone());
+            }
+            Ok(self
+                .runner
+                .clone()
+                .unwrap_or_else(|| test_runner(feature_id)))
+        }
+    }
+
+    impl FeatureArtifacts for FakePlanningGateway {
+        fn write_artifact(
+            &mut self,
+            feature_id: &str,
+            name: &str,
+            content: &str,
+        ) -> Result<FeatureArtifact, String> {
+            self.artifact_calls.push((
+                feature_id.to_string(),
+                name.to_string(),
+                content.to_string(),
+            ));
+            if let Some(error) = &self.artifact_error {
+                return Err(error.clone());
+            }
+            Ok(FeatureArtifact {
+                name: name.to_string(),
+                content: content.to_string(),
+            })
+        }
+    }
+
+    impl FeatureProvisioner for FakePlanningGateway {
+        fn provision(&mut self, feature_id: &str) -> Result<FeatureProvisionOutcome, String> {
+            self.provision_calls.push(feature_id.to_string());
+            if let Some(error) = &self.provision_error {
+                return Err(error.clone());
+            }
+            let feature = self
+                .provision_feature
+                .clone()
+                .or_else(|| self.last_saved.clone())
+                .ok_or_else(|| "no hay feature guardada".to_string())?;
+            Ok(FeatureProvisionOutcome {
+                feature,
+                worktrees: Vec::new(),
+                warnings: self.provision_warnings.clone(),
+                errors: self.provision_errors.clone(),
+                applied: Vec::new(),
+                blocked: !self.provision_errors.is_empty(),
+            })
+        }
+    }
+
+    struct FakeProfiles {
+        profiles: Vec<ProfileManifest>,
+        error: Option<String>,
+    }
+
+    fn fake_profiles(profiles: Vec<ProfileManifest>) -> FakeProfiles {
+        FakeProfiles {
+            profiles,
+            error: None,
+        }
+    }
+
+    impl ProfileGateway for FakeProfiles {
+        fn list(&mut self) -> Result<Vec<ProfileManifest>, String> {
+            if let Some(error) = &self.error {
+                return Err(error.clone());
+            }
+            Ok(self.profiles.clone())
+        }
+    }
+
+    #[derive(Default)]
+    struct FakeChat {
+        create_calls: Vec<(String, SessionCreateInput)>,
+        create_id: Option<String>,
+        create_error: Option<String>,
+        prompt_calls: Vec<(String, String)>,
+        prompt_error: Option<String>,
+        remove_calls: Vec<String>,
+        remove_error: Option<String>,
+    }
+
+    impl ChatGateway for FakeChat {
+        fn create_session(
+            &mut self,
+            server: &ServerInfo,
+            input: &SessionCreateInput,
+        ) -> Result<String, String> {
+            self.create_calls
+                .push((server.base_url.clone(), input.clone()));
+            if let Some(error) = &self.create_error {
+                return Err(error.clone());
+            }
+            Ok(self
+                .create_id
+                .clone()
+                .unwrap_or_else(|| "ses-step".to_string()))
+        }
+
+        fn prompt_session(
+            &mut self,
+            _server: &ServerInfo,
+            session_id: &str,
+            text: &str,
+        ) -> Result<(), String> {
+            self.prompt_calls
+                .push((session_id.to_string(), text.to_string()));
+            if let Some(error) = &self.prompt_error {
+                return Err(error.clone());
+            }
+            Ok(())
+        }
+
+        fn remove_session(
+            &mut self,
+            _server: &ServerInfo,
+            session_id: &str,
+        ) -> Result<(), String> {
+            self.remove_calls.push(session_id.to_string());
+            if let Some(error) = &self.remove_error {
+                return Err(error.clone());
+            }
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn launch_step_creates_session_saves_before_prompt_and_resolves_agent() {
+        let started = make_started_feature_with(|input| input.kind = "chore".into(), 2000);
+        let implement = step_of(&started, "implement").clone();
+        let mut runner = test_runner(&started.id);
+        runner.profile_id = Some("implementador".into());
+        runner.directory = "/data/features/feat-1/web".into();
+        runner.server.model = Some("provider/model".into());
+        let mut gateway = FakePlanningGateway::default();
+        gateway.step_runner = Some(runner.clone());
+        let mut profiles = fake_profiles(vec![make_profile()]);
+        let mut chat = FakeChat {
+            create_id: Some("ses-step".into()),
+            ..Default::default()
+        };
+
+        let result = launch_step(
+            &mut gateway,
+            &mut profiles,
+            &mut chat,
+            started.clone(),
+            &implement.id,
+            None,
+            None,
+            3000,
+        )
+        .unwrap();
+
+        assert_eq!(
+            gateway.step_runner_calls,
+            vec![(
+                started.id.clone(),
+                implement.id.clone(),
+                "implementador".to_string()
+            )]
+        );
+        assert_eq!(chat.create_calls.len(), 1);
+        let input = &chat.create_calls[0].1;
+        assert_eq!(chat.create_calls[0].0, "http://127.0.0.1:4100");
+        assert_eq!(input.directory, runner.directory);
+        assert_eq!(input.title, feature_steps::step_session_title(&started, &implement));
+        assert_eq!(input.agent.as_deref(), Some("implementer"));
+        assert_eq!(
+            input.model,
+            Some(ModelRef {
+                provider_id: "provider".into(),
+                id: "model".into()
+            })
+        );
+        assert_eq!(chat.prompt_calls.len(), 1);
+        assert_eq!(chat.prompt_calls[0].0, "ses-step");
+        assert!(chat.prompt_calls[0].1.contains("Flujo rápido"));
+
+        let saved = result
+            .feature
+            .steps
+            .iter()
+            .find(|step| step.id == implement.id)
+            .unwrap();
+        assert_eq!(saved.session_id.as_deref(), Some("ses-step"));
+        assert_eq!(saved.profile_id.as_deref(), Some("implementador"));
+        assert_eq!(saved.agent_id.as_deref(), Some("implementer"));
+        assert_eq!(saved.context_hash.as_deref(), Some("hash"));
+        assert_eq!(saved.status, "running");
+        assert_eq!(result.feature.status, "running");
+    }
+
+    #[test]
+    fn launch_step_applies_profile_policy_step_over_agent_over_server() {
+        let started = make_started_feature_with(|input| input.kind = "chore".into(), 2000);
+        let implement = step_of(&started, "implement").clone();
+        let mut runner = test_runner(&started.id);
+        runner.profile_id = Some("implementador".into());
+        runner.server.model = Some("provider/fallback".into());
+        let mut gateway = FakePlanningGateway::default();
+        gateway.step_runner = Some(runner);
+        let mut profiles = fake_profiles(vec![ProfileManifest {
+            model_policy: Some(ModelPolicy {
+                agents: BTreeMap::from([("implementer".into(), "anthropic/claude".into())]),
+                steps: BTreeMap::from([("implement".into(), "openai/gpt".into())]),
+                escalation: None,
+            }),
+            ..make_profile()
+        }]);
+        let mut chat = FakeChat {
+            create_id: Some("ses-policy".into()),
+            ..Default::default()
+        };
+
+        launch_step(
+            &mut gateway,
+            &mut profiles,
+            &mut chat,
+            started,
+            &implement.id,
+            None,
+            None,
+            3000,
+        )
+        .unwrap();
+
+        let input = &chat.create_calls[0].1;
+        assert_eq!(input.agent.as_deref(), Some("implementer"));
+        assert_eq!(
+            input.model,
+            Some(ModelRef {
+                provider_id: "openai".into(),
+                id: "gpt".into()
+            })
+        );
+        assert_eq!(chat.prompt_calls[0].0, "ses-policy");
+        assert!(chat.prompt_calls[0].1.contains("modelo: openai/gpt"));
+    }
+
+    #[test]
+    fn launch_step_without_step_rule_agent_model_wins_over_server() {
+        let started = make_started_feature_with(|input| input.kind = "chore".into(), 2000);
+        let implement = step_of(&started, "implement").clone();
+        let mut runner = test_runner(&started.id);
+        runner.profile_id = Some("implementador".into());
+        runner.server.model = Some("provider/fallback".into());
+        let mut gateway = FakePlanningGateway::default();
+        gateway.step_runner = Some(runner);
+        let mut profiles = fake_profiles(vec![ProfileManifest {
+            model_policy: Some(ModelPolicy {
+                agents: BTreeMap::from([("implementer".into(), "anthropic/claude".into())]),
+                steps: BTreeMap::new(),
+                escalation: None,
+            }),
+            ..make_profile()
+        }]);
+        let mut chat = FakeChat {
+            create_id: Some("ses-agent".into()),
+            ..Default::default()
+        };
+
+        launch_step(
+            &mut gateway,
+            &mut profiles,
+            &mut chat,
+            started,
+            &implement.id,
+            None,
+            None,
+            3000,
+        )
+        .unwrap();
+
+        assert_eq!(
+            chat.create_calls[0].1.model,
+            Some(ModelRef {
+                provider_id: "anthropic".into(),
+                id: "claude".into()
+            })
+        );
+    }
+
+    #[test]
+    fn launch_step_reopens_saved_session_without_creating_another() {
+        let started = make_started_feature_with(|input| input.kind = "chore".into(), 2000);
+        let implement = step_of(&started, "implement").clone();
+        let with_session = Feature {
+            steps: started
+                .steps
+                .iter()
+                .map(|step| {
+                    if step.id == implement.id {
+                        FeatureStep {
+                            session_id: Some("ses-old".into()),
+                            profile_id: Some("implementador".into()),
+                            context_hash: Some("hash".into()),
+                            ..step.clone()
+                        }
+                    } else {
+                        step.clone()
+                    }
+                })
+                .collect(),
+            ..started.clone()
+        };
+        let mut runner = test_runner(&started.id);
+        runner.profile_id = Some("implementador".into());
+        let mut gateway = FakePlanningGateway::default();
+        gateway.step_runner = Some(runner);
+        let mut profiles = fake_profiles(vec![ProfileManifest {
+            model_policy: Some(ModelPolicy {
+                agents: BTreeMap::new(),
+                steps: BTreeMap::from([("implement".into(), "openai/gpt".into())]),
+                escalation: None,
+            }),
+            ..make_profile()
+        }]);
+        let mut chat = FakeChat::default();
+
+        let result = launch_step(
+            &mut gateway,
+            &mut profiles,
+            &mut chat,
+            with_session.clone(),
+            &implement.id,
+            None,
+            None,
+            3000,
+        )
+        .unwrap();
+
+        assert!(chat.create_calls.is_empty());
+        assert!(chat.prompt_calls.is_empty());
+        assert_eq!(
+            gateway.step_runner_calls,
+            vec![(
+                started.id.clone(),
+                implement.id.clone(),
+                "implementador".to_string()
+            )]
+        );
+        assert_eq!(result.session_id, "ses-old");
+        assert_eq!(result.feature.updated_at, with_session.updated_at);
+        assert!(result.runner.warnings.is_empty());
+    }
+
+    #[test]
+    fn launch_step_warns_when_saved_session_context_changed() {
+        let started = make_started_feature_with(|input| input.kind = "chore".into(), 2000);
+        let implement = step_of(&started, "implement").clone();
+        let with_session = Feature {
+            steps: started
+                .steps
+                .iter()
+                .map(|step| {
+                    if step.id == implement.id {
+                        FeatureStep {
+                            session_id: Some("ses-old".into()),
+                            profile_id: Some("implementador".into()),
+                            context_hash: Some("old-hash".into()),
+                            ..step.clone()
+                        }
+                    } else {
+                        step.clone()
+                    }
+                })
+                .collect(),
+            ..started.clone()
+        };
+        let mut gateway = FakePlanningGateway::default();
+        gateway.step_runner = Some(test_runner(&started.id));
+        let mut profiles = fake_profiles(vec![make_profile()]);
+        let mut chat = FakeChat::default();
+
+        let result = launch_step(
+            &mut gateway,
+            &mut profiles,
+            &mut chat,
+            with_session,
+            &implement.id,
+            None,
+            None,
+            3000,
+        )
+        .unwrap();
+
+        assert_eq!(result.session_id, "ses-old");
+        assert_eq!(
+            result.runner.warnings,
+            vec![
+                "El contexto del paso cambió; la sesión guardada puede no estar en este servidor."
+            ]
+        );
+    }
+
+    #[test]
+    fn launch_step_rejects_step_not_ready() {
+        let started = make_started_feature();
+        let recon = step_of(&started, "recon").clone();
+        let mut gateway = FakePlanningGateway::default();
+        let mut profiles = fake_profiles(vec![make_profile()]);
+        let mut chat = FakeChat::default();
+
+        let error = launch_step(
+            &mut gateway,
+            &mut profiles,
+            &mut chat,
+            started,
+            &recon.id,
+            None,
+            None,
+            3000,
+        )
+        .unwrap_err();
+        assert!(error.contains("dependencias pendientes"));
+        assert!(gateway.step_runner_calls.is_empty());
+    }
+
+    #[test]
+    fn launch_step_requires_a_profile() {
+        let started = make_started_feature_with(|input| input.kind = "chore".into(), 2000);
+        let implement = step_of(&started, "implement").clone();
+        let mut gateway = FakePlanningGateway::default();
+        let mut profiles = fake_profiles(Vec::new());
+        let mut chat = FakeChat::default();
+
+        let error = launch_step(
+            &mut gateway,
+            &mut profiles,
+            &mut chat,
+            started,
+            &implement.id,
+            None,
+            None,
+            3000,
+        )
+        .unwrap_err();
+        assert_eq!(error, "Crea un perfil antes de lanzar la sesión del paso.");
+        assert!(gateway.step_runner_calls.is_empty());
+        assert!(chat.create_calls.is_empty());
+    }
+
+    #[test]
+    fn launch_step_removes_new_session_when_save_fails() {
+        let started = make_started_feature_with(|input| input.kind = "chore".into(), 2000);
+        let implement = step_of(&started, "implement").clone();
+        let mut gateway = FakePlanningGateway {
+            save_error: Some("disco lleno".into()),
+            ..Default::default()
+        };
+        let mut profiles = fake_profiles(vec![make_profile()]);
+        let mut chat = FakeChat {
+            create_id: Some("ses-step".into()),
+            ..Default::default()
+        };
+
+        let error = launch_step(
+            &mut gateway,
+            &mut profiles,
+            &mut chat,
+            started.clone(),
+            &implement.id,
+            None,
+            None,
+            3000,
+        )
+        .unwrap_err();
+        assert_eq!(error, "disco lleno");
+        assert_eq!(chat.remove_calls, vec!["ses-step".to_string()]);
+        assert!(chat.prompt_calls.is_empty());
+    }
+
+    #[test]
+    fn launch_step_keeps_saved_session_when_prompt_fails_and_propagates_runner_errors() {
+        let started = make_started_feature_with(|input| input.kind = "chore".into(), 2000);
+        let implement = step_of(&started, "implement").clone();
+        let mut gateway = FakePlanningGateway::default();
+        let mut profiles = fake_profiles(vec![make_profile()]);
+        let mut chat = FakeChat {
+            create_id: Some("ses-step".into()),
+            prompt_error: Some("envío roto".into()),
+            ..Default::default()
+        };
+
+        let error = launch_step(
+            &mut gateway,
+            &mut profiles,
+            &mut chat,
+            started.clone(),
+            &implement.id,
+            None,
+            None,
+            3000,
+        )
+        .unwrap_err();
+        assert_eq!(error, "envío roto");
+        assert_eq!(gateway.saved.len(), 1);
+        assert!(chat.remove_calls.is_empty());
+
+        let mut gateway = FakePlanningGateway {
+            step_runner_error: Some("runner roto".into()),
+            ..Default::default()
+        };
+        let mut chat = FakeChat::default();
+        let error = launch_step(
+            &mut gateway,
+            &mut profiles,
+            &mut chat,
+            started,
+            &implement.id,
+            None,
+            None,
+            3000,
+        )
+        .unwrap_err();
+        assert_eq!(error, "runner roto");
+        assert!(chat.create_calls.is_empty());
+        assert!(gateway.saved.is_empty());
+    }
+
+    #[test]
+    fn advance_step_finishes_to_review_and_approves_to_done() {
+        let started = make_started_feature_with(|input| input.kind = "chore".into(), 2000);
+        let implement = step_of(&started, "implement").clone();
+        let running = Feature {
+            steps: started
+                .steps
+                .iter()
+                .map(|step| {
+                    if step.id == implement.id {
+                        FeatureStep {
+                            status: "running".into(),
+                            session_id: Some("ses-step".into()),
+                            ..step.clone()
+                        }
+                    } else {
+                        step.clone()
+                    }
+                })
+                .collect(),
+            ..started
+        };
+        let mut gateway = FakePlanningGateway::default();
+
+        let review = advance_step(
+            &mut gateway,
+            running,
+            &implement.id,
+            AdvanceStepAction::Finish,
+            3000,
+        )
+        .unwrap();
+        assert_eq!(
+            review
+                .steps
+                .iter()
+                .find(|step| step.id == implement.id)
+                .unwrap()
+                .status,
+            "awaiting-review"
+        );
+        let done = advance_step(
+            &mut gateway,
+            review,
+            &implement.id,
+            AdvanceStepAction::Approve,
+            4000,
+        )
+        .unwrap();
+        assert_eq!(
+            done.steps
+                .iter()
+                .find(|step| step.id == implement.id)
+                .unwrap()
+                .status,
+            "done"
+        );
+        assert_eq!(gateway.saved.len(), 2);
+        assert_eq!(gateway.saved[0].updated_at, 3000);
+        assert_eq!(gateway.saved[1].updated_at, 4000);
+    }
+
+    #[test]
+    fn advance_step_rejects_finishing_a_pending_step() {
+        let started = make_started_feature_with(|input| input.kind = "chore".into(), 2000);
+        let implement = step_of(&started, "implement").clone();
+        let mut gateway = FakePlanningGateway::default();
+
+        let error = advance_step(
+            &mut gateway,
+            started,
+            &implement.id,
+            AdvanceStepAction::Finish,
+            3000,
+        )
+        .unwrap_err();
+        assert!(error.contains("No se puede pasar"));
+        assert!(gateway.saved.is_empty());
+    }
+
+    fn coordinator_runner(feature_id: &str) -> FeatureRunnerInfo {
+        let mut runner = test_runner(feature_id);
+        runner.profile_id = Some("coord".into());
+        runner.directory = format!("/data/features/{feature_id}/web");
+        runner
+    }
+
+    #[test]
+    fn launch_coordinator_starts_runner_creates_session_and_saves_coordination() {
+        let started = make_started_feature();
+        let runner = coordinator_runner(&started.id);
+        let mut gateway = FakePlanningGateway {
+            runner: Some(runner.clone()),
+            ..Default::default()
+        };
+        let mut profiles = fake_profiles(vec![make_profile()]);
+        let mut chat = FakeChat {
+            create_id: Some("ses-coord".into()),
+            ..Default::default()
+        };
+
+        let result = launch_coordinator(
+            &mut gateway,
+            &mut profiles,
+            &mut chat,
+            started.clone(),
+            Some("coord"),
+            3000,
+        )
+        .unwrap();
+
+        assert_eq!(
+            gateway.runner_calls,
+            vec![(started.id.clone(), Some("coord".to_string()))]
+        );
+        assert_eq!(chat.create_calls.len(), 1);
+        let input = &chat.create_calls[0].1;
+        assert_eq!(input.directory, runner.directory);
+        assert_eq!(input.title, format!("Coordinación · {}", started.name));
+        assert_eq!(input.agent, None);
+        assert_eq!(input.model, None);
+        assert_eq!(chat.prompt_calls.len(), 1);
+        assert_eq!(chat.prompt_calls[0].0, "ses-coord");
+        assert!(chat.prompt_calls[0].1.contains("Eres el coordinador"));
+
+        let coordinate = step_of(&result.feature, "coordinate");
+        assert_eq!(coordinate.session_id.as_deref(), Some("ses-coord"));
+        assert_eq!(coordinate.profile_id.as_deref(), Some("coord"));
+        assert_eq!(coordinate.status, "running");
+        assert_eq!(result.feature.status, "running");
+        assert_eq!(result.session_id, "ses-coord");
+    }
+
+    #[test]
+    fn launch_coordinator_reuses_existing_session_without_reprompting() {
+        let started = make_started_feature();
+        let with_session = Feature {
+            steps: started
+                .steps
+                .iter()
+                .map(|step| {
+                    if step.step_type == "coordinate" {
+                        FeatureStep {
+                            session_id: Some("ses-old".into()),
+                            profile_id: Some("coord".into()),
+                            ..step.clone()
+                        }
+                    } else {
+                        step.clone()
+                    }
+                })
+                .collect(),
+            ..started.clone()
+        };
+        let mut gateway = FakePlanningGateway::default();
+        let mut profiles = fake_profiles(vec![make_profile()]);
+        let mut chat = FakeChat::default();
+
+        let result = launch_coordinator(
+            &mut gateway,
+            &mut profiles,
+            &mut chat,
+            with_session,
+            None,
+            3000,
+        )
+        .unwrap();
+
+        assert!(chat.create_calls.is_empty());
+        assert!(chat.prompt_calls.is_empty());
+        assert_eq!(
+            gateway.runner_calls,
+            vec![(started.id.clone(), Some("coord".to_string()))]
+        );
+        assert_eq!(result.session_id, "ses-old");
+        assert!(gateway.saved.is_empty());
+    }
+
+    #[test]
+    fn launch_coordinator_applies_policy_and_resolves_agent() {
+        let started = make_started_feature();
+        let mut runner = coordinator_runner(&started.id);
+        runner.server.model = Some("provider/fallback".into());
+        let mut gateway = FakePlanningGateway {
+            runner: Some(runner.clone()),
+            ..Default::default()
+        };
+        let mut profiles = fake_profiles(vec![ProfileManifest {
+            id: "coord".into(),
+            name: "Coord".into(),
+            agents: vec!["coordinator".into()],
+            model_policy: Some(ModelPolicy {
+                agents: BTreeMap::from([("coordinator".into(), "anthropic/claude".into())]),
+                steps: BTreeMap::from([("coordinate".into(), "openai/gpt".into())]),
+                escalation: None,
+            }),
+            ..make_profile()
+        }]);
+        let mut chat = FakeChat {
+            create_id: Some("ses-coord".into()),
+            ..Default::default()
+        };
+
+        let result = launch_coordinator(
+            &mut gateway,
+            &mut profiles,
+            &mut chat,
+            started.clone(),
+            Some("coord"),
+            3000,
+        )
+        .unwrap();
+
+        let input = &chat.create_calls[0].1;
+        assert_eq!(input.title, format!("Coordinación · {}", started.name));
+        assert_eq!(input.agent.as_deref(), Some("coordinator"));
+        assert_eq!(
+            input.model,
+            Some(ModelRef {
+                provider_id: "openai".into(),
+                id: "gpt".into()
+            })
+        );
+        let coordinate = step_of(&result.feature, "coordinate");
+        assert_eq!(coordinate.session_id.as_deref(), Some("ses-coord"));
+        assert_eq!(coordinate.profile_id.as_deref(), Some("coord"));
+        assert_eq!(coordinate.agent_id.as_deref(), Some("coordinator"));
+    }
+
+    #[test]
+    fn launch_coordinator_agent_model_wins_over_server_and_no_policy_keeps_server() {
+        let started = make_started_feature();
+        let mut runner = coordinator_runner(&started.id);
+        runner.server.model = Some("provider/fallback".into());
+        let mut gateway = FakePlanningGateway {
+            runner: Some(runner.clone()),
+            ..Default::default()
+        };
+        let mut profiles = fake_profiles(vec![ProfileManifest {
+            id: "coord".into(),
+            name: "Coord".into(),
+            agents: vec!["coordinator".into()],
+            model_policy: Some(ModelPolicy {
+                agents: BTreeMap::from([("coordinator".into(), "anthropic/claude".into())]),
+                steps: BTreeMap::new(),
+                escalation: None,
+            }),
+            ..make_profile()
+        }]);
+        let mut chat = FakeChat {
+            create_id: Some("ses-coord".into()),
+            ..Default::default()
+        };
+        launch_coordinator(
+            &mut gateway,
+            &mut profiles,
+            &mut chat,
+            started.clone(),
+            Some("coord"),
+            3000,
+        )
+        .unwrap();
+        assert_eq!(
+            chat.create_calls[0].1.model,
+            Some(ModelRef {
+                provider_id: "anthropic".into(),
+                id: "claude".into()
+            })
+        );
+
+        let mut gateway = FakePlanningGateway {
+            runner: Some(runner),
+            ..Default::default()
+        };
+        let mut profiles = fake_profiles(vec![ProfileManifest {
+            id: "coord".into(),
+            name: "Coord".into(),
+            agents: Vec::new(),
+            model_policy: None,
+            ..make_profile()
+        }]);
+        let mut chat = FakeChat {
+            create_id: Some("ses-coord".into()),
+            ..Default::default()
+        };
+        launch_coordinator(
+            &mut gateway,
+            &mut profiles,
+            &mut chat,
+            started,
+            Some("coord"),
+            3000,
+        )
+        .unwrap();
+        assert_eq!(
+            chat.create_calls[0].1.model,
+            Some(ModelRef {
+                provider_id: "provider".into(),
+                id: "fallback".into()
+            })
+        );
+    }
+
+    #[test]
+    fn launch_coordinator_rejects_fast_flow_and_missing_coordinate_step() {
+        let fast = make_started_feature_with(|input| input.kind = "hotfix".into(), 2000);
+        let mut gateway = FakePlanningGateway::default();
+        let mut profiles = fake_profiles(vec![make_profile()]);
+        let mut chat = FakeChat::default();
+        let error = launch_coordinator(
+            &mut gateway,
+            &mut profiles,
+            &mut chat,
+            fast,
+            Some("coord"),
+            3000,
+        )
+        .unwrap_err();
+        assert_eq!(error, "El flujo rápido no tiene coordinador.");
+        assert!(gateway.runner_calls.is_empty());
+
+        let mut standard = make_started_feature();
+        standard.steps.retain(|step| step.step_type != "coordinate");
+        let error = launch_coordinator(
+            &mut gateway,
+            &mut profiles,
+            &mut chat,
+            standard,
+            Some("coord"),
+            3000,
+        )
+        .unwrap_err();
+        assert_eq!(error, "La feature no tiene paso de coordinación.");
+        assert!(gateway.runner_calls.is_empty());
+    }
+
+    #[test]
+    fn launch_coordinator_propagates_runner_profile_and_prompt_errors() {
+        let started = make_started_feature();
+        let mut gateway = FakePlanningGateway {
+            runner_error: Some("runner roto".into()),
+            ..Default::default()
+        };
+        let mut profiles = fake_profiles(vec![make_profile()]);
+        let mut chat = FakeChat::default();
+        let error = launch_coordinator(
+            &mut gateway,
+            &mut profiles,
+            &mut chat,
+            started.clone(),
+            Some("coord"),
+            3000,
+        )
+        .unwrap_err();
+        assert_eq!(error, "runner roto");
+        assert!(chat.create_calls.is_empty());
+
+        let mut gateway = FakePlanningGateway::default();
+        let mut profiles = FakeProfiles {
+            profiles: vec![make_profile()],
+            error: Some("perfiles rotos".into()),
+        };
+        let error = launch_coordinator(
+            &mut gateway,
+            &mut profiles,
+            &mut chat,
+            started.clone(),
+            Some("coord"),
+            3000,
+        )
+        .unwrap_err();
+        assert_eq!(error, "perfiles rotos");
+        assert!(chat.create_calls.is_empty());
+
+        let mut gateway = FakePlanningGateway::default();
+        let mut profiles = fake_profiles(vec![make_profile()]);
+        let mut chat = FakeChat {
+            create_id: Some("ses-coord".into()),
+            prompt_error: Some("envío roto".into()),
+            ..Default::default()
+        };
+        let error = launch_coordinator(
+            &mut gateway,
+            &mut profiles,
+            &mut chat,
+            started,
+            Some("coord"),
+            3000,
+        )
+        .unwrap_err();
+        assert_eq!(error, "envío roto");
+        assert_eq!(gateway.saved.len(), 1);
+    }
+
+    #[test]
+    fn approve_decomposition_writes_artifact_refreshes_steps_and_provisions_new_targets() {
+        let started = make_started_feature();
+        let content = r#"```feature-decomposition
+{
+  "requestTargets": [{ "name": "Back", "repoPath": "/repos/back", "scopes": ["api"] }],
+  "proposeSteps": [{ "targetId": "target-web", "scopes": ["src"] }]
+}
+```"#;
+        let mut gateway = FakePlanningGateway::default();
+
+        let result = approve_decomposition(&mut gateway, started.clone(), content, 3000).unwrap();
+
+        assert_eq!(
+            gateway.artifact_calls,
+            vec![(
+                started.id.clone(),
+                "DECOMPOSITION.md".to_string(),
+                content.to_string()
+            )]
+        );
+        assert_eq!(result.added_targets, 1);
+        assert_eq!(gateway.provision_calls, vec![started.id.clone()]);
+        let back = result
+            .feature
+            .targets
+            .iter()
+            .find(|target| target.name == "Back")
+            .unwrap();
+        assert_eq!(back.relative_path, "back");
+        let coordinate = step_of(&result.feature, "coordinate");
+        assert_eq!(coordinate.status, "done");
+        assert!(result.warnings.is_empty());
+    }
+
+    #[test]
+    fn approve_decomposition_rejects_invalid_block_without_side_effects() {
+        let started = make_started_feature();
+        let mut gateway = FakePlanningGateway::default();
+
+        let error = approve_decomposition(&mut gateway, started, "# sin bloque", 3000).unwrap_err();
+        assert!(error.contains("feature-decomposition"));
+        assert!(gateway.artifact_calls.is_empty());
+        assert!(gateway.saved.is_empty());
+        assert!(gateway.provision_calls.is_empty());
+    }
+
+    #[test]
+    fn approve_decomposition_rejects_fast_flow_and_propagates_artifact_save_and_provision_errors() {
+        let fast = make_started_feature_with(|input| input.kind = "hotfix".into(), 2000);
+        let mut gateway = FakePlanningGateway::default();
+        let content = "```feature-decomposition\n{}\n```";
+        let error = approve_decomposition(&mut gateway, fast, content, 3000).unwrap_err();
+        assert!(error.contains("flujo rápido"));
+        assert!(gateway.artifact_calls.is_empty());
+
+        let started = make_started_feature();
+        let mut gateway = FakePlanningGateway {
+            artifact_error: Some("disco roto".into()),
+            ..Default::default()
+        };
+        let error =
+            approve_decomposition(&mut gateway, started.clone(), content, 3000).unwrap_err();
+        assert_eq!(error, "disco roto");
+        assert!(gateway.saved.is_empty());
+
+        let mut gateway = FakePlanningGateway {
+            save_error: Some("guardado roto".into()),
+            ..Default::default()
+        };
+        let error =
+            approve_decomposition(&mut gateway, started.clone(), content, 3000).unwrap_err();
+        assert_eq!(error, "guardado roto");
+        assert!(gateway.provision_calls.is_empty());
+    }
+
+    #[test]
+    fn approve_decomposition_combines_provision_errors_and_warnings_and_skips_without_new_targets() {
+        let started = make_started_feature();
+        let content = r#"```feature-decomposition
+{
+  "requestTargets": [{ "name": "Back", "repoPath": "/repos/back", "scopes": ["api"] }]
+}
+```"#;
+        let mut gateway = FakePlanningGateway {
+            provision_errors: vec!["error de bootstrap".into()],
+            provision_warnings: vec!["aviso de git".into()],
+            ..Default::default()
+        };
+        let result = approve_decomposition(&mut gateway, started.clone(), content, 3000).unwrap();
+        assert_eq!(result.added_targets, 1);
+        assert_eq!(result.warnings, vec!["error de bootstrap", "aviso de git"]);
+
+        let no_new_targets = r#"```feature-decomposition
+{
+  "proposeSteps": [{ "targetId": "target-web", "scopes": ["src"] }]
+}
+```"#;
+        let mut gateway = FakePlanningGateway::default();
+        let result =
+            approve_decomposition(&mut gateway, started.clone(), no_new_targets, 3000).unwrap();
+        assert_eq!(result.added_targets, 0);
+        assert!(gateway.provision_calls.is_empty());
+
+        let mut gateway = FakePlanningGateway {
+            provision_error: Some("provisión rota".into()),
+            ..Default::default()
+        };
+        let error = approve_decomposition(&mut gateway, started, content, 3000).unwrap_err();
+        assert_eq!(error, "provisión rota");
+        assert_eq!(gateway.saved.len(), 1);
     }
 }
