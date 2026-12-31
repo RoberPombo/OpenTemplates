@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=OpenTemplates
+GenericName=Workspace Manager
+Comment=Contextos de opencode compartidos por huella y perfiles por sesión
+Exec=opentemplates-ui %U
+Icon=opentemplates
+Terminal=false
+Categories=Development;Utility;
+StartupNotify=true
+StartupWMClass=OpenTemplates

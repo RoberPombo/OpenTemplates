@@ -128,13 +128,13 @@ La retirada de Tauri/`../OpenConfApp` queda fuera de esta fase; solo se hace
 cuando la app nueva esté validada. Estas tareas cierran las diferencias
 conocidas de `docs/paridad-slint.md` y el empaquetado mínimo.
 
-- [ ] **P1 — Licencia, iconos y `.desktop`**
-  - Añadir `LICENSE` MIT en la raíz (mismo texto que `../OpenConfApp/LICENSE`).
-  - Copiar explícitamente los iconos necesarios desde
+- [x] **P1 — Licencia, iconos y `.desktop`**
+  - Añadido `LICENSE` MIT en la raíz (mismo texto que `../OpenConfApp/LICENSE`).
+  - Copiados explícitamente los iconos necesarios desde
     `../OpenConfApp/src-tauri/icons` a `packaging/icons/` (32, 128, 128@2x,
     icon.png, icon.ico, icon.icns), sin tocar el original.
-  - Versionar `packaging/opentemplates.desktop` y validarlo con
-    `desktop-file-validate`; documentar uso en `docs/empaquetado-slint.md`.
+  - Versionado `packaging/opentemplates.desktop` y validado con
+    `desktop-file-validate`; documentado su uso en `docs/empaquetado-slint.md`.
 
 - [ ] **P2 — Empaquetado Linux y CI**
   - Crear `packaging/build-deb.sh` reproducible que compile release offline,
