@@ -195,3 +195,32 @@ conocidas de `docs/paridad-slint.md` y el empaquetado mínimo.
     pendiente (AppImage/macOS/Windows, release/updater, ejecución real de la
     checklist, retirada de Tauri). La pasada manual completa queda pendiente de
     ejecutar; `../OpenConfApp` permanece intacto.
+
+## Fase 4b — Binarios por plataforma (Linux .deb, macOS y Windows)
+
+Decisión: en Linux el artefacto es `.deb` (no se hace AppImage). La retirada de
+Tauri sigue fuera de esta fase.
+
+- [ ] **P6 — Compatibilidad multiplataforma y scripts nativos**
+  - Ajustar `Cargo.toml`/código para compilar en macOS y Windows: dependencias
+    por target (`rfd` Linux con `xdg-portal`+`wayland`; `notify-rust` Linux con
+    `z`; `libc` solo Unix), shell por defecto en Windows (`COMSPEC`/`cmd.exe`),
+    atributo `windows_subsystem` en release, revisar `cfg` de Unix en tests.
+  - Añadir `packaging/build-macos.sh`: compila release offline, monta
+    `OpenTemplates.app` (Info.plist, binario, `AppIcon.icns`) y genera `.dmg`
+    con `hdiutil` si existe (si no, `.zip`).
+  - Añadir `packaging/build-windows.ps1` (+ icono `.ico` y plantilla NSIS si
+    aplica): compila release offline, prepara carpeta portable y genera `.zip`
+    y, si `makensis` está disponible, instalador `.exe`.
+  - Mantener `packaging/build-deb.sh` como artefacto Linux; documentar en
+    `docs/empaquetado-slint.md` y marcar P6 en el plan. Verificar en Linux con
+    `cargo test --offline` y `cargo build --offline`.
+
+- [ ] **P7 — Workflow de release multiplataforma**
+  - Añadir `.github/workflows/release.yml` (workflow_dispatch + tags `v*`) con
+    matriz Linux/macOS/Windows que ejecute los scripts de empaquetado y suba
+    los artefactos (`.deb`, `.dmg`/`.zip`, `.zip`/`.exe`); en tags, adjuntarlos
+    a la GitHub Release si el repositorio la usa (sin tocar `../OpenConfApp`).
+  - Actualizar `docs/empaquetado-slint.md`, `docs/paridad-slint.md` y marcar
+    P7 en el plan; dejar claro que AppImage no se hace y que la firma/notarización
+    y la prueba en máquinas limpias quedan pendientes.
