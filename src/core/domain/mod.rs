@@ -3,3 +3,4 @@
 
 pub mod shared;
 pub mod theme;
+pub mod workspace;
