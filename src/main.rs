@@ -7,7 +7,7 @@ use opentemplates_ui::app::bridge::{
 };
 use opentemplates_ui::app::delegations::DelegationForm;
 use opentemplates_ui::app::features::FeatureForm;
-use opentemplates_ui::app::overlays::{self, OverlayContext};
+use opentemplates_ui::app::overlays::{self, OverlayContext, apply_overlay_spec};
 use opentemplates_ui::app::palette::{self as palette_ui, PaletteState};
 use opentemplates_ui::app::preview as preview_ui;
 use opentemplates_ui::app::profiles::{ProfileForm, SubprofileForm};
@@ -18,9 +18,9 @@ use opentemplates_ui::app::terminal as terminal_ui;
 #[cfg(test)]
 use opentemplates_ui::app::view::{resolve_selection, workspace_items};
 use opentemplates_ui::core::domain::palette::{PaletteAction, ShortcutContext};
-use opentemplates_ui::core::model::AppSettings;
+use opentemplates_ui::core::model::{AppSettings, Workspace, WorkspaceMode};
 #[cfg(test)]
-use opentemplates_ui::core::model::{Bootstrap, Workspace, WorkspaceMode};
+use opentemplates_ui::core::model::Bootstrap;
 use opentemplates_ui::core::state::AppState;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -75,6 +75,11 @@ fn main() -> Result<(), slint::PlatformError> {
                 Vec::<opentemplates_ui::ChatBlockItem>::new(),
             ))));
             app.set_chat_busy(false);
+            app.set_chat_goal_text("".into());
+            app.set_chat_goal_max_turns("5".into());
+            app.set_chat_goal_max_cost("".into());
+            app.set_chat_goal_status("".into());
+            app.set_chat_goal_editing(false);
             if let Some(bridge) = &select_bridge {
                 bridge.stop_chat_stream();
             }
@@ -294,6 +299,7 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
+    let overlay_state = app_state.clone();
     let weak = app.as_weak();
     app.on_request_overlay(move |action| {
         let Some(app) = weak.upgrade() else {
@@ -301,6 +307,9 @@ fn main() -> Result<(), slint::PlatformError> {
         };
         let action = action.as_str();
         let context = match action {
+            overlays::DELETE_WORKSPACE => {
+                workspace_delete_context(overlay_state.as_ref(), &app)
+            }
             overlays::DELETE_CONTEXTS => OverlayContext {
                 count: app.get_context_candidates().row_count(),
                 ..OverlayContext::default()
@@ -341,14 +350,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let Some(spec) = overlays::overlay_for(action, &context) else {
             return;
         };
-        app.set_overlay_action(spec.action.into());
-        app.set_overlay_title(spec.title.into());
-        app.set_overlay_message(spec.message.into());
-        app.set_overlay_confirm_label(spec.confirm_label.into());
-        app.set_overlay_cancel_label(spec.cancel_label.into());
-        app.set_overlay_danger(spec.danger);
-        app.set_overlay_shows_feature_detail(spec.shows_feature_detail);
-        app.set_overlay_visible(true);
+        apply_overlay_spec(&app, &spec);
     });
 
     let weak = app.as_weak();
@@ -369,6 +371,7 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
+    let confirm_bridge = bridge.clone();
     let weak = app.as_weak();
     app.on_overlay_confirm(move || {
         let Some(app) = weak.upgrade() else {
@@ -378,6 +381,21 @@ fn main() -> Result<(), slint::PlatformError> {
         app.set_overlay_visible(false);
         app.set_overlay_action("".into());
         match action.as_str() {
+            overlays::DELETE_WORKSPACE | overlays::DELETE_WORKSPACE_FORCE => {
+                let force = action == overlays::DELETE_WORKSPACE_FORCE;
+                let Some(id) = selected_workspace_id(&app) else {
+                    show_error_banner(&app, "Selecciona un workspace");
+                    return;
+                };
+                if let Some(bridge) = &confirm_bridge {
+                    bridge.delete_workspace(id, force);
+                } else {
+                    show_error_banner(
+                        &app,
+                        "No se pudo eliminar el workspace: la aplicación no está disponible",
+                    );
+                }
+            }
             overlays::DELETE_CONTEXTS => {
                 app.set_context_cleanup_confirm(false);
                 app.invoke_delete_contexts();
@@ -1280,6 +1298,59 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
+    let save_goal_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_save_chat_goal(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(workspace_id) = selected_workspace_id(&app) else {
+            show_error_banner(&app, "Selecciona un workspace");
+            return;
+        };
+        let session_id = app.get_chat_selected_session().trim().to_string();
+        if session_id.is_empty() {
+            show_error_banner(&app, "Selecciona o crea una sesión antes de definir el objetivo");
+            return;
+        }
+        let text = app.get_chat_goal_text().to_string();
+        let max_turns = app.get_chat_goal_max_turns().to_string();
+        let max_cost = app.get_chat_goal_max_cost().to_string();
+        if let Some(bridge) = &save_goal_bridge {
+            bridge.save_chat_goal(workspace_id, session_id, text, max_turns, max_cost);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo guardar el objetivo: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let remove_goal_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_remove_chat_goal(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(workspace_id) = selected_workspace_id(&app) else {
+            show_error_banner(&app, "Selecciona un workspace");
+            return;
+        };
+        let session_id = app.get_chat_selected_session().trim().to_string();
+        if session_id.is_empty() {
+            show_error_banner(&app, "Selecciona o crea una sesión");
+            return;
+        }
+        if let Some(bridge) = &remove_goal_bridge {
+            bridge.remove_chat_goal(workspace_id, session_id);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo quitar el objetivo: la aplicación no está disponible",
+            );
+        }
+    });
+
     let refresh_features_bridge = bridge.clone();
     let weak = app.as_weak();
     app.on_refresh_features(move || {
@@ -2100,6 +2171,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     let activate_palette_state = Rc::clone(&palette_state);
     let activate_recent = Rc::clone(&recent_ids);
+    let activate_bridge = bridge.clone();
     let weak = app.as_weak();
     app.on_palette_activate(move || {
         let Some(app) = weak.upgrade() else {
@@ -2108,7 +2180,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let action = activate_palette_state.borrow().activate_selected();
         if let Some(action) = action {
             close_palette(&app, &activate_palette_state);
-            dispatch_palette_action(&app, action, &activate_recent);
+            dispatch_palette_action(&app, action, &activate_recent, activate_bridge.as_ref());
         }
     });
 
@@ -2128,6 +2200,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let key_palette_state = Rc::clone(&palette_state);
     let key_recent = Rc::clone(&recent_ids);
     let key_app_state = app_state.clone();
+    let key_bridge = bridge.clone();
     let weak = app.as_weak();
     app.on_handle_key(move |text, control, meta, shift, alt| {
         let Some(app) = weak.upgrade() else {
@@ -2196,7 +2269,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let Some(action) = palette_ui::action_for_shortcut(&context, &action_id) else {
             return false;
         };
-        dispatch_palette_action(&app, action, &key_recent)
+        dispatch_palette_action(&app, action, &key_recent, key_bridge.as_ref())
     });
 
     let result = app.run();
@@ -2321,6 +2394,7 @@ fn dispatch_palette_action(
     app: &AppWindow,
     action: PaletteAction,
     recent: &Rc<RefCell<Vec<String>>>,
+    bridge: Option<&UiBridge>,
 ) -> bool {
     match action {
         PaletteAction::Create => {
@@ -2338,12 +2412,12 @@ fn dispatch_palette_action(
             app.invoke_open_palette();
             true
         }
-        PaletteAction::Delegate { id } => dispatch_palette_delegate(app, &id),
+        PaletteAction::Delegate { id } => dispatch_palette_delegate(app, &id, bridge),
         PaletteAction::Unknown { .. } => false,
     }
 }
 
-fn dispatch_palette_delegate(app: &AppWindow, id: &str) -> bool {
+fn dispatch_palette_delegate(app: &AppWindow, id: &str, bridge: Option<&UiBridge>) -> bool {
     match id {
         "app.about" => {
             app.invoke_open_about();
@@ -2357,10 +2431,56 @@ fn dispatch_palette_delegate(app: &AppWindow, id: &str) -> bool {
             app.invoke_stop_workspace();
             true
         }
+        "workspace.delete" => {
+            app.invoke_request_overlay(overlays::DELETE_WORKSPACE.into());
+            true
+        }
         "session.new" => {
             app.set_settings_visible(false);
             app.set_active_tab("chat".into());
             app.invoke_new_chat_session();
+            true
+        }
+        "session.stop" => {
+            let Some(workspace_id) = selected_workspace_id(app) else {
+                show_error_banner(app, "Selecciona un workspace");
+                return false;
+            };
+            let session_id = app.get_chat_selected_session().trim().to_string();
+            if session_id.is_empty() {
+                show_error_banner(app, "Selecciona o crea una sesión antes de parar el turno");
+                return false;
+            }
+            let Some(bridge) = bridge else {
+                show_error_banner(
+                    app,
+                    "No se pudo parar el turno: la aplicación no está disponible",
+                );
+                return false;
+            };
+            bridge.stop_chat_turn(workspace_id, session_id);
+            true
+        }
+        "session.export" | "session.export-markdown" => {
+            let format = if id == "session.export-markdown" {
+                "markdown"
+            } else {
+                "json"
+            };
+            export_palette_session(app, bridge, format)
+        }
+        "session.goal" => {
+            app.set_settings_visible(false);
+            app.set_active_tab("chat".into());
+            app.set_chat_goal_editing(true);
+            app.invoke_open_chat();
+            true
+        }
+        "panel.sessions" => {
+            app.set_settings_visible(false);
+            app.set_active_tab("chat".into());
+            app.set_chat_sessions_visible(!app.get_chat_sessions_visible());
+            app.invoke_open_chat();
             true
         }
         "panel.workspace" => {
@@ -2440,6 +2560,69 @@ fn dispatch_palette_delegate(app: &AppWindow, id: &str) -> bool {
             }
         }
         _ => false,
+    }
+}
+
+fn export_palette_session(app: &AppWindow, bridge: Option<&UiBridge>, format: &str) -> bool {
+    let Some(workspace_id) = selected_workspace_id(app) else {
+        show_error_banner(app, "Selecciona un workspace");
+        return false;
+    };
+    let session_id = app.get_chat_selected_session().trim().to_string();
+    if session_id.is_empty() {
+        show_error_banner(app, "Abre una sesión para poder exportarla.");
+        return false;
+    }
+    let Some(bridge) = bridge else {
+        show_error_banner(
+            app,
+            "No se pudo exportar la sesión: la aplicación no está disponible",
+        );
+        return false;
+    };
+    let title = chat_session_title(app, &session_id);
+    bridge.export_chat_session(workspace_id, session_id, title, format.to_string());
+    true
+}
+
+fn chat_session_title(app: &AppWindow, session_id: &str) -> String {
+    let model = app.get_chat_sessions();
+    for index in 0..model.row_count() {
+        if let Some(item) = model.row_data(index)
+            && item.id.as_str() == session_id
+        {
+            return item.title.to_string();
+        }
+    }
+    String::new()
+}
+
+fn workspace_delete_context(
+    state: Option<&Arc<AppState>>,
+    app: &AppWindow,
+) -> OverlayContext {
+    let Some(state) = state else {
+        return OverlayContext::default();
+    };
+    let Some(id) = selected_workspace_id(app) else {
+        return OverlayContext::default();
+    };
+    let Ok(workspaces) = state.workspaces.lock() else {
+        return OverlayContext::default();
+    };
+    workspaces
+        .iter()
+        .find(|workspace| workspace.id == id)
+        .map(workspace_delete_overlay_context)
+        .unwrap_or_default()
+}
+
+fn workspace_delete_overlay_context(workspace: &Workspace) -> OverlayContext {
+    OverlayContext {
+        name: workspace.name.clone(),
+        worktree: workspace.mode == WorkspaceMode::Worktree,
+        branch: workspace.branch.clone().unwrap_or_default(),
+        ..OverlayContext::default()
     }
 }
 
@@ -2666,6 +2849,24 @@ mod tests {
         ws.branch = Some("  ".into());
         let items = workspace_items(&bootstrap(vec![ws], Vec::new()));
         assert_eq!(items[0].detail, "ad-hoc · parado");
+    }
+
+    #[test]
+    fn mapea_contexto_de_borrado_de_workspace_a_worktree_y_rama() {
+        let mut ws = workspace("w1", "Demo", WorkspaceMode::Worktree);
+        ws.branch = Some("feat/x".into());
+        let context = workspace_delete_overlay_context(&ws);
+        assert_eq!(context.name, "Demo");
+        assert!(context.worktree);
+        assert_eq!(context.branch, "feat/x");
+
+        let adhoc = workspace_delete_overlay_context(&workspace(
+            "w2",
+            "Suelto",
+            WorkspaceMode::Adhoc,
+        ));
+        assert!(!adhoc.worktree);
+        assert_eq!(adhoc.name, "Suelto");
     }
 
     #[test]

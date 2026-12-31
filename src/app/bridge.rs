@@ -16,11 +16,12 @@ use slint::{ComponentHandle, Model as _, ModelRc, VecModel, Weak};
 use crate::core::commands::common::now_ms;
 use crate::core::commands::lifecycle as core_lifecycle;
 use crate::core::commands::preview as preview_cmd;
+use crate::core::commands::workspaces as workspace_cmd;
 use crate::core::domain::chat::{
-    ChatStreamAction, apply_chat_event, chat_stream_reducer, event_requests_reload,
-    event_touches_session_list, initial_chat_stream_state,
+    ChatStreamAction, DEFAULT_GOAL_TURNS, Goal, apply_chat_event, chat_stream_reducer,
+    event_requests_reload, event_touches_session_list, initial_chat_stream_state, serialize_goal,
 };
-use crate::core::model::Bootstrap;
+use crate::core::model::{Bootstrap, WorkspaceMode};
 use crate::core::state::AppState;
 use crate::core::terminal::{PtyEvent, PtySession};
 use crate::{
@@ -42,6 +43,7 @@ use super::features::{
 use super::lifecycle::{self, LifecycleSnapshot};
 use super::notices::{NoticeEvent, NoticeState};
 use super::notifications::{NotificationQueue, ToastKind, send_native};
+use super::overlays::{self, OverlayContext, apply_overlay_spec};
 use super::preview as preview_ui;
 use super::profiles::{
     self as profiles_ui, ProfileForm, ProfileSaved, SubprofileForm, SubprofileSaved, profile_items,
@@ -51,8 +53,9 @@ use super::race::{self as race_ui, RaceForm, RaceSnapshot};
 use super::repos::{add_repo, remove_repo, update_repo_profile};
 use super::runtime::AppRuntime;
 use super::session_files::{
-    ExportOutcome, ImportedSession, SessionPathChoice, pick_export_dialog, pick_import_dialog,
-    read_session_path, resolve_path_choice, write_session_path,
+    ExportOutcome, ImportedSession, SessionDialogOutcome, SessionPathChoice, pick_export_dialog,
+    pick_export_dialog_named, pick_import_dialog, read_session_path, resolve_path_choice,
+    write_session_path,
 };
 use super::settings::{SettingsForm, load_settings, save_settings};
 use super::terminal as terminal_ui;
@@ -63,6 +66,17 @@ struct ChatStreamHandle {
     workspace_id: String,
     session_id: String,
     cancel: tokio::sync::watch::Sender<bool>,
+}
+
+enum DeleteWorkspaceOutcome {
+    Deleted(LifecycleSnapshot),
+    Dirty { name: String, branch: String },
+}
+
+enum ChatExportOutcome {
+    Cancelled,
+    Written(ExportOutcome, String, String),
+    Manual { contents: String, format: String },
 }
 
 static NEXT_CHAT_STREAM_ID: AtomicU64 = AtomicU64::new(1);
@@ -346,6 +360,97 @@ impl UiBridge {
         );
     }
 
+    /// Borra un workspace tras la confirmación de la UI. Si es un worktree
+    /// sucio y no se pidió `force`, devuelve un resultado que abre la segunda
+    /// confirmación con `DELETE_WORKSPACE_FORCE`.
+    pub fn delete_workspace(&self, id: String, force: bool) {
+        self.stop_chat_stream();
+        let state = Arc::clone(&self.state);
+        let notices = Arc::clone(&self.notices);
+        let toasts = Arc::clone(&self.toasts);
+        let notify_state = Arc::clone(&self.state);
+        let id_for_async = id.clone();
+        self.spawn(
+            async move {
+                struct Probe {
+                    is_worktree: bool,
+                    dirty: bool,
+                    name: String,
+                    branch: String,
+                }
+                let probe_state = Arc::clone(&state);
+                let probe_id = id_for_async.clone();
+                let probe = tokio::task::spawn_blocking(move || -> Result<Probe, String> {
+                    let workspace = probe_state
+                        .workspaces
+                        .lock()
+                        .map_err(|_| "estado bloqueado".to_string())?
+                        .iter()
+                        .find(|workspace| workspace.id == probe_id)
+                        .cloned()
+                        .ok_or_else(|| format!("Workspace '{probe_id}' no existe"))?;
+                    let is_worktree = workspace.mode == WorkspaceMode::Worktree;
+                    let mut dirty = false;
+                    if is_worktree && !force {
+                        dirty =
+                            core_lifecycle::worktree_status(&probe_state, probe_id.clone())?.dirty;
+                    }
+                    Ok(Probe {
+                        is_worktree,
+                        dirty,
+                        name: workspace.name,
+                        branch: workspace.branch.unwrap_or_default(),
+                    })
+                })
+                .await
+                .map_err(|err| format!("No se pudo preparar el borrado: {err}"))??;
+                if probe.dirty && !force {
+                    return Ok(DeleteWorkspaceOutcome::Dirty {
+                        name: probe.name,
+                        branch: probe.branch,
+                    });
+                }
+                workspace_cmd::delete_workspace(
+                    &state,
+                    id_for_async,
+                    Some(probe.is_worktree),
+                    Some(force),
+                    Some(false),
+                )
+                .await?;
+                let snapshot = lifecycle::refresh_snapshot(&state)?;
+                Ok(DeleteWorkspaceOutcome::Deleted(snapshot))
+            },
+            move |app, outcome| match outcome {
+                DeleteWorkspaceOutcome::Deleted(snapshot) => {
+                    apply_lifecycle_to_window(app, &snapshot, &notices);
+                    app.set_workspace_log("".into());
+                    push_toast(
+                        app,
+                        &toasts,
+                        state_notifications_enabled(&notify_state),
+                        ToastKind::Success,
+                        "Workspace",
+                        "Workspace eliminado.",
+                    );
+                }
+                DeleteWorkspaceOutcome::Dirty { name, branch } => {
+                    let context = OverlayContext {
+                        name,
+                        branch,
+                        worktree: true,
+                        ..OverlayContext::default()
+                    };
+                    if let Some(spec) =
+                        overlays::overlay_for(overlays::DELETE_WORKSPACE_FORCE, &context)
+                    {
+                        apply_overlay_spec(app, &spec);
+                    }
+                }
+            },
+        );
+    }
+
     /// Carga el log del workspace indicado si sigue seleccionado al terminar.
     pub fn load_log(&self, id: String) {
         let state = Arc::clone(&self.state);
@@ -482,6 +587,100 @@ impl UiBridge {
             move |app, outcome| {
                 if let Some(outcome) = outcome {
                     apply_export_outcome(app, &toasts, &notify_state, outcome);
+                }
+            },
+        );
+    }
+
+    /// Exporta la sesión activa (JSON o Markdown) usando el diálogo nativo y
+    /// los tickets de un solo uso de `session_files`.
+    pub fn export_chat_session(
+        &self,
+        workspace_id: String,
+        session_id: String,
+        title: String,
+        format: String,
+    ) {
+        let state = Arc::clone(&self.state);
+        let toasts = Arc::clone(&self.toasts);
+        let notify_state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                let transfer =
+                    chat_ui::export_chat_session(&state, &workspace_id, &session_id).await?;
+                let prepared =
+                    chat_ui::prepare_session_export(&transfer, &format, &title, now_ms() as i64)?;
+                let dialog_format = prepared.format.to_string();
+                let default_name = prepared.suggested_name;
+                let dialog = tokio::task::spawn_blocking(move || {
+                    pick_export_dialog_named(&dialog_format, &default_name)
+                })
+                .await
+                .map_err(|err| format!("No se pudo abrir el diálogo de archivo: {err}"))?;
+                match dialog {
+                    SessionDialogOutcome::Cancelled => Ok(ChatExportOutcome::Cancelled),
+                    SessionDialogOutcome::Unavailable => Ok(ChatExportOutcome::Manual {
+                        contents: prepared.contents,
+                        format: prepared.format.to_string(),
+                    }),
+                    SessionDialogOutcome::Picked(path) => {
+                        let write_state = Arc::clone(&state);
+                        let write_format = prepared.format.to_string();
+                        let contents = prepared.contents.clone();
+                        let outcome = tokio::task::spawn_blocking(move || {
+                            write_session_path(
+                                &write_state,
+                                &path,
+                                &contents,
+                                false,
+                                &write_format,
+                            )
+                        })
+                        .await
+                        .map_err(|err| {
+                            format!("No se pudo exportar el fichero de sesión: {err}")
+                        })??;
+                        Ok(ChatExportOutcome::Written(
+                            outcome,
+                            prepared.contents,
+                            prepared.format.to_string(),
+                        ))
+                    }
+                }
+            },
+            move |app, outcome| match outcome {
+                ChatExportOutcome::Cancelled => {}
+                ChatExportOutcome::Written(outcome, contents, format) => {
+                    if matches!(outcome, ExportOutcome::Exists(_)) {
+                        match &outcome {
+                            ExportOutcome::Exists(path) => {
+                                app.set_session_file_path(path.as_str().into());
+                            }
+                            ExportOutcome::Saved(path) => {
+                                app.set_session_file_path(path.as_str().into());
+                            }
+                        }
+                        app.set_session_file_contents(contents.into());
+                        app.set_session_file_format(format.into());
+                        app.set_session_file_overwrite_pending(true);
+                    }
+                    apply_export_outcome(app, &toasts, &notify_state, outcome);
+                }
+                ChatExportOutcome::Manual { contents, format } => {
+                    let message = "No hay diálogo de archivos disponible: escribe una ruta absoluta y pulsa Exportar archivo…".to_string();
+                    app.set_settings_visible(false);
+                    app.set_active_tab("archivos".into());
+                    app.set_session_file_contents(contents.into());
+                    app.set_session_file_format(format.into());
+                    app.set_session_file_result(message.clone().into());
+                    push_toast(
+                        &app,
+                        &toasts,
+                        state_notifications_enabled(&notify_state),
+                        ToastKind::Info,
+                        "Archivo de sesión",
+                        &message,
+                    );
                 }
             },
         );
@@ -1088,6 +1287,127 @@ impl UiBridge {
                     kind,
                     "Feature",
                     &result.message,
+                );
+            },
+        );
+    }
+
+    /// Para el turno en curso en el servidor y pausa su objetivo activo.
+    pub fn stop_chat_turn(&self, workspace_id: String, session_id: String) {
+        let state = Arc::clone(&self.state);
+        let toasts = Arc::clone(&self.toasts);
+        let notify_state = Arc::clone(&self.state);
+        let ws_for_ui = workspace_id.clone();
+        let session_for_ui = session_id.clone();
+        self.spawn(
+            async move {
+                chat_ui::interrupt_chat_session(&state, &workspace_id, &session_id).await?;
+                let pause_state = Arc::clone(&state);
+                let ws = workspace_id.clone();
+                let session = session_id.clone();
+                tokio::task::spawn_blocking(move || {
+                    chat_ui::pause_session_goal(&pause_state, &ws, &session, now_ms() as i64)
+                })
+                .await
+                .map_err(|err| format!("No se pudo pausar el objetivo: {err}"))?
+            },
+            move |app, paused| {
+                if selected_workspace_id(app).as_deref() == Some(ws_for_ui.as_str())
+                    && app.get_chat_selected_session().as_str() == session_for_ui.as_str()
+                {
+                    app.set_chat_busy(false);
+                    app.set_chat_stream_blocks(ModelRc::from(Rc::new(VecModel::from(
+                        Vec::<ChatBlockItem>::new(),
+                    ))));
+                    if let Some(goal) = paused {
+                        apply_goal_form(app, Some(&goal));
+                    }
+                }
+                push_toast(
+                    app,
+                    &toasts,
+                    state_notifications_enabled(&notify_state),
+                    ToastKind::Info,
+                    "Chat",
+                    "Turno detenido.",
+                );
+            },
+        );
+    }
+
+    /// Crea o edita y persiste el objetivo de la sesión activa.
+    pub fn save_chat_goal(
+        &self,
+        workspace_id: String,
+        session_id: String,
+        text: String,
+        max_turns: String,
+        max_cost: String,
+    ) {
+        let state = Arc::clone(&self.state);
+        let toasts = Arc::clone(&self.toasts);
+        let notify_state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    let existing = chat_ui::session_goal(&state, &workspace_id, &session_id);
+                    let goal = chat_ui::build_goal(
+                        existing.as_ref(),
+                        &text,
+                        &max_turns,
+                        &max_cost,
+                        now_ms() as i64,
+                    )?;
+                    state.set_session_goal(
+                        &chat_ui::session_goal_key(&workspace_id, &session_id),
+                        Some(serialize_goal(&goal)),
+                    )?;
+                    Ok(goal)
+                })
+                .await
+                .map_err(|err| format!("No se pudo guardar el objetivo: {err}"))?
+            },
+            move |app, goal| {
+                apply_goal_form(app, Some(&goal));
+                app.set_chat_goal_editing(false);
+                push_toast(
+                    app,
+                    &toasts,
+                    state_notifications_enabled(&notify_state),
+                    ToastKind::Success,
+                    "Chat",
+                    "Objetivo guardado.",
+                );
+            },
+        );
+    }
+
+    /// Borra el objetivo persistido de la sesión activa.
+    pub fn remove_chat_goal(&self, workspace_id: String, session_id: String) {
+        let state = Arc::clone(&self.state);
+        let toasts = Arc::clone(&self.toasts);
+        let notify_state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    state.set_session_goal(
+                        &chat_ui::session_goal_key(&workspace_id, &session_id),
+                        None,
+                    )
+                })
+                .await
+                .map_err(|err| format!("No se pudo quitar el objetivo: {err}"))?
+            },
+            move |app, ()| {
+                apply_goal_form(app, None);
+                app.set_chat_goal_editing(false);
+                push_toast(
+                    app,
+                    &toasts,
+                    state_notifications_enabled(&notify_state),
+                    ToastKind::Info,
+                    "Chat",
+                    "Objetivo eliminado.",
                 );
             },
         );
@@ -2298,7 +2618,30 @@ fn chat_block_items(data: &[ChatBlockData]) -> Vec<ChatBlockItem> {
         .collect()
 }
 
+fn apply_goal_form(app: &AppWindow, goal: Option<&Goal>) {
+    match goal {
+        Some(goal) => {
+            app.set_chat_goal_text(goal.text.as_str().into());
+            app.set_chat_goal_max_turns(goal.max_turns.to_string().into());
+            app.set_chat_goal_max_cost(
+                goal.max_cost
+                    .map(|cost| format!("{cost}"))
+                    .unwrap_or_default()
+                    .into(),
+            );
+            app.set_chat_goal_status(chat_ui::goal_summary(Some(goal)).into());
+        }
+        None => {
+            app.set_chat_goal_text("".into());
+            app.set_chat_goal_max_turns(DEFAULT_GOAL_TURNS.to_string().into());
+            app.set_chat_goal_max_cost("".into());
+            app.set_chat_goal_status("".into());
+        }
+    }
+}
+
 fn apply_chat_snapshot(app: &AppWindow, snapshot: &ChatSnapshot) {
+    let previous_session = app.get_chat_selected_session().to_string();
     app.set_chat_sessions(ModelRc::from(Rc::new(VecModel::from(chat_ui::session_items(
         &snapshot.sessions,
     )))));
@@ -2315,14 +2658,19 @@ fn apply_chat_snapshot(app: &AppWindow, snapshot: &ChatSnapshot) {
     app.set_chat_forms(ModelRc::from(Rc::new(VecModel::from(chat_ui::form_items(
         &snapshot.forms,
     )))));
-    app.set_chat_selected_session(
-        snapshot
-            .active_session
-            .clone()
-            .unwrap_or_default()
-            .into(),
-    );
+    let next_session = snapshot
+        .active_session
+        .clone()
+        .unwrap_or_default();
+    let session_changed = previous_session != next_session;
+    app.set_chat_selected_session(next_session.into());
     app.set_chat_status(snapshot.status.clone().into());
+    if session_changed || snapshot.goal.is_some() {
+        apply_goal_form(app, snapshot.goal.as_ref());
+        if session_changed {
+            app.set_chat_goal_editing(false);
+        }
+    }
 }
 
 fn lock_chat_stream(

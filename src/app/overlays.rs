@@ -3,6 +3,8 @@
 //! Los textos y etiquetas salen de las confirmaciones que usa el frontend
 //! original; la UI solo pinta el `OverlaySpec` y devuelve confirmar/cancelar.
 
+use crate::AppWindow;
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OverlayContext {
     pub name: String,
@@ -12,6 +14,8 @@ pub struct OverlayContext {
     pub custom_title: String,
     pub custom_message: String,
     pub danger: bool,
+    pub worktree: bool,
+    pub branch: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,6 +38,8 @@ pub const RACE_ACTION: &str = "race-action";
 pub const REMOVE_REPO: &str = "remove-repo";
 pub const DELETE_PROFILE: &str = "delete-profile";
 pub const DELETE_SUBPROFILE: &str = "delete-subprofile";
+pub const DELETE_WORKSPACE: &str = "delete-workspace";
+pub const DELETE_WORKSPACE_FORCE: &str = "delete-workspace-force";
 
 fn quoted(value: &str) -> String {
     let value = value.trim();
@@ -46,6 +52,18 @@ fn quoted(value: &str) -> String {
 
 /// Construye el modal para una acción conocida. Devuelve `None` si la acción
 /// no tiene confirmación (no se abre ningún overlay).
+/// Vuelca un `OverlaySpec` en las propiedades del modal de Slint.
+pub fn apply_overlay_spec(app: &AppWindow, spec: &OverlaySpec) {
+    app.set_overlay_action(spec.action.as_str().into());
+    app.set_overlay_title(spec.title.as_str().into());
+    app.set_overlay_message(spec.message.as_str().into());
+    app.set_overlay_confirm_label(spec.confirm_label.as_str().into());
+    app.set_overlay_cancel_label(spec.cancel_label.as_str().into());
+    app.set_overlay_danger(spec.danger);
+    app.set_overlay_shows_feature_detail(spec.shows_feature_detail);
+    app.set_overlay_visible(true);
+}
+
 pub fn overlay_for(action: &str, context: &OverlayContext) -> Option<OverlaySpec> {
     match action {
         DELETE_CONTEXTS => Some(OverlaySpec {
@@ -163,6 +181,45 @@ pub fn overlay_for(action: &str, context: &OverlayContext) -> Option<OverlaySpec
             danger: true,
             shows_feature_detail: false,
         }),
+        DELETE_WORKSPACE => {
+            let message = if context.worktree {
+                let branch = context.branch.trim();
+                let branch = if branch.is_empty() {
+                    "de trabajo"
+                } else {
+                    branch
+                };
+                format!(
+                    "¿Eliminar el workspace {}? Se parará el servidor y se quitará el worktree. La rama «{branch}» se conserva.",
+                    quoted(&context.name)
+                )
+            } else {
+                format!(
+                    "¿Eliminar el workspace {}? Se parará el servidor y se quitará de la lista. La carpeta del proyecto no se toca.",
+                    quoted(&context.name)
+                )
+            };
+            Some(OverlaySpec {
+                action: action.into(),
+                title: "Eliminar workspace".into(),
+                message,
+                confirm_label: "Eliminar".into(),
+                cancel_label: "Cancelar".into(),
+                danger: true,
+                shows_feature_detail: false,
+            })
+        }
+        DELETE_WORKSPACE_FORCE => Some(OverlaySpec {
+            action: action.into(),
+            title: "Eliminar workspace".into(),
+            message:
+                "El worktree tiene cambios sin commitear. ¿Eliminarlo igualmente? La rama se conservará."
+                    .into(),
+            confirm_label: "Eliminar".into(),
+            cancel_label: "Cancelar".into(),
+            danger: true,
+            shows_feature_detail: false,
+        }),
         _ => None,
     }
 }
@@ -203,6 +260,48 @@ mod tests {
         assert!(repo.message.contains("este elemento"));
         let feature = overlay_for(DELETE_FEATURE, &context("")).unwrap();
         assert_eq!(feature.title, "Eliminar este elemento");
+    }
+
+    #[test]
+    fn elimina_workspace_con_mensaje_de_worktree_o_carpeta() {
+        let adhoc = overlay_for(
+            DELETE_WORKSPACE,
+            &OverlayContext {
+                name: "Demo".into(),
+                ..OverlayContext::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(adhoc.title, "Eliminar workspace");
+        assert!(adhoc.message.contains("«Demo»"));
+        assert!(adhoc.message.contains("La carpeta del proyecto no se toca"));
+        assert!(adhoc.danger);
+
+        let worktree = overlay_for(
+            DELETE_WORKSPACE,
+            &OverlayContext {
+                name: "WT".into(),
+                worktree: true,
+                branch: "feat/x".into(),
+                ..OverlayContext::default()
+            },
+        )
+        .unwrap();
+        assert!(worktree.message.contains("La rama «feat/x» se conserva"));
+        let no_branch = overlay_for(
+            DELETE_WORKSPACE,
+            &OverlayContext {
+                name: "WT".into(),
+                worktree: true,
+                ..OverlayContext::default()
+            },
+        )
+        .unwrap();
+        assert!(no_branch.message.contains("La rama «de trabajo» se conserva"));
+
+        let force = overlay_for(DELETE_WORKSPACE_FORCE, &OverlayContext::default()).unwrap();
+        assert!(force.message.contains("cambios sin commitear"));
+        assert_eq!(force.confirm_label, "Eliminar");
     }
 
     #[test]

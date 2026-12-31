@@ -44,7 +44,7 @@ antes de retirarla.
 | Coordinador, delegaciones y race | Hecho | Paneles, diálogos y acciones con confirmación |
 | Terminal | Hecho | PTY (`portable-pty`) + emulador `vt100` pintado en Slint |
 | Preview y media | Hecho con diferencia | Proxy de preview con selector, apertura en navegador externo e imágenes/media en Slint; no hay webview HTML incrustada |
-| Ajustes visuales, atajos, paleta, menús contextuales | Hecho | Conectado a `core/domain/theme` y `core/domain/palette` |
+| Ajustes visuales, atajos, paleta, menús contextuales | Hecho (P4) | Conectado a `core/domain/theme` y `core/domain/palette`; handlers de crear/borrar workspace, exportar sesión JSON/Markdown, objetivo, parar turno y panel de sesiones. `panel.toggle` deshabilitado con motivo (sin inspector lateral en Slint) |
 | Overlays, confirmaciones y notificaciones nativas | Hecho | Modal único con Escape; toast in-app persistente + notificación de escritorio con fallback (`notify-rust` 4.19) |
 | Diálogo «Acerca de» y atribución Slint | Hecho (W10) | `AboutSlint` + versión de app `0.2.4`, licencia MIT y texto de licencia Slint 1.19.1 (Royalty-free 2.0 / GPL-3.0); accesible desde el encabezado de Ajustes y desde la paleta («Acerca de OpenTemplates») |
 
@@ -58,7 +58,7 @@ antes de retirarla.
    dependencias de sistema del paquete y CI de release. Detalle y propuesta en
    [`docs/empaquetado-slint.md`](empaquetado-slint.md).
 3. **Verificación manual end-to-end pendiente:** los tests automáticos
-   (`cargo test --offline`: 983 + 3 en verde, 3 ignorados) y los builds
+   (`cargo test --offline`: 992 + 4 en verde, 3 ignorados) y los builds
    (`cargo build --offline` y `--release --offline`) pasan, pero no se ha
    repetido en esta sesión el checklist manual con GUI, Wayland/X11 y
    `opencode`/GitHub reales.
@@ -70,11 +70,18 @@ antes de retirarla.
 5. **Preview sin motor web incrustado:** Slint no tiene webview; el preview
    usa proxy loopback + selector y apertura en navegador externo. La fase 2
    (screenshot/consola/HMR) no estaba autorizada en el plan original.
-6. **Paleta parcialmente conectada:** el catálogo completo del dominio se
-   muestra, pero solo los handlers de `src/app/palette.rs::SUPPORTED_HANDLERS`
-   se ejecutan; el resto aparece deshabilitado con su motivo. Acciones de la
-   app original como borrado de workspace, exportar sesión, objetivo, toggles
-   de panel, etc. siguen pendientes de handler en Slint (P4).
+6. **Paleta conectada (P4) con un handler no aplicable:** el catálogo del
+   dominio se muestra y los handlers de `SUPPORTED_HANDLERS` se ejecutan,
+   incluidos crear y eliminar workspace (con confirmación y doble confirmación
+   en worktree sucio), exportar sesión JSON/Markdown (`rfd` + tickets de
+   `session_files`), objetivo persistente de sesión, parar turno, panel de
+   sesiones. Única excepción: `panel.toggle`
+   queda deshabilitado con motivo explícito porque la UI Slint usa pestañas
+   fijas y no tiene inspector lateral plegable. El objetivo se puede definir,
+   editar, guardar y quitar por sesión, pero el bucle automático de evaluación
+   de turnos de la app original no está cableado en Slint (sí la lógica pura en
+   `core/domain/chat/goals`). El resto de handlers del catálogo mantiene su
+   motivo visible cuando no aplica.
 7. **Diferencias de producto heredadas del plan original:** updater y releases
    propias, OAuth de MCP remotos, logs en UI y empaquetar `opencode` como
    sidecar no forman parte de esta migración.

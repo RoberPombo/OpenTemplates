@@ -20,9 +20,16 @@ use crate::{AppWindow, PaletteItem};
 /// la paleta como deshabilitado con su motivo, igual que en la app original.
 pub const SUPPORTED_HANDLERS: &[&str] = &[
     "app.about",
+    "workspace.create",
     "workspace.settings",
     "workspace.stop",
+    "workspace.delete",
     "session.new",
+    "session.stop",
+    "session.export",
+    "session.export-markdown",
+    "session.goal",
+    "panel.sessions",
     "panel.workspace",
     "panel.files",
     "panel.chat",
@@ -36,8 +43,16 @@ pub const SUPPORTED_HANDLERS: &[&str] = &[
     "race.launch",
 ];
 
+/// Handlers del catálogo que no aplican al layout actual de Slint. Se
+/// mantienen registrados como deshabilitados con un motivo explícito para que
+/// la paleta no los muestre como acciones desconocidas.
+pub const DISABLED_HANDLERS: &[(&str, &str)] = &[(
+    "panel.toggle",
+    "La UI Slint no tiene inspector lateral plegable; usa las pestañas del workspace.",
+)];
+
 pub fn supported_handlers() -> BTreeMap<String, HandlerState> {
-    SUPPORTED_HANDLERS
+    let mut handlers: BTreeMap<String, HandlerState> = SUPPORTED_HANDLERS
         .iter()
         .map(|id| {
             (
@@ -48,7 +63,47 @@ pub fn supported_handlers() -> BTreeMap<String, HandlerState> {
                 },
             )
         })
-        .collect()
+        .collect();
+    for (id, reason) in DISABLED_HANDLERS {
+        handlers.insert(
+            (*id).to_string(),
+            HandlerState {
+                enabled: false,
+                reason: Some((*reason).to_string()),
+            },
+        );
+    }
+    handlers
+}
+
+/// Ajusta la disponibilidad de handlers que dependen del estado del chat
+/// visible en la ventana (turno en curso y sesión activa).
+pub fn restrict_handlers_for_chat(
+    context: &mut PaletteContext,
+    chat_busy: bool,
+    selected_session: &str,
+) {
+    let has_session = !selected_session.trim().is_empty();
+    if let Some(handler) = context.handlers.get_mut("session.stop")
+        && !chat_busy
+    {
+        handler.enabled = false;
+        handler.reason = Some("No hay ningún turno en curso.".into());
+    }
+    for id in ["session.export", "session.export-markdown"] {
+        if let Some(handler) = context.handlers.get_mut(id)
+            && !has_session
+        {
+            handler.enabled = false;
+            handler.reason = Some("Abre una sesión para poder exportarla.".into());
+        }
+    }
+    if let Some(handler) = context.handlers.get_mut("session.goal")
+        && !has_session
+    {
+        handler.enabled = false;
+        handler.reason = Some("Abre una sesión para definir su objetivo.".into());
+    }
 }
 
 pub fn shortcuts_from_settings(settings: &AppSettings) -> ShortcutOverrides {
@@ -105,13 +160,19 @@ pub fn context_from_window(
         }
         workspaces.push(workspace);
     }
-    build_context(
+    let mut context = build_context(
         workspaces,
         selected_id,
         recent_ids,
         has_server,
         shortcuts_from_settings(settings),
-    )
+    );
+    restrict_handlers_for_chat(
+        &mut context,
+        app.get_chat_busy(),
+        app.get_chat_selected_session().as_str(),
+    );
+    context
 }
 
 pub fn action_state(context: &PaletteContext) -> PaletteActionState {
@@ -518,7 +579,10 @@ mod tests {
 
         state.set_query("parar turno");
         assert_eq!(state.commands.first().map(|c| c.id.as_str()), Some("session.stop"));
-        assert_eq!(state.selected, -1, "sin handler montado queda deshabilitada");
+        assert!(
+            state.selected >= 0,
+            "session.stop está soportado; el contexto de ventana lo restringe a turno en curso"
+        );
 
         state.set_query("");
         assert!(state.commands.len() >= SUPPORTED_HANDLERS.len());
@@ -661,6 +725,143 @@ mod tests {
             Some(PaletteAction::Delegate {
                 id: "app.about".into()
             })
+        );
+    }
+
+    #[test]
+    fn registra_los_handlers_de_p4_y_deshabilita_el_toggle_con_motivo() {
+        for id in [
+            "workspace.create",
+            "workspace.delete",
+            "session.export",
+            "session.export-markdown",
+            "session.goal",
+            "session.stop",
+            "panel.sessions",
+        ] {
+            assert!(
+                supported_handlers().get(id).is_some_and(|handler| handler.enabled),
+                "falta el handler {id}"
+            );
+            assert!(SUPPORTED_HANDLERS.contains(&id), "{id} no está en SUPPORTED_HANDLERS");
+        }
+        let toggle = supported_handlers().remove("panel.toggle").expect("panel.toggle");
+        assert!(!toggle.enabled);
+        assert!(toggle.reason.as_deref().is_some_and(|reason| reason.contains("inspector")));
+
+        let mut state = PaletteState::default();
+        state.refresh(context(true));
+        state.set_query("inspector");
+        let command = state.commands.first().expect("panel.toggle visible");
+        assert_eq!(command.id, "panel.toggle");
+        assert!(!command.enabled);
+        assert!(command.reason.as_deref().is_some_and(|reason| reason.contains("pestañas")));
+
+        state.set_query("eliminar workspace");
+        assert_eq!(
+            state.activate_selected(),
+            Some(PaletteAction::Delegate {
+                id: "workspace.delete".into()
+            })
+        );
+        state.set_query("exportar la sesión activa");
+        assert_eq!(
+            state.activate_selected(),
+            Some(PaletteAction::Delegate {
+                id: "session.export".into()
+            })
+        );
+        state.set_query("markdown");
+        assert_eq!(
+            state.activate_selected(),
+            Some(PaletteAction::Delegate {
+                id: "session.export-markdown".into()
+            })
+        );
+        state.set_query("objetivo");
+        assert_eq!(
+            state.activate_selected(),
+            Some(PaletteAction::Delegate {
+                id: "session.goal".into()
+            })
+        );
+        state.set_query("parar turno");
+        assert_eq!(
+            state.activate_selected(),
+            Some(PaletteAction::Delegate {
+                id: "session.stop".into()
+            })
+        );
+        state.set_query("sesiones en la barra");
+        assert_eq!(
+            state.activate_selected(),
+            Some(PaletteAction::Delegate {
+                id: "panel.sessions".into()
+            })
+        );
+    }
+
+    #[test]
+    fn restringe_exportar_objetivo_y_parar_segun_el_chat_visible() {
+        let mut ctx = context(true);
+        restrict_handlers_for_chat(&mut ctx, false, "");
+        for (id, needle) in [
+            ("session.stop", "turno en curso"),
+            ("session.export", "Abre una sesión"),
+            ("session.export-markdown", "Abre una sesión"),
+            ("session.goal", "definir su objetivo"),
+        ] {
+            let handler = ctx.handlers.get(id).expect(id);
+            assert!(!handler.enabled, "{id}");
+            assert!(
+                handler
+                    .reason
+                    .as_deref()
+                    .is_some_and(|reason| reason.contains(needle)),
+                "{id}: {:?}",
+                handler.reason
+            );
+        }
+        let commands = build_palette_commands(&ctx);
+        let stop = commands.iter().find(|c| c.id == "session.stop").unwrap();
+        assert!(!stop.enabled);
+        assert!(stop.reason.as_deref().is_some_and(|reason| reason.contains("turno")));
+
+        let mut active = context(true);
+        restrict_handlers_for_chat(&mut active, true, "s1");
+        let commands = build_palette_commands(&active);
+        for id in [
+            "session.stop",
+            "session.export",
+            "session.export-markdown",
+            "session.goal",
+        ] {
+            assert!(
+                commands.iter().find(|c| c.id == id).is_some_and(|c| c.enabled),
+                "{id}"
+            );
+        }
+    }
+
+    #[test]
+    fn atajo_de_parar_turno_solo_resuelve_con_handler_disponible() {
+        let mut busy = context(true);
+        restrict_handlers_for_chat(&mut busy, true, "s1");
+        assert_eq!(
+            action_for_shortcut(&busy, "session.stop"),
+            Some(PaletteAction::Delegate {
+                id: "session.stop".into()
+            })
+        );
+        let mut idle = context(true);
+        restrict_handlers_for_chat(&mut idle, false, "s1");
+        assert_eq!(action_for_shortcut(&idle, "session.stop"), None);
+
+        let overrides = ShortcutOverrides::new();
+        let event = shortcut_event(".", true, false, false, false);
+        assert_eq!(
+            shortcut_action(&event, &ShortcutContext::default(), &overrides).as_deref(),
+            Some("session.stop")
         );
     }
 

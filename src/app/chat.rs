@@ -6,10 +6,13 @@ use serde_json::Value;
 use crate::core::chat_client::{ChatClient, EventStream};
 use crate::core::commands::lifecycle;
 use crate::core::domain::chat::{
-    AgentForm, ChatMessage, ChatRole, ChatStreamState, FormAnswer, FormFieldKind, FormValue,
-    InlineSpan, MarkdownBlock, PermissionDecision, PermissionRequest, SessionSummary,
-    default_form_answer, form_field_label, is_form_answer_complete, parse_markdown, plain_text,
-    permission_message, permission_resources, permission_title, visible_form_fields,
+    AgentForm, ChatMessage, ChatRole, ChatStreamState, DEFAULT_GOAL_TURNS, EditGoalInput,
+    FormAnswer, FormFieldKind, FormValue, Goal, GoalCreateInput, GoalStatus, InlineSpan,
+    MarkdownBlock, PermissionDecision, PermissionRequest, SessionExportFormat, SessionSummary,
+    create_goal, create_session_file, default_form_answer, edit_goal, form_field_label,
+    is_form_answer_complete, parse_goal, parse_markdown, pause_goal, permission_message, plain_text,
+    permission_resources, permission_title, sanitize_transfer, serialize_session_file,
+    serialize_goal, session_to_markdown, suggested_session_file_name, visible_form_fields,
 };
 use crate::core::model::{ServerInfo, Workspace};
 use crate::core::state::AppState;
@@ -27,6 +30,118 @@ pub struct ChatSnapshot {
     pub messages: Vec<ChatMessage>,
     pub permissions: Vec<PermissionRequest>,
     pub forms: Vec<AgentForm>,
+    pub goal: Option<Goal>,
+}
+
+pub fn session_goal_key(workspace_id: &str, session_id: &str) -> String {
+    format!("{workspace_id}:{session_id}")
+}
+
+pub fn session_goal(state: &AppState, workspace_id: &str, session_id: &str) -> Option<Goal> {
+    if session_id.trim().is_empty() {
+        return None;
+    }
+    let raw = state.session_goal(&session_goal_key(workspace_id, session_id))?;
+    parse_goal(Some(&raw))
+}
+
+pub fn goal_status_label(status: GoalStatus) -> &'static str {
+    match status {
+        GoalStatus::Active => "activo",
+        GoalStatus::Paused => "pausado",
+        GoalStatus::Done => "cumplido",
+        GoalStatus::Blocked => "bloqueado",
+        GoalStatus::Exhausted => "agotado",
+    }
+}
+
+pub fn goal_summary(goal: Option<&Goal>) -> String {
+    let Some(goal) = goal else {
+        return String::new();
+    };
+    let mut summary = format!(
+        "Objetivo {}: «{}» · {}/{} turnos",
+        goal_status_label(goal.status),
+        goal.text,
+        goal.turns,
+        goal.max_turns
+    );
+    if goal.cost > 0.0 {
+        summary.push_str(&format!(" · ${:.3}", goal.cost));
+    }
+    summary
+}
+
+/// Crea o edita un objetivo a partir de los campos de texto de la UI.
+pub fn build_goal(
+    existing: Option<&Goal>,
+    text: &str,
+    max_turns: &str,
+    max_cost: &str,
+    now: i64,
+) -> Result<Goal, String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err("Escribe el objetivo de la sesión.".into());
+    }
+    let turns = match max_turns.trim() {
+        "" => DEFAULT_GOAL_TURNS as f64,
+        raw => raw
+            .parse::<f64>()
+            .ok()
+            .filter(|value| value.is_finite())
+            .ok_or_else(|| "Los turnos máximos deben ser un número.".to_string())?,
+    };
+    let cost = match max_cost.trim() {
+        "" => None,
+        raw => {
+            let value = raw
+                .parse::<f64>()
+                .ok()
+                .filter(|value| value.is_finite() && *value >= 0.0)
+                .ok_or_else(|| "El coste máximo debe ser un número positivo.".to_string())?;
+            Some(value)
+        }
+    };
+    Ok(match existing {
+        Some(goal) => edit_goal(
+            goal,
+            &EditGoalInput {
+                text: text.to_string(),
+                max_turns: turns,
+                max_cost: cost,
+                now,
+            },
+        ),
+        None => create_goal(&GoalCreateInput {
+            text: text.to_string(),
+            max_turns: Some(turns),
+            max_cost: cost,
+            now,
+            session_cost: None,
+        }),
+    })
+}
+
+/// Pausa el objetivo activo de la sesión (p. ej. al parar el turno a mano).
+pub fn pause_session_goal(
+    state: &AppState,
+    workspace_id: &str,
+    session_id: &str,
+    now: i64,
+) -> Result<Option<Goal>, String> {
+    let Some(goal) = session_goal(state, workspace_id, session_id) else {
+        return Ok(None);
+    };
+    if goal.status != GoalStatus::Active {
+        return Ok(Some(goal));
+    }
+    let paused = pause_goal(&goal, now);
+    state.set_session_goal(
+        &session_goal_key(workspace_id, session_id),
+        Some(serialize_goal(&paused)),
+    )?;
+    Ok(Some(paused))
 }
 
 struct ReadyChat {
@@ -87,6 +202,7 @@ async fn fetch_details(
 }
 
 async fn load_with_active(
+    state: &AppState,
     client: &ChatClient,
     workspace_id: &str,
     directory: &str,
@@ -104,6 +220,7 @@ async fn load_with_active(
         ..ChatSnapshot::default()
     };
     if let Some(session_id) = active {
+        snapshot.goal = session_goal(state, workspace_id, &session_id);
         let (messages, permissions, forms) = fetch_details(client, &session_id).await?;
         snapshot.messages = messages;
         snapshot.permissions = permissions;
@@ -139,6 +256,7 @@ pub async fn refresh_chat(
         ..ChatSnapshot::default()
     };
     if let Some(session_id) = active {
+        snapshot.goal = session_goal(state, workspace_id, &session_id);
         let (messages, permissions, forms) = fetch_details(&client, &session_id).await?;
         snapshot.messages = messages;
         snapshot.permissions = permissions;
@@ -173,6 +291,7 @@ pub async fn create_chat_session(
         active_session: Some(created.id.clone()),
         ..ChatSnapshot::default()
     };
+    snapshot.goal = session_goal(state, workspace_id, &created.id);
     let (messages, permissions, forms) = fetch_details(&client, &created.id).await?;
     snapshot.messages = messages;
     snapshot.permissions = permissions;
@@ -194,6 +313,7 @@ pub async fn send_chat_message(
     let client = client_for(&ready)?;
     client.send_message(session_id, text).await?;
     load_with_active(
+        state,
         &client,
         workspace_id,
         &ready.workspace.project_path,
@@ -230,6 +350,7 @@ pub async fn reply_chat_permission(
         .reply_permission(session_id, request_id, decision, note)
         .await?;
     load_with_active(
+        state,
         &client,
         workspace_id,
         &ready.workspace.project_path,
@@ -330,6 +451,7 @@ pub async fn reply_chat_form(
     let answer = merge_form_answer(form, overrides)?;
     client.reply_form(session_id, form_id, &answer).await?;
     load_with_active(
+        state,
         &client,
         workspace_id,
         &ready.workspace.project_path,
@@ -354,12 +476,80 @@ pub async fn cancel_chat_form(
         .cancel_form(session_id, form_id, Some("cancelado por el usuario"))
         .await?;
     load_with_active(
+        state,
         &client,
         workspace_id,
         &ready.workspace.project_path,
         Some(session_id.to_string()),
     )
     .await
+}
+
+/// Interrumpe el turno en curso de la sesión activa en el servidor.
+pub async fn interrupt_chat_session(
+    state: &AppState,
+    workspace_id: &str,
+    session_id: &str,
+) -> Result<(), String> {
+    if session_id.trim().is_empty() {
+        return Err("Selecciona o crea una sesión antes de parar el turno.".into());
+    }
+    let ready = match resolve_context(state, workspace_id)? {
+        ChatContext::Ready(ready) => ready,
+        ChatContext::NoServer { .. } => return Err(NO_SERVER_STATUS.to_string()),
+    };
+    client_for(&ready)?.interrupt_session(session_id).await
+}
+
+/// Descarga la transferencia cruda de la sesión desde el servidor opencode.
+pub async fn export_chat_session(
+    state: &AppState,
+    workspace_id: &str,
+    session_id: &str,
+) -> Result<Value, String> {
+    if session_id.trim().is_empty() {
+        return Err("Abre una sesión para poder exportarla.".into());
+    }
+    let ready = match resolve_context(state, workspace_id)? {
+        ChatContext::Ready(ready) => ready,
+        ChatContext::NoServer { .. } => return Err(NO_SERVER_STATUS.to_string()),
+    };
+    client_for(&ready)?.export_session(session_id).await
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreparedSessionExport {
+    pub contents: String,
+    pub format: &'static str,
+    pub suggested_name: String,
+}
+
+/// Prepara el contenido saneado de un export JSON o Markdown.
+pub fn prepare_session_export(
+    transfer: &Value,
+    format: &str,
+    title: &str,
+    now_ms: i64,
+) -> Result<PreparedSessionExport, String> {
+    let clean = sanitize_transfer(transfer);
+    let (contents, format_key, export_format) = match format.trim() {
+        "markdown" => (
+            session_to_markdown(&clean),
+            "markdown",
+            SessionExportFormat::Markdown,
+        ),
+        "json" | "" => (
+            serialize_session_file(&create_session_file(&clean, true, now_ms)),
+            "json",
+            SessionExportFormat::Json,
+        ),
+        other => return Err(format!("Formato de sesión desconocido: {other}")),
+    };
+    Ok(PreparedSessionExport {
+        contents,
+        format: format_key,
+        suggested_name: suggested_session_file_name(title, now_ms, export_format),
+    })
 }
 
 pub fn session_items(sessions: &[SessionSummary]) -> Vec<ChatSessionItem> {
@@ -1077,6 +1267,71 @@ mod tests {
         assert_eq!(blocks[0].kind, "paragraph");
         assert_eq!(blocks[0].role, "user");
         assert_eq!(blocks[0].author, "Tú");
+    }
+
+    #[test]
+    fn valida_y_construye_objetivos_editables() {
+        let created = build_goal(None, "  deja los tests en verde ", "7", "1.5", 100).unwrap();
+        assert_eq!(created.text, "deja los tests en verde");
+        assert_eq!(created.status, GoalStatus::Active);
+        assert_eq!(created.max_turns, 7);
+        assert_eq!(created.max_cost, Some(1.5));
+        assert_eq!(created.created_at, 100);
+
+        let defaulted = build_goal(None, "meta", "", "", 200).unwrap();
+        assert_eq!(defaulted.max_turns, DEFAULT_GOAL_TURNS);
+        assert_eq!(defaulted.max_cost, None);
+
+        let edited = build_goal(Some(&created), "otra meta", "30", "", 300).unwrap();
+        assert_eq!(edited.text, "otra meta");
+        assert_eq!(edited.max_turns, 20);
+        assert_eq!(edited.max_cost, None);
+        assert_eq!(edited.created_at, 100);
+
+        assert!(build_goal(None, "  ", "5", "", 0).is_err());
+        assert!(build_goal(None, "x", "muchos", "", 0).is_err());
+        assert!(build_goal(None, "x", "5", "-1", 0).is_err());
+        assert!(build_goal(None, "x", "5", "caro", 0).is_err());
+    }
+
+    #[test]
+    fn prepara_export_json_y_markdown_saneados() {
+        let transfer = serde_json::json!({
+            "info": {
+                "id": "s1",
+                "title": "Demo en /home/ana/proyecto",
+                "location": { "directory": "/home/ana/proyecto" }
+            },
+            "messages": [
+                { "id": "m1", "type": "user", "text": "clave sk-abcdefghijklmnopqrstuv" }
+            ]
+        });
+        let json = prepare_session_export(&transfer, "json", "Demo", 1_700_000_000_000).unwrap();
+        assert_eq!(json.format, "json");
+        assert!(json.contents.contains("opentemplates.session"));
+        assert!(json.contents.contains("<credencial>"));
+        assert!(json.contents.contains("<ruta>"));
+        assert!(!json.contents.contains("/home/ana"));
+        assert!(json.suggested_name.starts_with("sesion-demo-"));
+        assert!(json.suggested_name.ends_with(".json"));
+
+        let md = prepare_session_export(&transfer, "markdown", "Demo", 1_700_000_000_000).unwrap();
+        assert_eq!(md.format, "markdown");
+        assert!(md.contents.starts_with("# Demo en <ruta>"));
+        assert!(md.contents.contains("<credencial>"));
+        assert!(md.suggested_name.starts_with("sesion-demo-"));
+        assert!(md.suggested_name.ends_with(".md"));
+
+        assert!(prepare_session_export(&transfer, "pdf", "Demo", 0).is_err());
+    }
+
+    #[test]
+    fn resume_el_estado_del_objetivo_para_la_ui() {
+        let goal = build_goal(None, "lint", "5", "0", 0).unwrap();
+        let summary = goal_summary(Some(&goal));
+        assert!(summary.contains("Objetivo activo: «lint»"));
+        assert!(summary.contains("0/5 turnos"));
+        assert_eq!(goal_summary(None), "");
     }
 
     #[test]

@@ -46,6 +46,7 @@ pub struct AppState {
     pub features: Mutex<Vec<Feature>>,
     pub profiles: Mutex<Vec<ProfileManifest>>,
     pub subprofiles: Mutex<Vec<Subprofile>>,
+    pub goals: Mutex<HashMap<String, String>>,
     pub settings: Mutex<AppSettings>,
     pub servers: Mutex<HashMap<String, ServerHandle>>,
     /// Serializa arranques, reanudaciones, suspensiones y paradas.
@@ -85,6 +86,7 @@ impl AppState {
         }
 
         let settings = store::load_settings(&data_dir);
+        let goals = store::load_goals(&data_dir);
         let state = Self {
             data_dir,
             save_lock: Mutex::new(()),
@@ -93,6 +95,7 @@ impl AppState {
             features: Mutex::new(features),
             profiles: Mutex::new(profiles),
             subprofiles: Mutex::new(subprofiles),
+            goals: Mutex::new(goals),
             settings: Mutex::new(settings),
             servers: Mutex::new(HashMap::new()),
             lifecycle: tokio::sync::Mutex::new(()),
@@ -273,6 +276,29 @@ impl AppState {
             .map_err(|_| "estado bloqueado")?
             .clone();
         store::save_settings(&self.data_dir, &settings)
+    }
+
+    /// Objetivo serializado de una sesión, si existe.
+    pub fn session_goal(&self, key: &str) -> Option<String> {
+        self.goals
+            .lock()
+            .ok()
+            .and_then(|goals| goals.get(key).cloned())
+    }
+
+    /// Guarda o borra (`None`) el objetivo de una sesión y persiste el mapa.
+    pub fn set_session_goal(&self, key: &str, value: Option<String>) -> Result<(), String> {
+        let _guard = self.save_lock.lock().map_err(|_| "estado bloqueado")?;
+        let mut goals = self.goals.lock().map_err(|_| "estado bloqueado")?;
+        match value {
+            Some(raw) => {
+                goals.insert(key.to_string(), raw);
+            }
+            None => {
+                goals.remove(key);
+            }
+        }
+        store::save_goals(&self.data_dir, &goals)
     }
 
     pub fn kill_all(&self) {

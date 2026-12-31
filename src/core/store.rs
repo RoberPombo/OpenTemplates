@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -15,6 +16,7 @@ pub const REPOS_FILE: &str = "repos.json";
 pub const PROFILES_FILE: &str = "profiles.json";
 pub const SUBPROFILES_FILE: &str = "subprofiles.json";
 pub const FEATURES_FILE: &str = "features.json";
+pub const GOALS_FILE: &str = "goals.json";
 const LEGACY_PROFILES_FILE: &str = "templates.json";
 const LEGACY_PROFILES_DIR: &str = "templates";
 pub const SETTINGS_FILE: &str = "settings.json";
@@ -300,6 +302,15 @@ fn now_ms() -> u64 {
         .as_millis() as u64
 }
 
+/// Objetivos de sesión serializados, indexados por `workspace:sesión`.
+pub fn load_goals(data_dir: &Path) -> HashMap<String, String> {
+    read_json(&data_dir.join(GOALS_FILE)).unwrap_or_default()
+}
+
+pub fn save_goals(data_dir: &Path, goals: &HashMap<String, String>) -> Result<(), String> {
+    write_json(data_dir, GOALS_FILE, goals)
+}
+
 pub fn load_profiles(data_dir: &Path) -> (Vec<ProfileManifest>, Vec<String>) {
     let current = data_dir.join(PROFILES_FILE);
     let legacy = data_dir.join(LEGACY_PROFILES_FILE);
@@ -572,6 +583,17 @@ mod tests {
         assert_eq!(profiles.len(), 1);
         assert_eq!(profiles[0].id, "backend");
         assert!(dir.join(PROFILES_FILE).exists());
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn guarda_y_carga_objetivos_por_clave() {
+        let dir = temp_dir("goals");
+        let mut goals = HashMap::new();
+        goals.insert("w1:s1".to_string(), "{\"text\":\"uno\"}".to_string());
+        save_goals(&dir, &goals).unwrap();
+        assert_eq!(load_goals(&dir), goals);
+        assert!(load_goals(&temp_dir("goals-vacio")).is_empty());
         fs::remove_dir_all(dir).ok();
     }
 

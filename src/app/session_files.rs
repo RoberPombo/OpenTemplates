@@ -110,13 +110,26 @@ pub fn pick_import_dialog() -> SessionDialogOutcome {
 /// Abre el diálogo nativo de guardado con filtro `.json` o `.md` según el
 /// formato seleccionado.
 pub fn pick_export_dialog(format: &str) -> SessionDialogOutcome {
+    let (_, default_name, _) = export_filter(format);
+    pick_export_dialog_named(format, default_name)
+}
+
+/// Igual que `pick_export_dialog`, pero con un nombre de archivo sugerido
+/// (p. ej. el título de la sesión exportada).
+pub fn pick_export_dialog_named(format: &str, default_name: &str) -> SessionDialogOutcome {
     let format = format.to_string();
+    let default_name = default_name.to_string();
     run_dialog(move || {
-        let (name, default_name, extensions) = export_filter(&format);
+        let (name, fallback_name, extensions) = export_filter(&format);
+        let file_name = if default_name.trim().is_empty() {
+            fallback_name
+        } else {
+            default_name.as_str()
+        };
         FileDialog::new()
             .set_title("Exportar sesión")
             .add_filter(name, extensions)
-            .set_file_name(default_name)
+            .set_file_name(file_name)
             .save_file()
     })
 }

@@ -160,14 +160,27 @@ conocidas de `docs/paridad-slint.md` y el empaquetado mínimo.
     disponible o falla; tests de resolución de ruta, filtros y ticket de un
     solo uso (`src/app/session_files.rs`).
 
-- [ ] **P4 — Handlers pendientes de la paleta**
-  - Implementar y conectar los handlers que faltan en
-    `src/app/palette.rs::SUPPORTED_HANDLERS`/`src/main.rs`:
-    `workspace.create`, `workspace.delete`, `session.export`,
-    `session.export-markdown`, `session.goal`, `session.stop`,
-    `panel.sessions` y `panel.toggle` (o justificar/documentar los que no
-    apliquen).
-  - Tests de disponibilidad/despacho en Rust y actualización de paridad.
+- [x] **P4 — Handlers pendientes de la paleta**
+  - Conectados en `src/app/palette.rs::SUPPORTED_HANDLERS`, `src/app/bridge.rs`
+    y `src/main.rs`: `workspace.create` (abre el alta), `workspace.delete`
+    (confirmación común, segunda confirmación si el worktree está sucio y
+    borrado con `commands::workspaces::delete_workspace`; también en el menú
+    contextual del workspace), `session.export` y `session.export-markdown`
+    (exporta la sesión activa con `GET /api/experimental/session/{id}/export`,
+    saneado de dominio, JSON versionado o Markdown, diálogo `rfd` y tickets de
+    `session_files`, con confirmación de sobrescritura y fallback manual),
+    `session.stop` (interrumpe el turno en `POST /api/session/{id}/interrupt`,
+    pausa el objetivo activo y limpia el stream local), `session.goal` (editor
+    del objetivo persistente por sesión en `goals.json` usando
+    `create_goal`/`edit_goal`), y `panel.sessions` (muestra/oculta el historial
+    de sesiones en el chat).
+  - `panel.toggle` queda registrado como handler deshabilitado con motivo
+    explícito (`DISABLED_HANDLERS`): la UI Slint actual usa pestañas fijas y no
+    tiene inspector lateral plegable. `session.stop`, `session.export*` y
+    `session.goal` se restringen dinámicamente al turno en curso y a la sesión
+    activa.
+  - Tests de disponibilidad/despacho, restricciones dinámicas, atajos,
+    overlays, exportación/objetivos y clientes HTTP; paridad actualizada.
 
 - [ ] **P5 — Verificación manual y paridad final**
   - Crear `docs/verificacion-manual.md` con checklist de prueba real

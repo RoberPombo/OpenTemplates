@@ -238,6 +238,31 @@ impl ChatClient {
         Ok(to_chat_messages(&raw))
     }
 
+    /// Interrumpe el turno en curso de una sesión.
+    pub async fn interrupt_session(&self, session_id: &str) -> Result<(), String> {
+        let path = format!("/api/session/{}/interrupt", encode_segment(session_id));
+        self.request_empty(reqwest::Method::POST, &path, &[], None)
+            .await
+    }
+
+    /// Exporta la transferencia cruda de una sesión (`{info, messages}`). El
+    /// saneado se hace en el dominio para no perder texto legible.
+    pub async fn export_session(&self, session_id: &str) -> Result<Value, String> {
+        let path = format!(
+            "/api/experimental/session/{}/export",
+            encode_segment(session_id)
+        );
+        let value = self
+            .request_value(
+                reqwest::Method::GET,
+                &path,
+                &[("sanitize", "false")],
+                None,
+            )
+            .await?;
+        Ok(data_value(value))
+    }
+
     pub async fn send_message(&self, session_id: &str, text: &str) -> Result<(), String> {
         let text = text.trim();
         if text.is_empty() {
@@ -1180,6 +1205,35 @@ mod tests {
             .cancel_form("s1", "frm_1", Some("cancelado"))
             .await
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn interrumpe_turno_y_exporta_sesion() {
+        let server = FakeServer::start(|method, path, _| match (method, path) {
+            ("POST", "/api/session/s1/interrupt") => (200, "{}".to_string()),
+            ("GET", "/api/experimental/session/s1/export?sanitize=false") => (
+                200,
+                serde_json::json!({
+                    "data": {
+                        "info": { "id": "s1", "title": "Demo" },
+                        "messages": [{ "id": "m1", "type": "user", "text": "hola" }]
+                    }
+                })
+                .to_string(),
+            ),
+            _ => (404, String::new()),
+        });
+        let client = client(&server);
+        client.interrupt_session("s1").await.unwrap();
+        let transfer = client.export_session("s1").await.unwrap();
+        assert_eq!(transfer["info"]["id"], "s1");
+        assert_eq!(transfer["messages"][0]["text"], "hola");
+        let requests = server.take_requests();
+        assert_eq!(requests.len(), 2);
+        assert_eq!(requests[0].method, "POST");
+        assert_eq!(requests[0].path, "/api/session/s1/interrupt");
+        assert_eq!(requests[1].method, "GET");
+        assert!(requests[1].path.contains("sanitize=false"));
     }
 
     #[tokio::test]

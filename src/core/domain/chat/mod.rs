@@ -36,7 +36,7 @@ pub use forms::{
 pub use goals::{
     DEFAULT_GOAL_TURNS, GOAL_DECISION_NAME, GOAL_VERDICTS, Goal, GoalAction, GoalAdvanceInput,
     GoalAdvanceOutcome, GoalChoice, GoalCreateInput, GoalDecisionInput, GoalDecisionRequest,
-    GoalDecisionResult, GoalLimitReason, GoalMessage, GoalQuestion, GoalRequestModel,
+    GoalDecisionResult, GoalLimitReason, GoalMessage, GoalQuestion, GoalRequestModel, EditGoalInput,
     GoalStatus, GoalStopNotice, GoalStopReason, GoalTokens, GoalVerdict, GoalWaitReason,
     MAX_GOAL_TURNS, DecisionModelCandidate, advance_goal, clamp_turns, conversation_fingerprint,
     create_goal, describe_goal_stop, edit_goal, goal_continuation, goal_decision_request,

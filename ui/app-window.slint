@@ -662,6 +662,12 @@ export component AppWindow inherits Window {
     in-out property <string> chat-form-answer: "";
     in-out property <string> chat-status: "";
     in-out property <bool> chat-busy: false;
+    in-out property <bool> chat-sessions-visible: true;
+    in-out property <string> chat-goal-text: "";
+    in-out property <string> chat-goal-max-turns: "5";
+    in-out property <string> chat-goal-max-cost: "";
+    in-out property <string> chat-goal-status: "";
+    in-out property <bool> chat-goal-editing: false;
     in property <[FeatureItem]> features;
     in property <[FeatureStepItem]> feature-steps;
     in property <[FeatureArtifactItem]> feature-artifacts;
@@ -805,6 +811,8 @@ export component AppWindow inherits Window {
     callback chat-permission-decision(string, string);
     callback chat-form-reply(string);
     callback chat-form-cancel(string);
+    callback save-chat-goal();
+    callback remove-chat-goal();
     callback refresh-features();
     callback select-feature(int);
     callback new-feature();
@@ -988,6 +996,13 @@ export component AppWindow inherits Window {
                                 activated => {
                                     root.select-workspace(idx);
                                     root.stop-workspace();
+                                }
+                            }
+                            MenuItem {
+                                title: "Eliminar workspace";
+                                activated => {
+                                    root.select-workspace(idx);
+                                    root.request-overlay("delete-workspace");
                                 }
                             }
                             MenuSeparator {}
@@ -2665,6 +2680,19 @@ export component AppWindow inherits Window {
                                     overflow: elide;
                                 }
                                 GhostButton {
+                                    width: 88px;
+                                    height: 28px;
+                                    label: "Sesiones";
+                                    clicked => { root.chat-sessions-visible = !root.chat-sessions-visible; }
+                                }
+                                GhostButton {
+                                    width: 102px;
+                                    height: 28px;
+                                    label: "Objetivo…";
+                                    enabled: root.chat-selected-session != "";
+                                    clicked => { root.chat-goal-editing = !root.chat-goal-editing; }
+                                }
+                                GhostButton {
                                     width: 106px;
                                     height: 28px;
                                     label: "Actualizar";
@@ -2678,6 +2706,83 @@ export component AppWindow inherits Window {
                                     clicked => { root.new-chat-session(); }
                                 }
                             }
+                            if root.chat-goal-status != "" : Text {
+                                font-family: Typography.ui-font;
+                                font-weight: Typography.ui-weight;
+                                text: root.chat-goal-status;
+                                color: Theme.text-muted;
+                                font-size: Typography.size(12px);
+                                wrap: word-wrap;
+                            }
+                            if root.chat-goal-editing : Rectangle {
+                                border-radius: 8px;
+                                background: Theme.input;
+                                border-width: 1px;
+                                border-color: Theme.border;
+                                VerticalLayout {
+                                    padding: 10px;
+                                    spacing: 6px;
+                                    Text {
+                                        font-family: Typography.ui-font;
+                                        text: "Objetivo de la sesión";
+                                        color: Theme.text-strong;
+                                        font-size: Typography.size(12px);
+                                        font-weight: 600;
+                                    }
+                                    TextField {
+                                        text <=> root.chat-goal-text;
+                                        placeholder: "Criterio persistente del objetivo…";
+                                        accepted => { root.save-chat-goal(); }
+                                    }
+                                    HorizontalLayout {
+                                        height: 30px;
+                                        spacing: 8px;
+                                        Text {
+                                            font-family: Typography.ui-font;
+                                            font-weight: Typography.ui-weight;
+                                            text: "Turnos máx.";
+                                            color: Theme.text-muted;
+                                            font-size: Typography.size(11px);
+                                            vertical-alignment: center;
+                                        }
+                                        TextField {
+                                            width: 64px;
+                                            text <=> root.chat-goal-max-turns;
+                                            placeholder: "5";
+                                        }
+                                        Text {
+                                            font-family: Typography.ui-font;
+                                            font-weight: Typography.ui-weight;
+                                            text: "Coste máx. ($)";
+                                            color: Theme.text-muted;
+                                            font-size: Typography.size(11px);
+                                            vertical-alignment: center;
+                                        }
+                                        TextField {
+                                            width: 86px;
+                                            text <=> root.chat-goal-max-cost;
+                                            placeholder: "opcional";
+                                        }
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: "";
+                                        }
+                                        GhostButton {
+                                            width: 86px;
+                                            height: 28px;
+                                            label: "Quitar";
+                                            enabled: root.chat-goal-status != "";
+                                            clicked => { root.remove-chat-goal(); }
+                                        }
+                                        PrimaryButton {
+                                            width: 96px;
+                                            height: 28px;
+                                            label: "Guardar";
+                                            clicked => { root.save-chat-goal(); }
+                                        }
+                                    }
+                                }
+                            }
                             if root.chat-status != "" : Text {
                                 text: root.chat-status;
                                 color: Theme.placeholder;
@@ -2688,7 +2793,7 @@ export component AppWindow inherits Window {
                                 spacing: 12px;
                                 alignment: start;
 
-                                Rectangle {
+                                if root.chat-sessions-visible : Rectangle {
                                     width: 250px;
                                     height: 520px;
                                     border-radius: 8px;
