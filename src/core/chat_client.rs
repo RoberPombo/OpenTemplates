@@ -213,6 +213,13 @@ impl ChatClient {
         parse_created_session(value)
     }
 
+    /// Elimina una sesión recién creada si el guardado falla antes de usarla.
+    pub async fn delete_session(&self, session_id: &str) -> Result<(), String> {
+        let path = format!("/api/session/{}", encode_segment(session_id));
+        self.request_empty(reqwest::Method::DELETE, &path, &[], None)
+            .await
+    }
+
     pub async fn list_messages(&self, session_id: &str) -> Result<Vec<ChatMessage>, String> {
         let path = format!("/api/session/{}/message", encode_segment(session_id));
         let value = self

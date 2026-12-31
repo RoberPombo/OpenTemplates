@@ -3,8 +3,10 @@ use opentemplates_ui::app::bridge::{
     UiBridge, apply_profile_form, apply_subprofile_form, selected_feature_id,
     selected_workspace_id, show_error_banner,
 };
+use opentemplates_ui::app::delegations::DelegationForm;
 use opentemplates_ui::app::features::FeatureForm;
 use opentemplates_ui::app::profiles::{ProfileForm, SubprofileForm};
+use opentemplates_ui::app::race::RaceForm;
 use opentemplates_ui::app::runtime::AppRuntime;
 #[cfg(test)]
 use opentemplates_ui::app::view::{resolve_selection, workspace_items};
@@ -57,6 +59,9 @@ fn main() -> Result<(), slint::PlatformError> {
                     }
                     if app.get_active_tab() == "chat" {
                         bridge.load_chat(id, None);
+                    }
+                    if app.get_active_tab() == "delegaciones" {
+                        bridge.refresh_delegations();
                     }
                 }
             }
@@ -1350,6 +1355,240 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
+    let launch_coordinator_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_launch_coordinator(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_feature_id(&app) else {
+            show_error_banner(&app, "Selecciona o guarda una feature");
+            return;
+        };
+        if let Some(bridge) = &launch_coordinator_bridge {
+            bridge.launch_coordinator(id);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo lanzar el coordinador: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let approve_decomposition_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_approve_decomposition(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_feature_id(&app) else {
+            show_error_banner(&app, "Selecciona o guarda una feature");
+            return;
+        };
+        let content = app.get_coordinator_decomposition().to_string();
+        if content.trim().is_empty() {
+            show_error_banner(&app, "La descomposición está vacía");
+            return;
+        }
+        if let Some(bridge) = &approve_decomposition_bridge {
+            bridge.approve_decomposition(id, content);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo aprobar la descomposición: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let refresh_delegations_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_refresh_delegations(move || {
+        if let Some(bridge) = &refresh_delegations_bridge {
+            bridge.refresh_delegations();
+        } else if let Some(app) = weak.upgrade() {
+            show_error_banner(
+                &app,
+                "No se pudieron cargar las delegaciones: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let create_delegation_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_create_delegation(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(workspace_id) = selected_workspace_id(&app) else {
+            show_error_banner(&app, "Selecciona un workspace");
+            return;
+        };
+        let form = DelegationForm {
+            parent_session: app.get_delegation_parent().to_string(),
+            task: app.get_delegation_task().to_string(),
+            context: app.get_delegation_context().to_string(),
+            acceptance: app.get_delegation_acceptance().to_string(),
+            agent: app.get_delegation_agent().to_string(),
+            budget: app.get_delegation_budget().to_string(),
+            model: app.get_delegation_model().to_string(),
+        };
+        if let Some(bridge) = &create_delegation_bridge {
+            bridge.create_delegation(workspace_id, form);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo crear la delegación: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let refresh_races_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_refresh_races(move || {
+        if let Some(bridge) = &refresh_races_bridge {
+            bridge.refresh_races();
+        } else if let Some(app) = weak.upgrade() {
+            show_error_banner(
+                &app,
+                "No se pudieron cargar las carreras: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let select_race_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_select_race(move |index| {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        if index < 0 {
+            return;
+        }
+        let Some(item) = app.get_races().row_data(index as usize) else {
+            return;
+        };
+        app.set_selected_race_index(index);
+        if let Some(bridge) = &select_race_bridge {
+            bridge.select_race(item.id.to_string());
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo seleccionar la carrera: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let create_race_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_create_race(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(workspace_id) = selected_workspace_id(&app) else {
+            show_error_banner(&app, "Selecciona un workspace");
+            return;
+        };
+        let form = RaceForm {
+            prompt: app.get_race_prompt().to_string(),
+            models: app.get_race_models().to_string(),
+            agent: app.get_race_agent().to_string(),
+            use_worktrees: app.get_race_use_worktrees(),
+        };
+        if let Some(bridge) = &create_race_bridge {
+            bridge.create_race(workspace_id, form);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo crear la carrera: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let estimate_race_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_estimate_race(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let prompt = app.get_race_prompt().to_string();
+        let models = app.get_race_models().to_string();
+        if let Some(bridge) = &estimate_race_bridge {
+            bridge.estimate_race(prompt, models);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo estimar el coste: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let preview_winner_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_preview_race_winner(move |race_id, run_id| {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        if let Some(bridge) = &preview_winner_bridge {
+            bridge.preview_race_action(race_id.to_string(), run_id.to_string(), "winner".into());
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo preparar la acción: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let preview_discard_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_preview_race_discard(move |race_id, run_id| {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        if let Some(bridge) = &preview_discard_bridge {
+            bridge.preview_race_action(race_id.to_string(), run_id.to_string(), "discard".into());
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo preparar la acción: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let confirm_race_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_confirm_race_action(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let race_id = app.get_race_confirm_race().to_string();
+        let run_id = app.get_race_confirm_run().to_string();
+        let action = app.get_race_confirm_action().to_string();
+        if race_id.is_empty() || run_id.is_empty() || action.is_empty() {
+            show_error_banner(&app, "No hay ninguna acción de carrera pendiente");
+            return;
+        }
+        if let Some(bridge) = &confirm_race_bridge {
+            bridge.apply_race_action(race_id, run_id, action);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo aplicar la acción: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let weak = app.as_weak();
+    app.on_cancel_race_action(move || {
+        if let Some(app) = weak.upgrade() {
+            app.set_race_confirm_visible(false);
+            app.set_race_confirm_title("".into());
+            app.set_race_confirm_text("".into());
+            app.set_race_confirm_race("".into());
+            app.set_race_confirm_run("".into());
+            app.set_race_confirm_action("".into());
+        }
+    });
+
     let result = app.run();
     drop(runtime);
     result
@@ -1382,6 +1621,13 @@ fn reset_feature_editor(app: &AppWindow) {
     app.set_feature_delete_entries(ModelRc::from(Rc::new(VecModel::from(
         Vec::<opentemplates_ui::FeatureDeleteEntryItem>::new(),
     ))));
+    app.set_coordinator_prompt("".into());
+    app.set_coordinator_status("".into());
+    app.set_coordinator_decomposition("".into());
+    app.set_coordinator_preview("".into());
+    app.set_coordinator_preview_ok(false);
+    app.set_coordinator_can_launch(false);
+    app.set_coordinator_session_id("".into());
 }
 
 fn feature_form_from_window(app: &AppWindow) -> FeatureForm {

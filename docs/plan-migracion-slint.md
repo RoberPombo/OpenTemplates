@@ -101,7 +101,7 @@ vistas complejas (W). La app React/Tauri original (`../OpenConfApp`) no se toca.
   bloques de código en Slint (o parser + widget propio), tests de parser.
 - [x] **W5 — Features en UI**: listado/editor, artefactos, provisión, pasos,
   instrucciones, borrado con preview; conectar casos de uso D4/D5.
-- [ ] **W6 — Coordinador, delegaciones y race**: paneles y diálogos, tests de
+- [x] **W6 — Coordinador, delegaciones y race**: paneles y diálogos, tests de
   serialización/estado de race.
 - [ ] **W7 — Terminal**: PTY (`portable-pty`) + emulador (`vt100` o similar)
   pintado en Slint; tests de parseo de salida.

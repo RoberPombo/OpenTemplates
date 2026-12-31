@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use slint::{ComponentHandle, Model as _, ModelRc, VecModel, Weak};
 
+use crate::core::commands::common::now_ms;
 use crate::core::commands::lifecycle as core_lifecycle;
 use crate::core::domain::chat::{
     ChatStreamAction, apply_chat_event, chat_stream_reducer, event_requests_reload,
@@ -28,6 +29,8 @@ use super::contexts::{
     self as contexts_ui, ContextsSnapshot, cleanup_summary, format_bytes, total_candidate_bytes,
 };
 use super::create::{CreatedWorkspace, create_adhoc_workspace, create_repo_workspace};
+use super::coordinator as coordinator_ui;
+use super::delegations::{self as delegations_ui, DelegationForm, DelegationSnapshot};
 use super::features::{
     self as features_ui, FeatureForm, FeatureSnapshot,
 };
@@ -37,6 +40,7 @@ use super::profiles::{
     self as profiles_ui, ProfileForm, ProfileSaved, SubprofileForm, SubprofileSaved, profile_items,
     subprofile_items,
 };
+use super::race::{self as race_ui, RaceForm, RaceSnapshot};
 use super::repos::{add_repo, remove_repo, update_repo_profile};
 use super::runtime::AppRuntime;
 use super::session_files::{ExportOutcome, read_session_path, write_session_path};
@@ -1176,6 +1180,216 @@ impl UiBridge {
         );
     }
 
+    /// Lanza el coordinador de la feature seleccionada.
+    pub fn launch_coordinator(&self, id: String) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move { coordinator_ui::launch_coordinator(state, id, None, now_ms()).await },
+            |app, result| {
+                apply_features_snapshot(app, &result.snapshot);
+                set_feature_result(app, result.summary, false);
+            },
+        );
+    }
+
+    /// Aprueba la descomposición editada de la feature seleccionada.
+    pub fn approve_decomposition(&self, id: String, content: String) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    coordinator_ui::approve_decomposition(&state, &id, &content, now_ms())
+                })
+                .await
+                .map_err(|err| format!("No se pudo aprobar la descomposición: {err}"))?
+            },
+            |app, result| {
+                apply_features_snapshot(app, &result.snapshot);
+                set_feature_result(app, result.summary, false);
+            },
+        );
+    }
+
+    /// Recarga las delegaciones del workspace seleccionado.
+    pub fn refresh_delegations(&self) {
+        let workspace_id = self
+            .window
+            .upgrade()
+            .and_then(|app| selected_workspace_id(&app))
+            .unwrap_or_default();
+        self.load_delegations(workspace_id);
+    }
+
+    fn load_delegations(&self, workspace_id: String) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    delegations_ui::refresh(&state, &workspace_id)
+                })
+                .await
+                .map_err(|err| format!("No se pudieron cargar las delegaciones: {err}"))?
+            },
+            |app, snapshot| {
+                apply_delegations_snapshot(app, &snapshot);
+                app.set_delegations_result("".into());
+            },
+        );
+    }
+
+    /// Crea una delegación validada en el workspace y refresca la lista.
+    pub fn create_delegation(&self, workspace_id: String, form: DelegationForm) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    delegations_ui::create(&state, &workspace_id, &form, now_ms() as i64)
+                })
+                .await
+                .map_err(|err| format!("No se pudo crear la delegación: {err}"))?
+            },
+            |app, saved| {
+                apply_delegations_snapshot(app, &saved.snapshot);
+                app.set_delegations_result(saved.summary.into());
+                app.set_delegation_parent("".into());
+                app.set_delegation_task("".into());
+                app.set_delegation_context("".into());
+                app.set_delegation_acceptance("".into());
+                app.set_delegation_agent("".into());
+                app.set_delegation_budget("".into());
+                app.set_delegation_model("".into());
+            },
+        );
+    }
+
+    /// Lista las carreras persistidas y sus corridas para la seleccionada.
+    pub fn refresh_races(&self) {
+        let selected = self
+            .window
+            .upgrade()
+            .and_then(|app| selected_race_id(&app));
+        self.load_races(selected);
+    }
+
+    /// Selecciona una carrera por id y recarga sus corridas.
+    pub fn select_race(&self, id: String) {
+        self.load_races(Some(id));
+    }
+
+    fn load_races(&self, selected: Option<String>) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    race_ui::refresh(&state, race_ui::boot_id(), now_ms() as i64)
+                })
+                .await
+                .map_err(|err| format!("No se pudieron cargar las carreras: {err}"))?
+            },
+            move |app, snapshot| {
+                apply_race_snapshot(app, &snapshot, selected.as_deref());
+                app.set_race_result("".into());
+                app.set_race_result_is_error(false);
+            },
+        );
+    }
+
+    /// Crea una carrera con el formulario y selecciona la nueva.
+    pub fn create_race(&self, workspace_id: String, form: RaceForm) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    race_ui::create(
+                        &state,
+                        &workspace_id,
+                        &form,
+                        race_ui::boot_id(),
+                        now_ms() as i64,
+                    )
+                })
+                .await
+                .map_err(|err| format!("No se pudo crear la carrera: {err}"))?
+            },
+            |app, saved| {
+                apply_race_snapshot(app, &saved.snapshot, Some(&saved.race.id));
+                set_race_result(app, saved.summary, false);
+                app.set_race_prompt("".into());
+                app.set_race_models("".into());
+                app.set_race_agent("".into());
+                app.set_race_estimate("".into());
+                app.set_race_confirm_visible(false);
+            },
+        );
+    }
+
+    /// Estima el coste de la carrera del formulario con el catálogo de modelos.
+    pub fn estimate_race(&self, prompt: String, models: String) {
+        self.spawn(
+            async move {
+                let details = crate::core::commands::library::list_available_models()
+                    .await
+                    .map_err(|err| format!("No se pudo estimar el coste: {err}"))?;
+                race_ui::estimate_form(&prompt, &models, &details)
+            },
+            |app, estimate| app.set_race_estimate(estimate.into()),
+        );
+    }
+
+    /// Prepara la confirmación de elegir ganadora o descartar una corrida.
+    pub fn preview_race_action(&self, race_id: String, run_id: String, action: String) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    race_ui::preview_action(&state, &race_id, &run_id, &action)
+                })
+                .await
+                .map_err(|err| format!("No se pudo preparar la acción: {err}"))?
+            },
+            |app, confirm| {
+                app.set_race_confirm_title(confirm.title.into());
+                app.set_race_confirm_text(confirm.text.into());
+                app.set_race_confirm_race(confirm.race_id.into());
+                app.set_race_confirm_run(confirm.run_id.into());
+                app.set_race_confirm_action(confirm.action.into());
+                app.set_race_confirm_visible(true);
+            },
+        );
+    }
+
+    /// Aplica la acción de carrera confirmada y refresca su estado.
+    pub fn apply_race_action(&self, race_id: String, run_id: String, action: String) {
+        let state = Arc::clone(&self.state);
+        let selected = race_id.clone();
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    race_ui::apply_action(
+                        &state,
+                        &race_id,
+                        &run_id,
+                        &action,
+                        race_ui::boot_id(),
+                        now_ms() as i64,
+                    )
+                })
+                .await
+                .map_err(|err| format!("No se pudo aplicar la acción: {err}"))?
+            },
+            move |app, result| {
+                apply_race_snapshot(app, &result.snapshot, Some(&selected));
+                app.set_race_confirm_visible(false);
+                app.set_race_confirm_title("".into());
+                app.set_race_confirm_text("".into());
+                app.set_race_confirm_race("".into());
+                app.set_race_confirm_run("".into());
+                app.set_race_confirm_action("".into());
+                set_race_result(app, result.message, false);
+            },
+        );
+    }
+
     /// Carga el AGENTS.md del ámbito indicado en el editor.
     pub fn load_agents(&self, scope: String, target: String, fallback: Option<String>) {
         let state = Arc::clone(&self.state);
@@ -1755,6 +1969,54 @@ fn set_feature_result(app: &AppWindow, message: String, is_error: bool) {
     app.set_feature_result_is_error(is_error);
 }
 
+fn set_race_result(app: &AppWindow, message: String, is_error: bool) {
+    app.set_race_result(message.into());
+    app.set_race_result_is_error(is_error);
+}
+
+/// Id de la carrera seleccionada en la lista de Slint.
+pub fn selected_race_id(app: &AppWindow) -> Option<String> {
+    let index = app.get_selected_race_index();
+    if index < 0 {
+        return None;
+    }
+    app.get_races()
+        .row_data(index as usize)
+        .map(|race| race.id.to_string())
+        .filter(|id| !id.is_empty())
+}
+
+fn apply_delegations_snapshot(app: &AppWindow, snapshot: &DelegationSnapshot) {
+    app.set_delegations(ModelRc::from(Rc::new(VecModel::from(
+        delegations_ui::delegation_items(&snapshot.delegations),
+    ))));
+    app.set_delegations_workspace(snapshot.workspace_id.clone().into());
+}
+
+fn apply_race_snapshot(app: &AppWindow, snapshot: &RaceSnapshot, selected: Option<&str>) {
+    let current = selected
+        .map(str::to_string)
+        .or_else(|| selected_race_id(app));
+    let items = race_ui::race_items(&snapshot.races);
+    let selected_index = current
+        .as_deref()
+        .and_then(|id| snapshot.races.iter().position(|race| race.id == id))
+        .map(|index| index as i32)
+        .unwrap_or(if snapshot.races.is_empty() { -1 } else { 0 });
+    let selected_id = if selected_index >= 0 {
+        snapshot
+            .races
+            .get(selected_index as usize)
+            .map(|race| race.id.clone())
+    } else {
+        None
+    };
+    let runs = race_ui::run_items(&snapshot.races, selected_id.as_deref());
+    app.set_races(ModelRc::from(Rc::new(VecModel::from(items))));
+    app.set_selected_race_index(selected_index);
+    app.set_race_runs(ModelRc::from(Rc::new(VecModel::from(runs))));
+}
+
 fn apply_features_snapshot(app: &AppWindow, snapshot: &FeatureSnapshot) {
     let items = features_ui::feature_items(&snapshot.features);
     let selected = match &snapshot.detail {
@@ -1789,6 +2051,14 @@ fn apply_feature_detail(app: &AppWindow, detail: &features_ui::FeatureDetail) {
     app.set_feature_artifacts(ModelRc::from(Rc::new(VecModel::from(
         features_ui::artifact_items(&detail.artifacts),
     ))));
+    let coordinator = coordinator_ui::view(&detail.feature, &detail.artifacts);
+    app.set_coordinator_prompt(coordinator.prompt);
+    app.set_coordinator_status(coordinator.status);
+    app.set_coordinator_decomposition(coordinator.decomposition);
+    app.set_coordinator_preview(coordinator.preview);
+    app.set_coordinator_preview_ok(coordinator.preview_ok);
+    app.set_coordinator_can_launch(coordinator.can_launch);
+    app.set_coordinator_session_id(coordinator.session_id);
     app.set_feature_delete_preview_visible(false);
     app.set_feature_force_dirty(false);
     app.set_feature_delete_dirty_required(false);
@@ -1815,6 +2085,13 @@ fn clear_feature_detail(app: &AppWindow) {
     app.set_feature_artifacts(ModelRc::from(Rc::new(VecModel::from(
         Vec::<crate::FeatureArtifactItem>::new(),
     ))));
+    app.set_coordinator_prompt("".into());
+    app.set_coordinator_status("".into());
+    app.set_coordinator_decomposition("".into());
+    app.set_coordinator_preview("".into());
+    app.set_coordinator_preview_ok(false);
+    app.set_coordinator_can_launch(false);
+    app.set_coordinator_session_id("".into());
     app.set_feature_delete_preview_visible(false);
     app.set_feature_force_dirty(false);
     app.set_feature_delete_dirty_required(false);
