@@ -2,3 +2,4 @@
 //! Mantiene la lógica pura sin acoplarla a Tauri ni a Slint.
 
 pub mod shared;
+pub mod theme;

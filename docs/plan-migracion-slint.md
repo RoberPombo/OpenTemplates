@@ -66,8 +66,8 @@ vistas complejas (W). La app React/Tauri original (`../OpenConfApp`) no se toca.
 
 - [x] **D1 — Shared**: `collections`, `format`, `paths`, `url`, `errors` y sus
   tests portados desde `src/domain/shared` y `src/domain/__tests__/shared.test.ts`.
-- [ ] **D2 — Tema y tipografía**: `theme/themes.ts`, `theme/typography.ts` →
-  `core/theme.rs` con tests; tokens usados por Slint.
+- [x] **D2 — Tema y tipografía**: `theme/themes.ts`, `theme/typography.ts` →
+  `core/domain/theme` con tests; tokens usados por Slint.
 - [ ] **D3 — Workspace domain**: `workspace/{labels,navigation,wizard,config,git,changes,grouping,pullRequest}.ts`
   a `core/domain/workspace.rs` (o submódulos) con tests de sus `__tests__`.
 - [ ] **D4 — Features (modelo y flujo)**: `features/{model,flow,steps,provision,issue,bootstrap}.ts`
