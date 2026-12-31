@@ -82,7 +82,7 @@ vistas complejas (W). La app React/Tauri original (`../OpenConfApp`) no se toca.
   con tests portados.
 - [x] **D8 — Catálogos y perfiles (lógica UI)**: `profiles/{codeMode,providerDiscovery}.ts`,
   `catalog/*.ts` y use cases de catálogos que aún no estén en Rust.
-- [ ] **D9a — Palette y contextos**: `palette/*`, `contexts/gc.ts` con tests.
+- [x] **D9a — Palette y contextos**: `palette/*`, `contexts/gc.ts` con tests.
 - [ ] **D9b — Race y preview**: `race/*`, `preview/element.ts` con tests.
 - [ ] **D9c — Delegación y terminal**: `delegation/delegation.ts`,
   `terminal/terminals.ts` con tests.

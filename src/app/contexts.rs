@@ -49,19 +49,9 @@ fn short_hash(hash: &str) -> String {
 }
 
 /// Tamaño legible con unidades binarias; sin decimales por debajo de 10.
+/// Delega en la lógica de dominio portada de `contexts/gc.ts`.
 pub fn format_bytes(bytes: u64) -> String {
-    const UNITS: [&str; 5] = ["B", "kB", "MB", "GB", "TB"];
-    if bytes == 0 {
-        return "0 B".into();
-    }
-    let mut exponent = 0usize;
-    let mut value = bytes as f64;
-    while value >= 1024.0 && exponent + 1 < UNITS.len() {
-        value /= 1024.0;
-        exponent += 1;
-    }
-    let digits = if exponent == 0 || value >= 10.0 { 0 } else { 1 };
-    format!("{value:.digits$} {}", UNITS[exponent])
+    crate::core::domain::contexts::format_bytes(bytes as f64)
 }
 
 pub fn runtime_item(info: &ContextRuntimeInfo) -> ContextRuntimeItem {
@@ -133,7 +123,7 @@ pub fn cleanup_summary(outcome: &ContextGcOutcome) -> String {
 }
 
 pub fn total_candidate_bytes(candidates: &[ContextCandidate]) -> u64 {
-    candidates.iter().map(|candidate| candidate.size_bytes).sum()
+    crate::core::domain::contexts::total_bytes(candidates)
 }
 
 #[cfg(test)]

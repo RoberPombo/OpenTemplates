@@ -10,7 +10,7 @@ pub fn folder_name(path: &str) -> String {
 }
 
 /// Retira acentos/diacríticos latinos comunes y marcas combinantes.
-fn strip_diacritics(ch: char) -> Option<char> {
+pub(crate) fn strip_diacritics(ch: char) -> Option<char> {
     let mapped = match ch {
         'á' | 'à' | 'ä' | 'â' | 'ã' | 'å' | 'ā' | 'ă' | 'ą' => Some('a'),
         'Á' | 'À' | 'Ä' | 'Â' | 'Ã' | 'Å' | 'Ā' | 'Ă' | 'Ą' => Some('A'),

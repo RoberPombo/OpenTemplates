@@ -3,7 +3,9 @@
 
 pub mod catalog;
 pub mod chat;
+pub mod contexts;
 pub mod features;
+pub mod palette;
 pub mod profiles;
 pub mod shared;
 pub mod theme;
