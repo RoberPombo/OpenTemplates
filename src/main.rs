@@ -34,10 +34,13 @@ fn main() -> Result<(), slint::PlatformError> {
         if let Some(app) = weak.upgrade() {
             app.set_selected_index(index);
             app.set_workspace_log("".into());
-            if let Some(bridge) = &select_bridge
-                && let Some(id) = selected_workspace_id(&app)
-            {
-                bridge.load_log(id);
+            if let Some(id) = selected_workspace_id(&app) {
+                if let Some(bridge) = &select_bridge {
+                    bridge.load_log(id.clone());
+                    if app.get_active_tab() == "cambios" {
+                        bridge.load_changes(id, app.get_changes_diff_staged());
+                    }
+                }
             }
         }
     });
@@ -585,6 +588,302 @@ fn main() -> Result<(), slint::PlatformError> {
             show_error_banner(
                 &app,
                 "No se pudieron borrar los contextos: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let open_changes_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_open_changes(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_workspace_id(&app) else {
+            return;
+        };
+        if let Some(bridge) = &open_changes_bridge {
+            bridge.load_changes(id, false);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo cargar el estado de git: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let refresh_changes_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_refresh_changes(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_workspace_id(&app) else {
+            show_error_banner(&app, "Selecciona un workspace");
+            return;
+        };
+        if let Some(bridge) = &refresh_changes_bridge {
+            bridge.refresh_changes(id, app.get_changes_diff_staged());
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo cargar el estado de git: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let stage_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_stage_file(move |path| {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_workspace_id(&app) else {
+            show_error_banner(&app, "Selecciona un workspace");
+            return;
+        };
+        if let Some(bridge) = &stage_bridge {
+            bridge.stage_changes(
+                id,
+                vec![path.to_string()],
+                app.get_changes_diff_staged(),
+            );
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo preparar el archivo: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let unstage_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_unstage_file(move |path| {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_workspace_id(&app) else {
+            show_error_banner(&app, "Selecciona un workspace");
+            return;
+        };
+        if let Some(bridge) = &unstage_bridge {
+            bridge.unstage_changes(
+                id,
+                vec![path.to_string()],
+                app.get_changes_diff_staged(),
+            );
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo quitar el archivo del índice: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let diff_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_show_diff(move |staged| {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_workspace_id(&app) else {
+            show_error_banner(&app, "Selecciona un workspace");
+            return;
+        };
+        if let Some(bridge) = &diff_bridge {
+            bridge.load_diff(id, staged);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo cargar el diff: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let commit_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_commit_changes(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_workspace_id(&app) else {
+            show_error_banner(&app, "Selecciona un workspace");
+            return;
+        };
+        let message = app.get_changes_commit_message().to_string();
+        if let Some(bridge) = &commit_bridge {
+            bridge.commit_changes(id, message, false, app.get_changes_diff_staged());
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo crear el commit: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let confirm_commit_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_confirm_commit_changes(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_workspace_id(&app) else {
+            show_error_banner(&app, "Selecciona un workspace");
+            return;
+        };
+        let message = app.get_changes_commit_message().to_string();
+        if let Some(bridge) = &confirm_commit_bridge {
+            bridge.commit_changes(id, message, true, app.get_changes_diff_staged());
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo crear el commit: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let weak = app.as_weak();
+    app.on_cancel_commit_confirm(move || {
+        if let Some(app) = weak.upgrade() {
+            app.set_changes_commit_confirm(false);
+            app.set_changes_commit_warning("".into());
+        }
+    });
+
+    let push_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_push_changes(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_workspace_id(&app) else {
+            show_error_banner(&app, "Selecciona un workspace");
+            return;
+        };
+        if let Some(bridge) = &push_bridge {
+            bridge.push_changes(id, app.get_changes_diff_staged());
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo publicar la rama: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let merge_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_merge_worktree(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_workspace_id(&app) else {
+            show_error_banner(&app, "Selecciona un workspace");
+            return;
+        };
+        let source = app.get_changes_merge_source().trim().to_string();
+        let base = app.get_changes_merge_base().trim().to_string();
+        if let Some(bridge) = &merge_bridge {
+            bridge.merge_worktree(id, source, base, app.get_changes_diff_staged());
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo fusionar el worktree: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let gh_status_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_load_gh_status(move || {
+        if let Some(bridge) = &gh_status_bridge {
+            bridge.load_gh_status();
+        } else if let Some(app) = weak.upgrade() {
+            show_error_banner(
+                &app,
+                "No se pudo comprobar gh: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let pr_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_load_pr(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_workspace_id(&app) else {
+            show_error_banner(&app, "Selecciona un workspace");
+            return;
+        };
+        if let Some(bridge) = &pr_bridge {
+            bridge.load_pr(id);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo consultar la pull request: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let checks_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_load_pr_checks(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_workspace_id(&app) else {
+            show_error_banner(&app, "Selecciona un workspace");
+            return;
+        };
+        if let Some(bridge) = &checks_bridge {
+            bridge.load_pr_checks(id);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudieron consultar los checks: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let draft_pr_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_draft_pr(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_workspace_id(&app) else {
+            show_error_banner(&app, "Selecciona un workspace");
+            return;
+        };
+        if let Some(bridge) = &draft_pr_bridge {
+            bridge.draft_pr(id);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo generar el borrador de PR: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let create_pr_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_create_pr(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_workspace_id(&app) else {
+            show_error_banner(&app, "Selecciona un workspace");
+            return;
+        };
+        let base = app.get_gh_pr_base().trim().to_string();
+        let head = app.get_gh_pr_head().trim().to_string();
+        let title = app.get_gh_pr_title().trim().to_string();
+        let body = app.get_gh_pr_body().to_string();
+        if let Some(bridge) = &create_pr_bridge {
+            bridge.create_pr(id, base, head, title, body);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo crear la pull request: la aplicación no está disponible",
             );
         }
     });

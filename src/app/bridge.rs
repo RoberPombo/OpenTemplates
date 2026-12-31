@@ -16,6 +16,7 @@ use crate::core::commands::lifecycle as core_lifecycle;
 use crate::core::model::Bootstrap;
 use crate::core::state::AppState;
 
+use super::changes::{self as changes_ui, ChangesSnapshot, CommitOutcome, DiffView};
 use super::contexts::{
     self as contexts_ui, ContextsSnapshot, cleanup_summary, format_bytes, total_candidate_bytes,
 };
@@ -286,6 +287,340 @@ impl UiBridge {
                     app.set_session_file_path(path.clone().into());
                     app.set_session_file_overwrite_pending(true);
                     app.set_session_file_result(format!("Ya existe un archivo en {path}").into());
+                }
+            },
+        );
+    }
+
+    /// Carga estado git, diff y estado de gh del workspace seleccionado.
+    pub fn load_changes(&self, workspace_id: String, diff_staged: bool) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    let snapshot = changes_ui::refresh_changes(&state, &workspace_id)?;
+                    let diff = changes_ui::diff_snapshot(&state, &workspace_id, diff_staged)?;
+                    let gh = changes_ui::gh_status();
+                    Ok((workspace_id, snapshot, diff, gh))
+                })
+                .await
+                .map_err(|err| format!("No se pudo cargar el estado de git: {err}"))?
+            },
+            move |app, (id, snapshot, diff, gh)| {
+                if selected_workspace_id(app).as_deref() != Some(id.as_str()) {
+                    return;
+                }
+                apply_changes_snapshot(app, &snapshot);
+                apply_diff(app, &diff);
+                app.set_gh_status_text(changes_ui::gh_status_text(&gh).into());
+                app.set_changes_commit_confirm(false);
+                app.set_changes_commit_warning("".into());
+                app.set_changes_result("".into());
+                app.set_gh_pr_result("".into());
+            },
+        );
+    }
+
+    /// Refresca el panel de cambios manteniendo el modo de diff visible.
+    pub fn refresh_changes(&self, workspace_id: String, diff_staged: bool) {
+        self.load_changes(workspace_id, diff_staged);
+    }
+
+    /// Prepara ficheros concretos y refresca estado y diff.
+    pub fn stage_changes(&self, workspace_id: String, paths: Vec<String>, diff_staged: bool) {
+        self.update_index(workspace_id, paths, diff_staged, true);
+    }
+
+    /// Quita ficheros del índice y refresca estado y diff.
+    pub fn unstage_changes(&self, workspace_id: String, paths: Vec<String>, diff_staged: bool) {
+        self.update_index(workspace_id, paths, diff_staged, false);
+    }
+
+    fn update_index(
+        &self,
+        workspace_id: String,
+        paths: Vec<String>,
+        diff_staged: bool,
+        stage: bool,
+    ) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    let snapshot = if stage {
+                        changes_ui::stage(&state, &workspace_id, &paths)?
+                    } else {
+                        changes_ui::unstage(&state, &workspace_id, &paths)?
+                    };
+                    let diff = changes_ui::diff_snapshot(&state, &workspace_id, diff_staged)?;
+                    Ok((workspace_id, snapshot, diff))
+                })
+                .await
+                .map_err(|err| format!("No se pudo actualizar el índice de git: {err}"))?
+            },
+            move |app, (id, snapshot, diff)| {
+                if selected_workspace_id(app).as_deref() != Some(id.as_str()) {
+                    return;
+                }
+                apply_changes_snapshot(app, &snapshot);
+                apply_diff(app, &diff);
+                app.set_changes_commit_confirm(false);
+                app.set_changes_commit_warning("".into());
+                app.set_changes_result("".into());
+            },
+        );
+    }
+
+    /// Carga el diff unificado del índice o del árbol de trabajo.
+    pub fn load_diff(&self, workspace_id: String, staged: bool) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    let diff = changes_ui::diff_snapshot(&state, &workspace_id, staged)?;
+                    Ok((workspace_id, diff))
+                })
+                .await
+                .map_err(|err| format!("No se pudo cargar el diff: {err}"))?
+            },
+            move |app, (id, diff)| {
+                if selected_workspace_id(app).as_deref() == Some(id.as_str()) {
+                    apply_diff(app, &diff);
+                }
+            },
+        );
+    }
+
+    /// Hace commit si el dominio lo permite; si hay cambios sin preparar pide
+    /// confirmación explícita en el panel.
+    pub fn commit_changes(
+        &self,
+        workspace_id: String,
+        message: String,
+        confirmed_unstaged: bool,
+        diff_staged: bool,
+    ) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    let outcome =
+                        changes_ui::commit(&state, &workspace_id, &message, confirmed_unstaged)?;
+                    match outcome {
+                        CommitOutcome::NeedsConfirmation { message, unstaged } => {
+                            Ok((workspace_id, None, Some((message, unstaged))))
+                        }
+                        CommitOutcome::Committed { oid, snapshot } => {
+                            let diff =
+                                changes_ui::diff_snapshot(&state, &workspace_id, diff_staged)?;
+                            Ok((workspace_id, Some((oid, message, snapshot, diff)), None))
+                        }
+                    }
+                })
+                .await
+                .map_err(|err| format!("No se pudo crear el commit: {err}"))?
+            },
+            move |app, (id, committed, confirmation)| {
+                if selected_workspace_id(app).as_deref() != Some(id.as_str()) {
+                    return;
+                }
+                if let Some((message, unstaged)) = confirmation {
+                    app.set_changes_commit_confirm(true);
+                    app.set_changes_commit_warning(
+                        changes_ui::commit_confirmation_text(&message, &unstaged).into(),
+                    );
+                    return;
+                }
+                if let Some((oid, message, snapshot, diff)) = committed {
+                    apply_changes_snapshot(app, &snapshot);
+                    apply_diff(app, &diff);
+                    app.set_changes_commit_confirm(false);
+                    app.set_changes_commit_warning("".into());
+                    app.set_changes_commit_message("".into());
+                    let short: String = oid.chars().take(7).collect();
+                    app.set_changes_result(
+                        format!("Commit {short} creado: {}", message.trim()).into(),
+                    );
+                }
+            },
+        );
+    }
+
+    /// Publica la rama actual con el destino calculado por el dominio.
+    pub fn push_changes(&self, workspace_id: String, diff_staged: bool) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    let outcome = changes_ui::push_changes(&state, &workspace_id)?;
+                    let diff = changes_ui::diff_snapshot(&state, &workspace_id, diff_staged)?;
+                    Ok((workspace_id, outcome, diff))
+                })
+                .await
+                .map_err(|err| format!("No se pudo publicar la rama: {err}"))?
+            },
+            move |app, (id, outcome, diff)| {
+                if selected_workspace_id(app).as_deref() != Some(id.as_str()) {
+                    return;
+                }
+                apply_changes_snapshot(app, &outcome.snapshot);
+                apply_diff(app, &diff);
+                app.set_changes_result(outcome.message.into());
+            },
+        );
+    }
+
+    /// Fusiona los cambios de un worktree de origen en el workspace actual.
+    pub fn merge_worktree(
+        &self,
+        workspace_id: String,
+        source: String,
+        base: String,
+        diff_staged: bool,
+    ) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    let outcome =
+                        changes_ui::merge_worktree(&state, &workspace_id, &source, &base)?;
+                    let diff = changes_ui::diff_snapshot(&state, &workspace_id, diff_staged)?;
+                    Ok((workspace_id, outcome, diff))
+                })
+                .await
+                .map_err(|err| format!("No se pudo fusionar el worktree: {err}"))?
+            },
+            move |app, (id, outcome, diff)| {
+                if selected_workspace_id(app).as_deref() != Some(id.as_str()) {
+                    return;
+                }
+                apply_changes_snapshot(app, &outcome.snapshot);
+                apply_diff(app, &diff);
+                app.set_changes_result(outcome.message.into());
+            },
+        );
+    }
+
+    /// Rellena el formulario de PR con el borrador de los commits de la rama.
+    pub fn draft_pr(&self, workspace_id: String) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    let draft = changes_ui::draft_pr(&state, &workspace_id)?;
+                    Ok((workspace_id, draft))
+                })
+                .await
+                .map_err(|err| format!("No se pudo generar el borrador de PR: {err}"))?
+            },
+            move |app, (id, draft)| {
+                if selected_workspace_id(app).as_deref() != Some(id.as_str()) {
+                    return;
+                }
+                app.set_gh_pr_base(draft.base.into());
+                app.set_gh_pr_head(draft.head.into());
+                app.set_gh_pr_title(draft.title.into());
+                app.set_gh_pr_body(draft.body.into());
+                app.set_gh_pr_result(
+                    "Borrador generado desde los commits de la rama.".into(),
+                );
+            },
+        );
+    }
+
+    /// Comprueba instalación y sesión de `gh`, sin fallar la UI si falta.
+    pub fn load_gh_status(&self) {
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(changes_ui::gh_status)
+                    .await
+                    .map_err(|err| format!("No se pudo comprobar gh: {err}"))
+            },
+            |app, status| {
+                app.set_gh_status_text(changes_ui::gh_status_text(&status).into());
+            },
+        );
+    }
+
+    /// Consulta la PR de la rama actual del workspace.
+    pub fn load_pr(&self, workspace_id: String) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    let pr = changes_ui::pr_view(&state, &workspace_id)?;
+                    Ok((workspace_id, pr))
+                })
+                .await
+                .map_err(|err| format!("No se pudo consultar la pull request: {err}"))?
+            },
+            move |app, (id, pr)| {
+                if selected_workspace_id(app).as_deref() == Some(id.as_str()) {
+                    app.set_gh_pr_text(changes_ui::pr_text(pr.as_ref()).into());
+                }
+            },
+        );
+    }
+
+    /// Consulta los checks de la PR de la rama actual.
+    pub fn load_pr_checks(&self, workspace_id: String) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    let checks = changes_ui::pr_checks(&state, &workspace_id)?;
+                    Ok((workspace_id, checks))
+                })
+                .await
+                .map_err(|err| format!("No se pudieron consultar los checks: {err}"))?
+            },
+            move |app, (id, checks)| {
+                if selected_workspace_id(app).as_deref() != Some(id.as_str()) {
+                    return;
+                }
+                let summary = changes_ui::checks_summary_text(&checks);
+                let items: Vec<crate::PullRequestCheckItem> =
+                    checks.iter().map(changes_ui::check_item).collect();
+                app.set_pr_checks(ModelRc::from(Rc::new(VecModel::from(items))));
+                app.set_gh_checks_summary(summary.into());
+            },
+        );
+    }
+
+    /// Crea una PR con los datos del formulario y muestra su enlace.
+    pub fn create_pr(
+        &self,
+        workspace_id: String,
+        base: String,
+        head: String,
+        title: String,
+        body: String,
+    ) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    let url = changes_ui::create_pr(
+                        &state,
+                        &workspace_id,
+                        &base,
+                        &head,
+                        &title,
+                        &body,
+                    )?;
+                    let pr = changes_ui::pr_view(&state, &workspace_id).ok().flatten();
+                    Ok((workspace_id, url, pr))
+                })
+                .await
+                .map_err(|err| format!("No se pudo crear la pull request: {err}"))?
+            },
+            move |app, (id, url, pr)| {
+                if selected_workspace_id(app).as_deref() != Some(id.as_str()) {
+                    return;
+                }
+                app.set_gh_pr_result(format!("PR creada: {url}").into());
+                if let Some(pr) = pr {
+                    app.set_gh_pr_text(changes_ui::pr_text(Some(&pr)).into());
                 }
             },
         );
@@ -572,6 +907,24 @@ fn apply_bootstrap_to_window(app: &AppWindow, bootstrap: &Bootstrap, notices: &M
         selected_repo,
         notices,
     );
+}
+
+fn apply_changes_snapshot(app: &AppWindow, snapshot: &ChangesSnapshot) {
+    let files = snapshot.file_items();
+    let commits = snapshot.commit_items();
+    app.set_changes_files(ModelRc::from(Rc::new(VecModel::from(files))));
+    app.set_changes_commits(ModelRc::from(Rc::new(VecModel::from(commits))));
+    app.set_changes_summary(snapshot.summary_text().into());
+    app.set_changes_totals(snapshot.totals_text().into());
+    app.set_changes_workspace_path(snapshot.project_path.clone().into());
+    app.set_changes_push_label(snapshot.push_label().into());
+}
+
+fn apply_diff(app: &AppWindow, diff: &DiffView) {
+    let items = diff.items();
+    app.set_changes_diff_lines(ModelRc::from(Rc::new(VecModel::from(items))));
+    app.set_changes_diff_title(diff.title().into());
+    app.set_changes_diff_staged(diff.staged);
 }
 
 fn apply_contexts_to_window(app: &AppWindow, snapshot: &ContextsSnapshot) {
