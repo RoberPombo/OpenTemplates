@@ -1,0 +1,4 @@
+//! Dominio compartido portado desde `OpenConfApp/src/domain`.
+//! Mantiene la lógica pura sin acoplarla a Tauri ni a Slint.
+
+pub mod shared;

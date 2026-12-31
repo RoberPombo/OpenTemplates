@@ -64,7 +64,7 @@ vistas complejas (W). La app React/Tauri original (`../OpenConfApp`) no se toca.
 
 ## Fase 1 (resto) — Dominio TS a Rust (D)
 
-- [ ] **D1 — Shared**: `collections`, `format`, `paths`, `url`, `errors` y sus
+- [x] **D1 — Shared**: `collections`, `format`, `paths`, `url`, `errors` y sus
   tests portados desde `src/domain/shared` y `src/domain/__tests__/shared.test.ts`.
 - [ ] **D2 — Tema y tipografía**: `theme/themes.ts`, `theme/typography.ts` →
   `core/theme.rs` con tests; tokens usados por Slint.

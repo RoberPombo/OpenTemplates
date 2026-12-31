@@ -13,6 +13,7 @@ pub mod config;
 pub mod context;
 pub mod context_gc;
 pub mod context_lifecycle;
+pub mod domain;
 pub mod feature_delete;
 pub mod feature_runner;
 pub mod features;
