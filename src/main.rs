@@ -42,6 +42,7 @@ fn main() -> Result<(), slint::PlatformError> {
     };
 
     let app = AppWindow::new()?;
+    app.window().set_maximized(true);
     let bridge = runtime.as_ref().map(|runtime| UiBridge::new(runtime, &app));
     let app_state = runtime.as_ref().map(|runtime| Arc::clone(runtime.state()));
     let palette_state = Rc::new(RefCell::new(PaletteState::default()));

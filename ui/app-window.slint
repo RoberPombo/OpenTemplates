@@ -541,8 +541,8 @@ component TextArea inherits Rectangle {
 
 export component AppWindow inherits Window {
     title: "OpenTemplates";
-    width: 1200px;
-    height: 820px;
+    preferred-width: 1200px;
+    preferred-height: 820px;
     background: Theme.background;
 
     in property <[WorkspaceItem]> workspaces;
@@ -1093,6 +1093,7 @@ export component AppWindow inherits Window {
 
         // ── Main ───────────────────────────────────────────────────────────
         Rectangle {
+            horizontal-stretch: 1;
             background: Theme.background;
             VerticalLayout {
                 spacing: 0px;
@@ -1166,9 +1167,10 @@ export component AppWindow inherits Window {
                 }
 
                 // Contenido
-                ScrollView {
+                main-scroll := ScrollView {
                     vertical-stretch: 1;
                     VerticalLayout {
+                    width: main-scroll.visible-width;
                     padding: 24px;
                     spacing: 14px;
 
