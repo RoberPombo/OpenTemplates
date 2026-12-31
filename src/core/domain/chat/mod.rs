@@ -1,15 +1,21 @@
 //! Dominio de chat (estado y lógica pura), portado de `OpenConfApp/src/domain/chat`.
 //!
 //! Cubre mensajes, selección de modelos/agentes, inbox, todos, objetivos,
-//! formularios y permisos. Sin React, HTTP ni streaming.
+//! formularios, permisos, streaming, exportación, media, rebobinado y
+//! sesiones. Sin React ni HTTP.
 
 pub mod agent_todos;
 pub mod forms;
 pub mod goals;
 pub mod inbox;
+pub mod markdown_export;
+pub mod media;
 pub mod messages;
 pub mod permissions;
+pub mod revert;
 pub mod selection;
+pub mod sessions;
+pub mod stream;
 pub mod todos;
 
 pub use agent_todos::{
@@ -50,5 +56,25 @@ pub use selection::{
     ModelChoiceInput, ModelOption, ModelRef, agent_label, effective_variant, group_models_by_provider,
     model_key, model_label, parse_model_ref, resolve_agent_choice, resolve_model_choice,
     select_workspace_models, to_agent_options, to_model_options,
+};
+pub use markdown_export::session_to_markdown;
+pub use media::{
+    SESSION_ASSET_TYPES, SessionAsset, SessionAssetCounts, SessionAssetFilter,
+    SessionAssetGroup, SessionAssetListInput, SessionAssetPage, SessionAssetSource,
+    SessionAssetType, asset_display_name, asset_matches_filter, asset_meta,
+    asset_text_snippet, asset_type_label, empty_asset_counts, event_touches_session_assets,
+    group_session_assets, is_session_asset_type, resolve_asset_counts, sort_assets_by_recent,
+    summarize_asset_counts, total_asset_counts,
+};
+pub use revert::{RevertInfo, RevertedMessages, split_reverted_messages};
+pub use sessions::{
+    RawSessionSummary, RawSessionTime, RawSessionTokenUsage, SESSION_PROFILE_METADATA_KEY,
+    SessionProfile, SessionSummary, SessionTokens, UNTITLED_SESSION,
+    event_touches_session_list, filter_sessions, profile_metadata, read_session_profile,
+    session_profile, sort_sessions_by_recent, to_session_summaries,
+};
+pub use stream::{
+    ChatEvent, ChatEventResult, ChatStreamAction, ChatStreamInit, ChatStreamState, StreamPart,
+    apply_chat_event, chat_stream_reducer, event_requests_reload, initial_chat_stream_state,
 };
 pub use todos::latest_todo_list;
