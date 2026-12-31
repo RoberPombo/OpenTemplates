@@ -186,3 +186,36 @@ Rellenar al completar la checklist:
 - Resultado: bloques 1–13 en verde / incidencias encontradas:
 - Incidencias o diferencias observadas respecto a `docs/paridad-slint.md`:
 - Decisión sobre retirada de Tauri/`../OpenConfApp`: pendiente / apta / bloqueada por
+
+## Pasada automatizada de humo (2026-12-31)
+
+Prueba real con GUI (app `opentemplates-ui` en un servidor X anidado,
+`XDG_DATA_HOME` aislado con copia de los datos de usuario, `opencode` real y
+repo git temporal):
+
+- Arranque, carga de repos existentes y lista de workspaces: OK.
+- Crear perfil/plantilla (`prueba-ui`) y asignarlo a un repo temporal: OK.
+- Crear workspace `principal` desde ese repo y arrancarlo (`opencode serve`
+  real): OK, estado activo y log visible.
+- Crear sesión de chat, enviar «Crea un archivo hola.txt con un saludo»:
+  streaming/respuesta visible y archivo `hola.txt` creado en el repo: OK.
+- Cambios/git: listar `hola.txt`, preparar, ver diff preparado y crear commit:
+  OK.
+- Terminal: abrir PTY, ejecutar `echo hola-desde-terminal` y ver salida: OK.
+- Preview: sondear URL local (HTTP 200 y aviso X-Frame-Options): OK.
+- Paleta (`Ctrl+K`) y diálogo «Acerca de» con `AboutSlint`: OK.
+
+Bugs de UI detectados y corregidos en esta pasada:
+
+- `ui/app-window.slint`: los paneles de workspace usaban `visible:` y
+  reservaban espacio en el layout aunque no se vieran, empujando el contenido
+  de las demás pestañas hacia abajo; cambiados a `if`.
+- Panel de chat: el área de conversación/compositor no ocupaba el ancho
+  disponible y el `TextArea` quedaba invisible; corregido el layout.
+- Terminal: el área de salida colapsaba dentro del `ScrollView` de la página;
+  ahora tiene altura fija de 280 px y muestra la salida del PTY.
+
+Observaciones menores no bloqueantes: el markdown inline con backticks se
+muestra con los backticks visibles en Slint, y la fuente monoespaciada del
+terminal depende de las fuentes instaladas. La prueba se hizo con datos
+aislados; los datos reales del usuario no se modificaron.
