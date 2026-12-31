@@ -78,7 +78,7 @@ vistas complejas (W). La app React/Tauri original (`../OpenConfApp`) no se toca.
   a Rust con tests de `chatMessages`, `inbox`, `goals`, `forms`, `permissions`, `todos`.
 - [x] **D7a — Chat (stream y export)**: `chat/{stream,markdownExport,media,revert,sessions}.ts`
   con tests portados.
-- [ ] **D7b — Chat (resto)**: `chat/{summary,usage,transfer,logs,notifications,mcp}.ts`
+- [x] **D7b — Chat (resto)**: `chat/{summary,usage,transfer,logs,notifications,mcp}.ts`
   con tests portados.
 - [ ] **D8 — Catálogos y perfiles (lógica UI)**: `profiles/{codeMode,providerDiscovery}.ts`,
   `catalog/*.ts` y use cases de catálogos que aún no estén en Rust.

@@ -8,15 +8,21 @@ pub mod agent_todos;
 pub mod forms;
 pub mod goals;
 pub mod inbox;
+pub mod logs;
 pub mod markdown_export;
+pub mod mcp;
 pub mod media;
 pub mod messages;
+pub mod notifications;
 pub mod permissions;
 pub mod revert;
 pub mod selection;
 pub mod sessions;
 pub mod stream;
+pub mod summary;
 pub mod todos;
+pub mod transfer;
+pub mod usage;
 
 pub use agent_todos::{
     AgentTodo, TodoProgress, TodoStatus, to_agent_todos, todo_progress,
@@ -39,6 +45,20 @@ pub use goals::{
 pub use inbox::{
     InboxDelivery, QueuedMessage, inbox_delivery_label, is_inbox_delivery, remove_queued_message,
     set_queued_delivery, upsert_queued_message,
+};
+pub use logs::{
+    SESSION_LOG_LIMIT, SessionLogLevel, SessionLogLine, append_session_log,
+    format_session_log_time, last_session_log_seq, session_log_level,
+};
+pub use mcp::{
+    McpAction, McpServerStatus, McpState, mcp_action, mcp_state_label, mcp_state_tone,
+    readable_mcp_error,
+};
+pub use notifications::{
+    NOTIFICATIONS_ON, NOTIFICATION_THROTTLE_MS, NotificationContext, NotificationEvent,
+    NotificationKind, NotificationPayload, NotificationRequestRef, NotificationState,
+    NotificationWorkspace, decide_notification, describe_notification, event_session_id,
+    is_throttled_kind, notifications_enabled,
 };
 pub use messages::{
     ChatMessage, ChatRole, MessageModel, RawMessage, RawModel, RawPart, RawSessionCacheTokens,
@@ -77,4 +97,24 @@ pub use stream::{
     ChatEvent, ChatEventResult, ChatStreamAction, ChatStreamInit, ChatStreamState, StreamPart,
     apply_chat_event, chat_stream_reducer, event_requests_reload, initial_chat_stream_state,
 };
+pub use summary::{
+    DEFAULT_SUMMARY_MAX_LENGTH, run_summary_from_messages,
+};
 pub use todos::latest_todo_list;
+pub use transfer::{
+    DirectoryLocation, IMPORTED_TITLE, ImportPayload, REDACTED_PATH, REDACTED_SECRET,
+    SESSION_FILE_FORMAT, SESSION_FILE_VERSION, SessionExportFormat, SessionFile,
+    create_session_file, import_error_message, parse_session_file, prepare_import,
+    resolve_import_title, sanitize_transfer, serialize_session_file,
+    suggested_session_file_name,
+};
+pub use usage::{
+    BUDGET_ALERT_THRESHOLDS, BUDGET_WARNING_RATIO, BudgetAlertInput, BudgetAlertMessage,
+    BudgetLevel, SessionUsage, UsageActivityBar, UsageActivityDay, UsageBudget, UsageGoLimits,
+    UsageLimits, UsageMeter, UsageModelBreakdown, UsageModelRef, UsageRange, UsageStatsInput,
+    UsageStatsRange, UsageTokens, UsageTools, WorkspaceStats, activity_bars, budget_alert_message,
+    budget_day, budget_level, budget_ratio, cache_ratio, context_ratio,
+    crossed_budget_thresholds, format_activity_day, format_cost, format_count, format_tokens,
+    parse_budget_usd, sort_model_usage, to_session_usage, total_tokens, usage_model_key,
+    usage_stats_input,
+};
