@@ -16,6 +16,9 @@ use crate::core::commands::lifecycle as core_lifecycle;
 use crate::core::model::Bootstrap;
 use crate::core::state::AppState;
 
+use super::contexts::{
+    self as contexts_ui, ContextsSnapshot, cleanup_summary, format_bytes, total_candidate_bytes,
+};
 use super::create::{CreatedWorkspace, create_adhoc_workspace, create_repo_workspace};
 use super::lifecycle::{self, LifecycleSnapshot};
 use super::notices::{NoticeEvent, NoticeState};
@@ -229,6 +232,51 @@ impl UiBridge {
                 if selected_workspace_id(app).as_deref() == Some(id.as_str()) {
                     app.set_workspace_log(log.into());
                 }
+            },
+        );
+    }
+
+    /// Carga contextos abiertos y candidatos sin uso, sin modificar nada.
+    pub fn load_contexts(&self) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || contexts_ui::refresh_contexts(&state))
+                    .await
+                    .map_err(|err| format!("No se pudieron cargar los contextos: {err}"))?
+            },
+            |app, snapshot| apply_contexts_to_window(app, &snapshot),
+        );
+    }
+
+    /// Borra los contextos candidatos indicados (la confirmación se pide en
+    /// Slint), refresca listas y muestra el resumen de borrados/skips/errores.
+    pub fn delete_contexts(&self, hashes: Vec<String>) {
+        let state = Arc::clone(&self.state);
+        let notices = Arc::clone(&self.notices);
+        self.spawn(
+            async move {
+                let outcome = core_lifecycle::delete_contexts(&state, hashes).await?;
+                let summary = cleanup_summary(&outcome);
+                let state_for_contexts = Arc::clone(&state);
+                let contexts = tokio::task::spawn_blocking(move || {
+                    contexts_ui::refresh_contexts(&state_for_contexts)
+                })
+                .await
+                .map_err(|err| format!("No se pudieron cargar los contextos: {err}"))??;
+                let state_for_lifecycle = Arc::clone(&state);
+                let snapshot = tokio::task::spawn_blocking(move || {
+                    lifecycle::refresh_snapshot(&state_for_lifecycle)
+                })
+                .await
+                .map_err(|err| format!("No se pudo refrescar el estado: {err}"))??;
+                Ok((contexts, snapshot, summary))
+            },
+            move |app, (contexts, snapshot, summary)| {
+                apply_lifecycle_to_window(app, &snapshot, &notices);
+                apply_contexts_to_window(app, &contexts);
+                app.set_contexts_result(summary.into());
+                app.set_context_cleanup_confirm(false);
             },
         );
     }
@@ -469,6 +517,23 @@ fn apply_bootstrap_to_window(app: &AppWindow, bootstrap: &Bootstrap, notices: &M
         selected_repo,
         notices,
     );
+}
+
+fn apply_contexts_to_window(app: &AppWindow, snapshot: &ContextsSnapshot) {
+    let runtime = snapshot.runtime_items();
+    let candidates = snapshot.candidate_items();
+    let has_candidates = !candidates.is_empty();
+    let total = format!(
+        "{} contexto(s) candidato(s) · {} liberables",
+        snapshot.candidates.len(),
+        format_bytes(total_candidate_bytes(&snapshot.candidates))
+    );
+    app.set_runtime_contexts(ModelRc::from(Rc::new(VecModel::from(runtime))));
+    app.set_context_candidates(ModelRc::from(Rc::new(VecModel::from(candidates))));
+    app.set_contexts_candidates_total(total.into());
+    if !has_candidates {
+        app.set_context_cleanup_confirm(false);
+    }
 }
 
 fn apply_lifecycle_to_window(

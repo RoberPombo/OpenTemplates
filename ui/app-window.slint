@@ -57,6 +57,19 @@ export struct SubprofileItem {
     detail: string,
 }
 
+export struct ContextRuntimeItem {
+    hash: string,
+    title: string,
+    detail: string,
+}
+
+export struct ContextCandidateItem {
+    hash: string,
+    title: string,
+    detail: string,
+    size: string,
+}
+
 component PrimaryButton inherits Rectangle {
     in property <string> label;
     in property <bool> enabled: true;
@@ -206,6 +219,8 @@ export component AppWindow inherits Window {
     in property <[RepoItem]> repos;
     in property <[ProfileItem]> profiles;
     in property <[SubprofileItem]> subprofiles;
+    in property <[ContextRuntimeItem]> runtime-contexts;
+    in property <[ContextCandidateItem]> context-candidates;
     in-out property <int> selected-index: -1;
     in-out property <int> selected-repo-index: -1;
     in-out property <int> selected-profile-index: -1;
@@ -233,6 +248,9 @@ export component AppWindow inherits Window {
     in-out property <string> agents-scope: "perfil";
     in-out property <string> agents-target: "";
     in-out property <string> agents-content: "";
+    in-out property <string> contexts-candidates-total: "";
+    in-out property <string> contexts-result: "";
+    in-out property <bool> context-cleanup-confirm: false;
     in property <bool> notice-visible: false;
     in property <string> notice-text: "";
     in property <bool> notice-is-error: false;
@@ -258,6 +276,9 @@ export component AppWindow inherits Window {
     callback delete-subprofile();
     callback load-agents();
     callback save-agents();
+    callback open-contexts();
+    callback load-contexts();
+    callback delete-contexts();
     callback dismiss-notice();
     callback refresh();
     callback start-workspace();
@@ -400,6 +421,10 @@ export component AppWindow inherits Window {
                     clicked => { root.refresh(); }
                 }
                 GhostButton {
+                    label: "Contextos";
+                    clicked => { root.open-contexts(); }
+                }
+                GhostButton {
                     label: "Ajustes";
                     clicked => { root.open-settings(); }
                 }
@@ -540,6 +565,15 @@ export component AppWindow inherits Window {
                                     label: "AGENTS.md";
                                     active: root.settings-tab == "agents";
                                     clicked => { root.settings-tab = "agents"; }
+                                }
+                                ModeButton {
+                                    width: 90px;
+                                    label: "Contextos";
+                                    active: root.settings-tab == "contextos";
+                                    clicked => {
+                                        root.settings-tab = "contextos";
+                                        root.load-contexts();
+                                    }
                                 }
                             }
 
@@ -807,6 +841,228 @@ export component AppWindow inherits Window {
                                     height: 86px;
                                     text <=> root.subprofile-instructions;
                                     placeholder: "Instrucciones AGENTS.md del subperfil";
+                                }
+                            }
+
+                            if root.settings-tab == "contextos" : VerticalLayout {
+                                spacing: 8px;
+                                alignment: start;
+
+                                HorizontalLayout {
+                                    height: 30px;
+                                    spacing: 8px;
+                                    Text {
+                                        text: "Contextos abiertos";
+                                        color: Theme.text-strong;
+                                        font-size: 13px;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                    }
+                                    GhostButton {
+                                        width: 96px;
+                                        height: 28px;
+                                        label: "Actualizar";
+                                        clicked => { root.load-contexts(); }
+                                    }
+                                }
+                                Text {
+                                    text: "Un contexto suspendido conserva sus dueños, configuración y sesiones; solo se paró su proceso.";
+                                    color: Theme.placeholder;
+                                    font-size: 11px;
+                                    wrap: word-wrap;
+                                }
+                                if root.runtime-contexts.length == 0 : Rectangle {
+                                    height: 26px;
+                                    background: transparent;
+                                    Text {
+                                        text: "No hay contextos arrancados ni suspendidos.";
+                                        color: #74808e;
+                                        font-size: 12px;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                if root.runtime-contexts.length > 0 : Rectangle {
+                                    height: 104px;
+                                    clip: true;
+                                    background: transparent;
+                                    VerticalLayout {
+                                        spacing: 4px;
+                                        for c[idx] in root.runtime-contexts : Rectangle {
+                                            height: 44px;
+                                            border-radius: 8px;
+                                            background: #0f141a;
+                                            border-width: 1px;
+                                            border-color: #232b35;
+                                            VerticalLayout {
+                                                padding-left: 10px;
+                                                padding-right: 10px;
+                                                alignment: center;
+                                                spacing: 1px;
+                                                Text {
+                                                    text: c.title;
+                                                    color: #e7edf4;
+                                                    font-size: 12px;
+                                                    font-weight: 600;
+                                                    overflow: elide;
+                                                }
+                                                Text {
+                                                    text: c.detail;
+                                                    color: #74808e;
+                                                    font-size: 11px;
+                                                    overflow: elide;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Rectangle {
+                                    height: 1px;
+                                    background: Theme.border;
+                                }
+
+                                Text {
+                                    text: "Contextos candidatos";
+                                    color: Theme.text-strong;
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                }
+                                Text {
+                                    text: "Solo aparecen los que ya no usa ningún workspace ni feature y no tienen servidor vivo. El borrado es manual y definitivo.";
+                                    color: Theme.placeholder;
+                                    font-size: 11px;
+                                    wrap: word-wrap;
+                                }
+                                if root.context-candidates.length == 0 : Rectangle {
+                                    height: 26px;
+                                    background: transparent;
+                                    Text {
+                                        text: "No hay contextos huérfanos.";
+                                        color: #74808e;
+                                        font-size: 12px;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                if root.context-candidates.length > 0 : Rectangle {
+                                    height: 92px;
+                                    clip: true;
+                                    background: transparent;
+                                    VerticalLayout {
+                                        spacing: 4px;
+                                        for c[idx] in root.context-candidates : Rectangle {
+                                            height: 44px;
+                                            border-radius: 8px;
+                                            background: #0f141a;
+                                            border-width: 1px;
+                                            border-color: #232b35;
+                                            HorizontalLayout {
+                                                padding-left: 10px;
+                                                padding-right: 10px;
+                                                spacing: 8px;
+                                                VerticalLayout {
+                                                    alignment: center;
+                                                    spacing: 1px;
+                                                    horizontal-stretch: 1;
+                                                    Text {
+                                                        text: c.title;
+                                                        color: #e7edf4;
+                                                        font-size: 12px;
+                                                        font-weight: 600;
+                                                        overflow: elide;
+                                                    }
+                                                    Text {
+                                                        text: c.detail;
+                                                        color: #74808e;
+                                                        font-size: 11px;
+                                                        overflow: elide;
+                                                    }
+                                                }
+                                                Text {
+                                                    text: c.size;
+                                                    color: #9fb3c8;
+                                                    font-size: 12px;
+                                                    font-weight: 600;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                Text {
+                                    visible: root.context-candidates.length > 0;
+                                    text: root.contexts-candidates-total;
+                                    color: #8b97a6;
+                                    font-size: 11px;
+                                }
+
+                                if !root.context-cleanup-confirm : HorizontalLayout {
+                                    height: 34px;
+                                    spacing: 8px;
+                                    alignment: end;
+                                    GhostButton {
+                                        width: 96px;
+                                        label: "Recargar";
+                                        clicked => { root.load-contexts(); }
+                                    }
+                                    PrimaryButton {
+                                        width: 150px;
+                                        label: "Borrar candidatos";
+                                        enabled: root.context-candidates.length > 0;
+                                        clicked => { root.context-cleanup-confirm = true; }
+                                    }
+                                }
+                                if root.context-cleanup-confirm : Rectangle {
+                                    border-radius: 8px;
+                                    background: #2a1719;
+                                    border-width: 1px;
+                                    border-color: #5a2a2e;
+                                    VerticalLayout {
+                                        padding: 10px;
+                                        spacing: 8px;
+                                        alignment: start;
+                                        Text {
+                                            text: "¿Borrar todos los contextos candidatos? Se perderán sus sesiones y su configuración materializada. No se puede deshacer y no se tocará ningún contexto asociado ni con servidor activo.";
+                                            color: #ff9b9b;
+                                            font-size: 12px;
+                                            wrap: word-wrap;
+                                        }
+                                        HorizontalLayout {
+                                            height: 30px;
+                                            spacing: 8px;
+                                            alignment: end;
+                                            GhostButton {
+                                                width: 96px;
+                                                height: 28px;
+                                                label: "Cancelar";
+                                                clicked => { root.context-cleanup-confirm = false; }
+                                            }
+                                            PrimaryButton {
+                                                width: 148px;
+                                                height: 28px;
+                                                label: "Confirmar borrado";
+                                                clicked => { root.delete-contexts(); }
+                                            }
+                                        }
+                                    }
+                                }
+                                if root.contexts-result != "" : Rectangle {
+                                    height: 70px;
+                                    border-radius: 8px;
+                                    background: #0f141a;
+                                    border-width: 1px;
+                                    border-color: #232b35;
+                                    clip: true;
+                                    Text {
+                                        x: 10px;
+                                        y: 8px;
+                                        width: parent.width - 20px;
+                                        text: root.contexts-result;
+                                        color: #9fe6c1;
+                                        font-size: 11px;
+                                        wrap: word-wrap;
+                                        overflow: elide;
+                                    }
                                 }
                             }
 

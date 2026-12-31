@@ -58,7 +58,7 @@ vistas complejas (W). La app React/Tauri original (`../OpenConfApp`) no se toca.
     `commands::profiles::*`, edición de AGENTS.md de máquina/repo/perfil.
   - Tests de persistencia y validación.
 
-- [ ] **T8 — Contextos y limpieza**
+- [x] **T8 — Contextos y limpieza**
   - Mostrar `context_runtime_status`, gestionar lease y `context_candidates` /
     `delete_contexts` con confirmación; tests de casos bloqueados.
 

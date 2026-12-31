@@ -1,6 +1,7 @@
 //! Pegamento de la UI Slint: runtime Tokio y estado compartido de la app.
 
 pub mod bridge;
+pub mod contexts;
 pub mod create;
 pub mod lifecycle;
 pub mod notices;

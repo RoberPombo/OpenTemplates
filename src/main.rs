@@ -464,6 +464,68 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
+    let open_contexts_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_open_contexts(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        app.set_settings_visible(true);
+        app.set_settings_tab("contextos".into());
+        if let Some(bridge) = &open_contexts_bridge {
+            bridge.load_contexts();
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudieron cargar los contextos: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let load_contexts_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_load_contexts(move || {
+        if let Some(bridge) = &load_contexts_bridge {
+            bridge.load_contexts();
+        } else if let Some(app) = weak.upgrade() {
+            show_error_banner(
+                &app,
+                "No se pudieron cargar los contextos: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let delete_contexts_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_delete_contexts(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        app.set_context_cleanup_confirm(false);
+        let model = app.get_context_candidates();
+        let mut hashes = Vec::new();
+        for index in 0..model.row_count() {
+            if let Some(item) = model.row_data(index) {
+                let hash = item.hash.to_string();
+                if !hash.is_empty() {
+                    hashes.push(hash);
+                }
+            }
+        }
+        if hashes.is_empty() {
+            show_error_banner(&app, "No hay contextos candidatos para borrar");
+            return;
+        }
+        if let Some(bridge) = &delete_contexts_bridge {
+            bridge.delete_contexts(hashes);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudieron borrar los contextos: la aplicación no está disponible",
+            );
+        }
+    });
+
     let result = app.run();
     drop(runtime);
     result
