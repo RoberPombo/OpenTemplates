@@ -74,7 +74,7 @@ vistas complejas (W). La app React/Tauri original (`../OpenConfApp`) no se toca.
   + use cases `CreateWorkspace`, `StartFeature`, `RepairWorkspace`, `DeleteFeature`.
 - [x] **D5 — Features (planificación)**: `features/{decomposition,coordinator,deletion}.ts`,
   `LaunchStep`, `AdvanceStep`, `ApproveDecomposition`, `LaunchCoordinator`.
-- [ ] **D6 — Chat (estado)**: `chat/{messages,selection,inbox,todos,goals,forms,permissions}.ts`
+- [x] **D6 — Chat (estado)**: `chat/{messages,selection,inbox,todos,goals,forms,permissions}.ts`
   a Rust con tests de `chatMessages`, `inbox`, `goals`, `forms`, `permissions`, `todos`.
 - [ ] **D7 — Chat (stream y export)**: `chat/{stream,markdownExport,media,revert,sessions,summary,usage,transfer,logs,notifications,mcp}.ts`
   con tests portados.

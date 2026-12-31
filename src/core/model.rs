@@ -540,7 +540,7 @@ pub struct WorktreeStatus {
     pub path: String,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelCost {
     #[serde(default)]
@@ -553,7 +553,7 @@ pub struct ModelCost {
     pub cache_write: Option<f64>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelLimit {
     #[serde(default)]
@@ -566,7 +566,7 @@ pub struct ModelLimit {
 
 /// Ficha de un modelo accesible: lo que expone el CLI de opencode cruzado con
 /// el catálogo de models.dev que opencode mantiene en caché.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelDetail {
     pub key: String,
