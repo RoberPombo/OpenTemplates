@@ -1,5 +1,8 @@
 use opentemplates_ui::AppWindow;
-use opentemplates_ui::app::bridge::{UiBridge, selected_workspace_id, show_error_banner};
+use opentemplates_ui::app::bridge::{
+    UiBridge, apply_profile_form, apply_subprofile_form, selected_workspace_id, show_error_banner,
+};
+use opentemplates_ui::app::profiles::{ProfileForm, SubprofileForm};
 use opentemplates_ui::app::runtime::AppRuntime;
 #[cfg(test)]
 use opentemplates_ui::app::view::{resolve_selection, workspace_items};
@@ -268,9 +271,251 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
+    let weak = app.as_weak();
+    app.on_select_profile(move |index| {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        app.set_selected_profile_index(index);
+        if index >= 0
+            && let Some(item) = app.get_profiles().row_data(index as usize)
+        {
+            apply_profile_form(
+                &app,
+                &ProfileForm {
+                    id: item.id.to_string(),
+                    name: item.name.to_string(),
+                    description: item.description.to_string(),
+                    model: item.model.to_string(),
+                    models: item.models.to_string(),
+                },
+            );
+        }
+    });
+
+    let weak = app.as_weak();
+    app.on_new_profile(move || {
+        if let Some(app) = weak.upgrade() {
+            app.set_selected_profile_index(-1);
+            apply_profile_form(&app, &ProfileForm::default());
+        }
+    });
+
+    let save_profile_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_save_profile(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let form = profile_form_from_window(&app);
+        if let Some(bridge) = &save_profile_bridge {
+            bridge.save_profile(form);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo guardar el perfil: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let duplicate_profile_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_duplicate_profile(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(source_id) = selected_profile_id(&app) else {
+            show_error_banner(&app, "Selecciona un perfil");
+            return;
+        };
+        let form = profile_form_from_window(&app);
+        if let Some(bridge) = &duplicate_profile_bridge {
+            bridge.duplicate_profile(source_id, form);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo duplicar el perfil: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let delete_profile_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_delete_profile(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_profile_id(&app) else {
+            show_error_banner(&app, "Selecciona un perfil");
+            return;
+        };
+        if let Some(bridge) = &delete_profile_bridge {
+            bridge.delete_profile(id);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo borrar el perfil: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let weak = app.as_weak();
+    app.on_select_subprofile(move |index| {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        app.set_selected_subprofile_index(index);
+        if index >= 0
+            && let Some(item) = app.get_subprofiles().row_data(index as usize)
+        {
+            apply_subprofile_form(
+                &app,
+                &SubprofileForm {
+                    id: item.id.to_string(),
+                    name: item.name.to_string(),
+                    repo_id: item.repo.to_string(),
+                    instructions: item.instructions.to_string(),
+                },
+            );
+        }
+    });
+
+    let weak = app.as_weak();
+    app.on_new_subprofile(move || {
+        if let Some(app) = weak.upgrade() {
+            app.set_selected_subprofile_index(-1);
+            apply_subprofile_form(&app, &SubprofileForm::default());
+        }
+    });
+
+    let save_subprofile_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_save_subprofile(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let form = subprofile_form_from_window(&app);
+        if let Some(bridge) = &save_subprofile_bridge {
+            bridge.save_subprofile(form);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo guardar el subperfil: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let delete_subprofile_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_delete_subprofile(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_subprofile_id(&app) else {
+            show_error_banner(&app, "Selecciona un subperfil");
+            return;
+        };
+        if let Some(bridge) = &delete_subprofile_bridge {
+            bridge.delete_subprofile(id);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo borrar el subperfil: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let load_agents_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_load_agents(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let scope = app.get_agents_scope().to_string();
+        let target = app.get_agents_target().to_string();
+        let fallback = agents_fallback(&app, &scope);
+        if let Some(bridge) = &load_agents_bridge {
+            bridge.load_agents(scope, target, fallback);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo cargar AGENTS.md: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let save_agents_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_save_agents(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let scope = app.get_agents_scope().to_string();
+        let target = app.get_agents_target().to_string();
+        let content = app.get_agents_content().to_string();
+        let fallback = agents_fallback(&app, &scope);
+        if let Some(bridge) = &save_agents_bridge {
+            bridge.save_agents(scope, target, fallback, content);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo guardar AGENTS.md: la aplicación no está disponible",
+            );
+        }
+    });
+
     let result = app.run();
     drop(runtime);
     result
+}
+
+fn profile_form_from_window(app: &AppWindow) -> ProfileForm {
+    ProfileForm {
+        id: app.get_profile_id().to_string(),
+        name: app.get_profile_name().to_string(),
+        description: app.get_profile_description().to_string(),
+        model: app.get_profile_model().to_string(),
+        models: app.get_profile_models().to_string(),
+    }
+}
+
+fn subprofile_form_from_window(app: &AppWindow) -> SubprofileForm {
+    SubprofileForm {
+        id: app.get_subprofile_id().to_string(),
+        name: app.get_subprofile_name().to_string(),
+        repo_id: app.get_subprofile_repo().to_string(),
+        instructions: app.get_subprofile_instructions().to_string(),
+    }
+}
+
+fn agents_fallback(app: &AppWindow, scope: &str) -> Option<String> {
+    match scope.trim() {
+        "perfil" | "profile" => selected_profile_id(app),
+        "repo" => selected_repo_id(app),
+        _ => None,
+    }
+}
+
+fn selected_profile_id(app: &AppWindow) -> Option<String> {
+    let index = app.get_selected_profile_index();
+    if index < 0 {
+        return None;
+    }
+    app.get_profiles()
+        .row_data(index as usize)
+        .map(|profile| profile.id.to_string())
+        .filter(|id| !id.is_empty())
+}
+
+fn selected_subprofile_id(app: &AppWindow) -> Option<String> {
+    let index = app.get_selected_subprofile_index();
+    if index < 0 {
+        return None;
+    }
+    app.get_subprofiles()
+        .row_data(index as usize)
+        .map(|subprofile| subprofile.id.to_string())
+        .filter(|id| !id.is_empty())
 }
 
 fn selected_repo_id(app: &AppWindow) -> Option<String> {

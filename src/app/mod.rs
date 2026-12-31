@@ -4,6 +4,7 @@ pub mod bridge;
 pub mod create;
 pub mod lifecycle;
 pub mod notices;
+pub mod profiles;
 pub mod repos;
 pub mod runtime;
 pub mod settings;

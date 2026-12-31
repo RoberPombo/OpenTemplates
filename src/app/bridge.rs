@@ -19,6 +19,10 @@ use crate::core::state::AppState;
 use super::create::{CreatedWorkspace, create_adhoc_workspace, create_repo_workspace};
 use super::lifecycle::{self, LifecycleSnapshot};
 use super::notices::{NoticeEvent, NoticeState};
+use super::profiles::{
+    self as profiles_ui, ProfileForm, ProfileSaved, SubprofileForm, SubprofileSaved, profile_items,
+    subprofile_items,
+};
 use super::repos::{add_repo, remove_repo, update_repo_profile};
 use super::runtime::AppRuntime;
 use super::settings::{SettingsForm, load_settings, save_settings};
@@ -43,6 +47,8 @@ impl UiBridge {
             notices: Arc::new(Mutex::new(NoticeState::default())),
         };
         bridge.apply_bootstrap(runtime.bootstrap());
+        sync_profile_form(window);
+        sync_subprofile_form(window);
         if let Some(id) = selected_workspace_id(window) {
             bridge.load_log(id);
         }
@@ -263,6 +269,126 @@ impl UiBridge {
         );
     }
 
+    /// Crea o actualiza un perfil, refresca listas y rellena el formulario con
+    /// el manifiesto guardado.
+    pub fn save_profile(&self, form: ProfileForm) {
+        let state = Arc::clone(&self.state);
+        let notices = Arc::clone(&self.notices);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || profiles_ui::save_profile(&state, &form))
+                    .await
+                    .map_err(|err| format!("No se pudo guardar el perfil: {err}"))?
+            },
+            move |app, saved| apply_saved_profile(app, &saved, &notices),
+        );
+    }
+
+    /// Duplica el perfil indicado con los datos del formulario como destino.
+    pub fn duplicate_profile(&self, source_id: String, form: ProfileForm) {
+        let state = Arc::clone(&self.state);
+        let notices = Arc::clone(&self.notices);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    profiles_ui::duplicate_profile(&state, &source_id, &form)
+                })
+                .await
+                .map_err(|err| format!("No se pudo duplicar el perfil: {err}"))?
+            },
+            move |app, saved| apply_saved_profile(app, &saved, &notices),
+        );
+    }
+
+    /// Borra un perfil y refresca listas y selección.
+    pub fn delete_profile(&self, id: String) {
+        let state = Arc::clone(&self.state);
+        let notices = Arc::clone(&self.notices);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || profiles_ui::delete_profile(&state, &id))
+                    .await
+                    .map_err(|err| format!("No se pudo borrar el perfil: {err}"))?
+            },
+            move |app, bootstrap| {
+                apply_bootstrap_to_window(app, &bootstrap, &notices);
+                sync_profile_form(app);
+            },
+        );
+    }
+
+    /// Crea o actualiza un subperfil y refresca listas y formulario.
+    pub fn save_subprofile(&self, form: SubprofileForm) {
+        let state = Arc::clone(&self.state);
+        let notices = Arc::clone(&self.notices);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || profiles_ui::save_subprofile(&state, &form))
+                    .await
+                    .map_err(|err| format!("No se pudo guardar el subperfil: {err}"))?
+            },
+            move |app, saved| apply_saved_subprofile(app, &saved, &notices),
+        );
+    }
+
+    /// Borra un subperfil y refresca listas y selección.
+    pub fn delete_subprofile(&self, id: String) {
+        let state = Arc::clone(&self.state);
+        let notices = Arc::clone(&self.notices);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || profiles_ui::delete_subprofile(&state, &id))
+                    .await
+                    .map_err(|err| format!("No se pudo borrar el subperfil: {err}"))?
+            },
+            move |app, bootstrap| {
+                apply_bootstrap_to_window(app, &bootstrap, &notices);
+                sync_subprofile_form(app);
+            },
+        );
+    }
+
+    /// Carga el AGENTS.md del ámbito indicado en el editor.
+    pub fn load_agents(&self, scope: String, target: String, fallback: Option<String>) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    profiles_ui::load_agents(&state, &scope, &target, fallback.as_deref())
+                })
+                .await
+                .map_err(|err| format!("No se pudo cargar AGENTS.md: {err}"))?
+            },
+            |app, content| app.set_agents_content(content.into()),
+        );
+    }
+
+    /// Guarda el AGENTS.md del ámbito indicado.
+    pub fn save_agents(
+        &self,
+        scope: String,
+        target: String,
+        fallback: Option<String>,
+        content: String,
+    ) {
+        let state = Arc::clone(&self.state);
+        let notices = Arc::clone(&self.notices);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    profiles_ui::save_agents(&state, &scope, &target, fallback.as_deref(), content)
+                })
+                .await
+                .map_err(|err| format!("No se pudo guardar AGENTS.md: {err}"))?
+            },
+            move |app, ()| {
+                let mut state = lock_notices(&notices);
+                state.apply(NoticeEvent::Dismiss);
+                render_notice(app, &state);
+            },
+        );
+    }
+
     /// Relanza el bootstrap y el estado de ciclo de vida en Tokio (fuera del
     /// hilo de Slint) y actualiza lista, estado, log y avisos.
     pub fn refresh(&self) {
@@ -440,6 +566,17 @@ fn apply_state_to_window(
     app.set_repos(ModelRc::from(Rc::new(VecModel::from(repos))));
     app.set_selected_repo_index(selected_repo);
 
+    let profiles = profile_items(&bootstrap.profiles);
+    let selected_profile = resolve_selection(app.get_selected_profile_index(), profiles.len());
+    app.set_profiles(ModelRc::from(Rc::new(VecModel::from(profiles))));
+    app.set_selected_profile_index(selected_profile);
+
+    let subprofiles = subprofile_items(&bootstrap.subprofiles);
+    let selected_subprofile =
+        resolve_selection(app.get_selected_subprofile_index(), subprofiles.len());
+    app.set_subprofiles(ModelRc::from(Rc::new(VecModel::from(subprofiles))));
+    app.set_selected_subprofile_index(selected_subprofile);
+
     let mut state = lock_notices(notices);
     state.apply(NoticeEvent::Bootstrap {
         error: bootstrap.error.clone(),
@@ -451,6 +588,84 @@ fn apply_state_to_window(
 fn apply_settings_form(app: &AppWindow, form: &SettingsForm) {
     app.set_settings_worktrees_root(form.worktrees_root.clone().into());
     app.set_settings_idle_minutes(form.idle_minutes.clone().into());
+}
+
+pub fn apply_profile_form(app: &AppWindow, form: &ProfileForm) {
+    app.set_profile_id(form.id.clone().into());
+    app.set_profile_name(form.name.clone().into());
+    app.set_profile_description(form.description.clone().into());
+    app.set_profile_model(form.model.clone().into());
+    app.set_profile_models(form.models.clone().into());
+}
+
+pub fn apply_subprofile_form(app: &AppWindow, form: &SubprofileForm) {
+    app.set_subprofile_id(form.id.clone().into());
+    app.set_subprofile_name(form.name.clone().into());
+    app.set_subprofile_repo(form.repo_id.clone().into());
+    app.set_subprofile_instructions(form.instructions.clone().into());
+}
+
+fn apply_saved_profile(app: &AppWindow, saved: &ProfileSaved, notices: &Mutex<NoticeState>) {
+    apply_bootstrap_to_window(app, &saved.bootstrap, notices);
+    if let Some(index) = saved
+        .bootstrap
+        .profiles
+        .iter()
+        .position(|profile| profile.id == saved.manifest.id)
+    {
+        app.set_selected_profile_index(index as i32);
+    }
+    apply_profile_form(app, &ProfileForm::from_manifest(&saved.manifest));
+}
+
+fn apply_saved_subprofile(app: &AppWindow, saved: &SubprofileSaved, notices: &Mutex<NoticeState>) {
+    apply_bootstrap_to_window(app, &saved.bootstrap, notices);
+    if let Some(index) = saved
+        .bootstrap
+        .subprofiles
+        .iter()
+        .position(|subprofile| subprofile.id == saved.subprofile.id)
+    {
+        app.set_selected_subprofile_index(index as i32);
+    }
+    apply_subprofile_form(app, &SubprofileForm::from_subprofile(&saved.subprofile));
+}
+
+fn sync_profile_form(app: &AppWindow) {
+    let index = app.get_selected_profile_index();
+    let form = if index >= 0 {
+        app.get_profiles()
+            .row_data(index as usize)
+            .map(|item| ProfileForm {
+                id: item.id.to_string(),
+                name: item.name.to_string(),
+                description: item.description.to_string(),
+                model: item.model.to_string(),
+                models: item.models.to_string(),
+            })
+            .unwrap_or_default()
+    } else {
+        ProfileForm::default()
+    };
+    apply_profile_form(app, &form);
+}
+
+fn sync_subprofile_form(app: &AppWindow) {
+    let index = app.get_selected_subprofile_index();
+    let form = if index >= 0 {
+        app.get_subprofiles()
+            .row_data(index as usize)
+            .map(|item| SubprofileForm {
+                id: item.id.to_string(),
+                name: item.name.to_string(),
+                repo_id: item.repo.to_string(),
+                instructions: item.instructions.to_string(),
+            })
+            .unwrap_or_default()
+    } else {
+        SubprofileForm::default()
+    };
+    apply_subprofile_form(app, &form);
 }
 
 fn show_action_error(app: &AppWindow, notices: &Mutex<NoticeState>, message: String) {

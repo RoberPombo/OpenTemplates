@@ -53,7 +53,7 @@ vistas complejas (W). La app React/Tauri original (`../OpenConfApp`) no se toca.
     minutos de inactividad); tema oscuro/claro según tokens existentes.
   - Tests de validación ya existentes + mapeo a Slint.
 
-- [ ] **T7 — Perfiles y subperfiles**
+- [x] **T7 — Perfiles y subperfiles**
   - Listado y CRUD básico de perfiles/subperfiles con
     `commands::profiles::*`, edición de AGENTS.md de máquina/repo/perfil.
   - Tests de persistencia y validación.

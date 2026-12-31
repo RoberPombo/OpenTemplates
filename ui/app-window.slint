@@ -40,6 +40,23 @@ export struct RepoItem {
     profile: string,
 }
 
+export struct ProfileItem {
+    id: string,
+    name: string,
+    description: string,
+    model: string,
+    models: string,
+    detail: string,
+}
+
+export struct SubprofileItem {
+    id: string,
+    name: string,
+    repo: string,
+    instructions: string,
+    detail: string,
+}
+
 component PrimaryButton inherits Rectangle {
     in property <string> label;
     in property <bool> enabled: true;
@@ -147,6 +164,38 @@ component TextField inherits Rectangle {
     }
 }
 
+component TextArea inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+
+    height: 110px;
+    border-radius: 8px;
+    background: Theme.input;
+    border-width: 1px;
+    border-color: area-input.has-focus ? Theme.border-focus : Theme.border;
+
+    Text {
+        visible: root.text == "";
+        x: 10px;
+        y: 8px;
+        width: parent.width - 20px;
+        text: root.placeholder;
+        color: Theme.placeholder;
+        wrap: word-wrap;
+    }
+
+    area-input := TextInput {
+        x: 10px;
+        y: 8px;
+        width: parent.width - 20px;
+        height: parent.height - 16px;
+        color: Theme.text;
+        single-line: false;
+        wrap: word-wrap;
+        text <=> root.text;
+    }
+}
+
 export component AppWindow inherits Window {
     title: "OpenTemplates";
     width: 1200px;
@@ -155,8 +204,12 @@ export component AppWindow inherits Window {
 
     in property <[WorkspaceItem]> workspaces;
     in property <[RepoItem]> repos;
+    in property <[ProfileItem]> profiles;
+    in property <[SubprofileItem]> subprofiles;
     in-out property <int> selected-index: -1;
     in-out property <int> selected-repo-index: -1;
+    in-out property <int> selected-profile-index: -1;
+    in-out property <int> selected-subprofile-index: -1;
     in-out property <string> search-text: "";
     in-out property <string> new-name: "";
     in-out property <string> new-folder: "";
@@ -165,8 +218,21 @@ export component AppWindow inherits Window {
     in-out property <string> repo-profile: "";
     in-out property <string> workspace-log: "";
     in-out property <bool> settings-visible: false;
+    in-out property <string> settings-tab: "global";
     in-out property <string> settings-worktrees-root: "";
     in-out property <string> settings-idle-minutes: "";
+    in-out property <string> profile-id: "";
+    in-out property <string> profile-name: "";
+    in-out property <string> profile-description: "";
+    in-out property <string> profile-model: "";
+    in-out property <string> profile-models: "";
+    in-out property <string> subprofile-id: "";
+    in-out property <string> subprofile-name: "";
+    in-out property <string> subprofile-repo: "";
+    in-out property <string> subprofile-instructions: "";
+    in-out property <string> agents-scope: "perfil";
+    in-out property <string> agents-target: "";
+    in-out property <string> agents-content: "";
     in property <bool> notice-visible: false;
     in property <string> notice-text: "";
     in property <bool> notice-is-error: false;
@@ -181,6 +247,17 @@ export component AppWindow inherits Window {
     callback open-settings();
     callback close-settings();
     callback save-settings();
+    callback select-profile(int);
+    callback new-profile();
+    callback save-profile();
+    callback duplicate-profile();
+    callback delete-profile();
+    callback select-subprofile(int);
+    callback new-subprofile();
+    callback save-subprofile();
+    callback delete-subprofile();
+    callback load-agents();
+    callback save-agents();
     callback dismiss-notice();
     callback refresh();
     callback start-workspace();
@@ -405,62 +482,395 @@ export component AppWindow inherits Window {
                     padding: 24px;
                     spacing: 14px;
 
-                    // Ajustes globales.
+                    // Ajustes globales, perfiles, subperfiles y AGENTS.md.
                     if root.settings-visible : Rectangle {
                         border-radius: 12px;
                         background: Theme.panel;
                         border-width: 1px;
                         border-color: Theme.border;
+                        clip: true;
 
                         VerticalLayout {
                             padding: 18px;
                             spacing: 12px;
                             alignment: start;
 
-                            Text {
-                                text: "Ajustes";
-                                color: Theme.text-strong;
-                                font-size: 16px;
-                                font-weight: 600;
-                            }
-                            Text {
-                                text: "Raíz de worktrees";
-                                color: Theme.text-muted;
-                                font-size: 12px;
-                            }
-                            TextField {
-                                text <=> root.settings-worktrees-root;
-                                placeholder: "Ruta absoluta (vacío = raíz predeterminada)";
-                                accepted => { root.save-settings(); }
-                            }
-                            Text {
-                                text: "Minutos de inactividad (1–1440)";
-                                color: Theme.text-muted;
-                                font-size: 12px;
-                            }
-                            TextField {
-                                text <=> root.settings-idle-minutes;
-                                placeholder: "30";
-                                accepted => { root.save-settings(); }
-                            }
-                            Text {
-                                text: "Los cambios se aplican a los ajustes globales.";
-                                color: Theme.placeholder;
-                                font-size: 11px;
-                            }
                             HorizontalLayout {
-                                height: 34px;
+                                height: 30px;
                                 spacing: 8px;
-                                alignment: end;
+                                Text {
+                                    text: "Ajustes";
+                                    color: Theme.text-strong;
+                                    font-size: 16px;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                }
                                 GhostButton {
-                                    width: 96px;
-                                    label: "Cancelar";
+                                    width: 84px;
+                                    height: 28px;
+                                    label: "Cerrar";
                                     clicked => { root.close-settings(); }
                                 }
-                                PrimaryButton {
-                                    width: 120px;
-                                    label: "Guardar cambios";
-                                    clicked => { root.save-settings(); }
+                            }
+
+                            HorizontalLayout {
+                                height: 28px;
+                                spacing: 6px;
+                                ModeButton {
+                                    width: 90px;
+                                    label: "Global";
+                                    active: root.settings-tab == "global";
+                                    clicked => { root.settings-tab = "global"; }
+                                }
+                                ModeButton {
+                                    width: 96px;
+                                    label: "Perfiles";
+                                    active: root.settings-tab == "perfiles";
+                                    clicked => { root.settings-tab = "perfiles"; }
+                                }
+                                ModeButton {
+                                    width: 112px;
+                                    label: "Subperfiles";
+                                    active: root.settings-tab == "subperfiles";
+                                    clicked => { root.settings-tab = "subperfiles"; }
+                                }
+                                ModeButton {
+                                    width: 90px;
+                                    label: "AGENTS.md";
+                                    active: root.settings-tab == "agents";
+                                    clicked => { root.settings-tab = "agents"; }
+                                }
+                            }
+
+                            if root.settings-tab == "global" : VerticalLayout {
+                                spacing: 10px;
+                                alignment: start;
+                                Text {
+                                    text: "Raíz de worktrees";
+                                    color: Theme.text-muted;
+                                    font-size: 12px;
+                                }
+                                TextField {
+                                    text <=> root.settings-worktrees-root;
+                                    placeholder: "Ruta absoluta (vacío = raíz predeterminada)";
+                                    accepted => { root.save-settings(); }
+                                }
+                                Text {
+                                    text: "Minutos de inactividad (1–1440)";
+                                    color: Theme.text-muted;
+                                    font-size: 12px;
+                                }
+                                TextField {
+                                    text <=> root.settings-idle-minutes;
+                                    placeholder: "30";
+                                    accepted => { root.save-settings(); }
+                                }
+                                Text {
+                                    text: "Los cambios se aplican a los ajustes globales.";
+                                    color: Theme.placeholder;
+                                    font-size: 11px;
+                                }
+                                HorizontalLayout {
+                                    height: 34px;
+                                    spacing: 8px;
+                                    alignment: end;
+                                    GhostButton {
+                                        width: 96px;
+                                        label: "Cancelar";
+                                        clicked => { root.close-settings(); }
+                                    }
+                                    PrimaryButton {
+                                        width: 120px;
+                                        label: "Guardar cambios";
+                                        clicked => { root.save-settings(); }
+                                    }
+                                }
+                            }
+
+                            if root.settings-tab == "perfiles" : VerticalLayout {
+                                spacing: 8px;
+                                alignment: start;
+
+                                if root.profiles.length == 0 : Rectangle {
+                                    height: 30px;
+                                    background: transparent;
+                                    Text {
+                                        text: "Sin perfiles";
+                                        color: #74808e;
+                                        font-size: 12px;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                if root.profiles.length > 0 : Rectangle {
+                                    height: 150px;
+                                    clip: true;
+                                    background: transparent;
+                                    VerticalLayout {
+                                        spacing: 4px;
+                                        for p[idx] in root.profiles : Rectangle {
+                                            height: 44px;
+                                            border-radius: 8px;
+                                            background: idx == root.selected-profile-index ? #1a2530 : (p-ta.has-hover ? #151b22 : transparent);
+                                            border-width: 1px;
+                                            border-color: idx == root.selected-profile-index ? #2c3f35 : transparent;
+
+                                            p-ta := TouchArea {
+                                                clicked => { root.select-profile(idx); }
+                                            }
+
+                                            VerticalLayout {
+                                                padding-left: 10px;
+                                                padding-right: 10px;
+                                                alignment: center;
+                                                spacing: 1px;
+                                                Text {
+                                                    text: p.name;
+                                                    color: #e7edf4;
+                                                    font-size: 13px;
+                                                    font-weight: 600;
+                                                    overflow: elide;
+                                                }
+                                                Text {
+                                                    text: p.detail;
+                                                    color: #74808e;
+                                                    font-size: 11px;
+                                                    overflow: elide;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    height: 34px;
+                                    spacing: 8px;
+                                    GhostButton {
+                                        width: 88px;
+                                        label: "Nuevo";
+                                        clicked => { root.new-profile(); }
+                                    }
+                                    PrimaryButton {
+                                        width: 132px;
+                                        label: "Guardar perfil";
+                                        clicked => { root.save-profile(); }
+                                    }
+                                    GhostButton {
+                                        width: 96px;
+                                        label: "Duplicar";
+                                        enabled: root.selected-profile-index >= 0;
+                                        clicked => { root.duplicate-profile(); }
+                                    }
+                                    GhostButton {
+                                        width: 88px;
+                                        label: "Borrar";
+                                        enabled: root.selected-profile-index >= 0;
+                                        clicked => { root.delete-profile(); }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    height: 34px;
+                                    spacing: 8px;
+                                    TextField {
+                                        horizontal-stretch: 1;
+                                        text <=> root.profile-id;
+                                        placeholder: "Id del perfil";
+                                    }
+                                    TextField {
+                                        horizontal-stretch: 2;
+                                        text <=> root.profile-name;
+                                        placeholder: "Nombre";
+                                    }
+                                }
+                                TextField {
+                                    text <=> root.profile-description;
+                                    placeholder: "Descripción";
+                                }
+                                HorizontalLayout {
+                                    height: 34px;
+                                    spacing: 8px;
+                                    TextField {
+                                        horizontal-stretch: 1;
+                                        text <=> root.profile-model;
+                                        placeholder: "Modelo por defecto";
+                                    }
+                                    TextField {
+                                        horizontal-stretch: 2;
+                                        text <=> root.profile-models;
+                                        placeholder: "Modelos (separados por comas)";
+                                    }
+                                }
+                                Text {
+                                    text: "Duplicar usa el id y datos del formulario como destino y el perfil seleccionado como origen.";
+                                    color: Theme.placeholder;
+                                    font-size: 11px;
+                                    wrap: word-wrap;
+                                }
+                            }
+
+                            if root.settings-tab == "subperfiles" : VerticalLayout {
+                                spacing: 8px;
+                                alignment: start;
+
+                                if root.subprofiles.length == 0 : Rectangle {
+                                    height: 30px;
+                                    background: transparent;
+                                    Text {
+                                        text: "Sin subperfiles";
+                                        color: #74808e;
+                                        font-size: 12px;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                if root.subprofiles.length > 0 : Rectangle {
+                                    height: 150px;
+                                    clip: true;
+                                    background: transparent;
+                                    VerticalLayout {
+                                        spacing: 4px;
+                                        for s[idx] in root.subprofiles : Rectangle {
+                                            height: 44px;
+                                            border-radius: 8px;
+                                            background: idx == root.selected-subprofile-index ? #1a2530 : (s-ta.has-hover ? #151b22 : transparent);
+                                            border-width: 1px;
+                                            border-color: idx == root.selected-subprofile-index ? #2c3f35 : transparent;
+
+                                            s-ta := TouchArea {
+                                                clicked => { root.select-subprofile(idx); }
+                                            }
+
+                                            VerticalLayout {
+                                                padding-left: 10px;
+                                                padding-right: 10px;
+                                                alignment: center;
+                                                spacing: 1px;
+                                                Text {
+                                                    text: s.name;
+                                                    color: #e7edf4;
+                                                    font-size: 13px;
+                                                    font-weight: 600;
+                                                    overflow: elide;
+                                                }
+                                                Text {
+                                                    text: s.detail;
+                                                    color: #74808e;
+                                                    font-size: 11px;
+                                                    overflow: elide;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    height: 34px;
+                                    spacing: 8px;
+                                    GhostButton {
+                                        width: 88px;
+                                        label: "Nuevo";
+                                        clicked => { root.new-subprofile(); }
+                                    }
+                                    PrimaryButton {
+                                        width: 144px;
+                                        label: "Guardar subperfil";
+                                        clicked => { root.save-subprofile(); }
+                                    }
+                                    GhostButton {
+                                        width: 88px;
+                                        label: "Borrar";
+                                        enabled: root.selected-subprofile-index >= 0;
+                                        clicked => { root.delete-subprofile(); }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    height: 34px;
+                                    spacing: 8px;
+                                    TextField {
+                                        horizontal-stretch: 1;
+                                        text <=> root.subprofile-id;
+                                        placeholder: "Id del subperfil";
+                                    }
+                                    TextField {
+                                        horizontal-stretch: 2;
+                                        text <=> root.subprofile-name;
+                                        placeholder: "Nombre";
+                                    }
+                                }
+                                TextField {
+                                    text <=> root.subprofile-repo;
+                                    placeholder: "Id del repositorio (vacío = global)";
+                                }
+                                Text {
+                                    text: "Instrucciones del subperfil";
+                                    color: Theme.text-muted;
+                                    font-size: 12px;
+                                }
+                                TextArea {
+                                    height: 86px;
+                                    text <=> root.subprofile-instructions;
+                                    placeholder: "Instrucciones AGENTS.md del subperfil";
+                                }
+                            }
+
+                            if root.settings-tab == "agents" : VerticalLayout {
+                                spacing: 8px;
+                                alignment: start;
+
+                                HorizontalLayout {
+                                    height: 28px;
+                                    spacing: 6px;
+                                    ModeButton {
+                                        width: 90px;
+                                        label: "Perfil";
+                                        active: root.agents-scope == "perfil";
+                                        clicked => { root.agents-scope = "perfil"; }
+                                    }
+                                    ModeButton {
+                                        width: 90px;
+                                        label: "Máquina";
+                                        active: root.agents-scope == "maquina";
+                                        clicked => { root.agents-scope = "maquina"; }
+                                    }
+                                    ModeButton {
+                                        width: 90px;
+                                        label: "Repo";
+                                        active: root.agents-scope == "repo";
+                                        clicked => { root.agents-scope = "repo"; }
+                                    }
+                                    Text {
+                                        text: root.agents-scope == "maquina"
+                                            ? "AGENTS.md global de la máquina."
+                                            : "Vacío = usa el perfil/repo seleccionado.";
+                                        color: Theme.placeholder;
+                                        font-size: 11px;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                        overflow: elide;
+                                    }
+                                }
+                                if root.agents-scope != "maquina" : TextField {
+                                    text <=> root.agents-target;
+                                    placeholder: root.agents-scope == "perfil"
+                                        ? "Id del perfil"
+                                        : "Id del repositorio";
+                                }
+                                TextArea {
+                                    height: 190px;
+                                    text <=> root.agents-content;
+                                    placeholder: "Contenido del AGENTS.md";
+                                }
+                                HorizontalLayout {
+                                    height: 34px;
+                                    spacing: 8px;
+                                    alignment: end;
+                                    GhostButton {
+                                        width: 136px;
+                                        label: "Cargar AGENTS.md";
+                                        clicked => { root.load-agents(); }
+                                    }
+                                    PrimaryButton {
+                                        width: 140px;
+                                        label: "Guardar AGENTS.md";
+                                        clicked => { root.save-agents(); }
+                                    }
                                 }
                             }
                         }
