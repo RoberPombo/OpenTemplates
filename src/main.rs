@@ -89,19 +89,26 @@ fn main() -> Result<(), slint::PlatformError> {
             if let Some(id) = selected_workspace_id(&app) {
                 if let Some(bridge) = &select_bridge {
                     bridge.load_log(id.clone());
-                    if app.get_active_tab() == "cambios" {
-                        bridge.load_changes(id.clone(), app.get_changes_diff_staged());
-                    }
-                    if app.get_active_tab() == "chat" {
+                    let active = app
+                        .get_workspaces()
+                        .row_data(index.max(0) as usize)
+                        .is_some_and(|item| item.active);
+                    if app.get_active_tab() == "chat" && active {
                         bridge.load_chat(id.clone(), None);
                     }
                     if app.get_active_tab() == "delegaciones" {
                         bridge.refresh_delegations();
                     }
-                    if app.get_active_tab() == "terminal" {
-                        match terminal_size_from_window(&app) {
-                            Ok((rows, cols)) => bridge.open_terminal(id.clone(), rows, cols),
-                            Err(error) => show_error_banner(&app, error),
+                    if app.get_dock_open() {
+                        match app.get_dock_tab().as_str() {
+                            "cambios" => {
+                                bridge.load_changes(id.clone(), app.get_changes_diff_staged());
+                            }
+                            "terminal" => match terminal_size_from_window(&app) {
+                                Ok((rows, cols)) => bridge.open_terminal(id.clone(), rows, cols),
+                                Err(error) => show_error_banner(&app, error),
+                            },
+                            _ => {}
                         }
                     }
                 }
@@ -1649,7 +1656,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     let refresh_delegations_bridge = bridge.clone();
     let weak = app.as_weak();
-    app.on_refresh_delegations(move || {
+    app.on_refresh_delegs(move || {
         if let Some(bridge) = &refresh_delegations_bridge {
             bridge.refresh_delegations();
         } else if let Some(app) = weak.upgrade() {
@@ -2493,7 +2500,9 @@ fn dispatch_palette_delegate(app: &AppWindow, id: &str, bridge: Option<&UiBridge
         }
         "panel.files" => {
             app.set_settings_visible(false);
-            app.set_active_tab("archivos".into());
+            app.set_active_tab("chat".into());
+            app.set_dock_tab("archivos".into());
+            app.set_dock_open(true);
             true
         }
         "panel.chat" => {
@@ -2504,7 +2513,9 @@ fn dispatch_palette_delegate(app: &AppWindow, id: &str, bridge: Option<&UiBridge
         }
         "panel.diff" => {
             app.set_settings_visible(false);
-            app.set_active_tab("cambios".into());
+            app.set_active_tab("chat".into());
+            app.set_dock_tab("cambios".into());
+            app.set_dock_open(true);
             app.set_changes_diff_staged(false);
             app.invoke_open_changes();
             true
@@ -2518,7 +2529,7 @@ fn dispatch_palette_delegate(app: &AppWindow, id: &str, bridge: Option<&UiBridge
         "panel.delegations" => {
             app.set_settings_visible(false);
             app.set_active_tab("delegaciones".into());
-            app.invoke_refresh_delegations();
+            app.invoke_refresh_delegs();
             true
         }
         "panel.race" | "race.launch" => {
@@ -2529,14 +2540,22 @@ fn dispatch_palette_delegate(app: &AppWindow, id: &str, bridge: Option<&UiBridge
         }
         "panel.terminal" => {
             app.set_settings_visible(false);
-            app.set_active_tab("terminal".into());
+            app.set_active_tab("chat".into());
+            app.set_dock_tab("terminal".into());
+            app.set_dock_open(true);
             app.invoke_open_terminal();
             true
         }
         "panel.preview" => {
             app.set_settings_visible(false);
-            app.set_active_tab("preview".into());
+            app.set_active_tab("chat".into());
+            app.set_dock_tab("preview".into());
+            app.set_dock_open(true);
             app.invoke_probe_preview();
+            true
+        }
+        "panel.toggle" => {
+            app.set_dock_open(!app.get_dock_open());
             true
         }
         "panel.close" => {
@@ -2557,6 +2576,9 @@ fn dispatch_palette_delegate(app: &AppWindow, id: &str, bridge: Option<&UiBridge
                 true
             } else if app.get_race_confirm_visible() {
                 app.set_race_confirm_visible(false);
+                true
+            } else if app.get_dock_open() {
+                app.set_dock_open(false);
                 true
             } else {
                 false

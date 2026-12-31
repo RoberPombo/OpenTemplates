@@ -107,6 +107,9 @@ pub fn workspace_item_with_state(workspace: &Workspace, state: WorkspaceState) -
         detail: segments.join(" · ").into(),
         active: state.is_active(),
         state: state.label().into(),
+        project_path: workspace.project_path.as_str().into(),
+        mode: mode_label(workspace.mode).into(),
+        branch: workspace.branch.clone().unwrap_or_default().into(),
     }
 }
 
@@ -319,6 +322,18 @@ mod tests {
         assert_eq!(items[3].detail, "ad-hoc · parado");
         assert_eq!(items[4].state, "activo");
         assert!(items[4].active);
+    }
+
+    #[test]
+    fn expone_ruta_modo_y_rama_del_workspace() {
+        let mut ws = workspace("w1", "Demo");
+        ws.project_path = "/tmp/demo".into();
+        ws.mode = WorkspaceMode::Worktree;
+        ws.branch = Some("feat/x".into());
+        let item = workspace_item_with_state(&ws, WorkspaceState::Stopped);
+        assert_eq!(item.project_path, "/tmp/demo");
+        assert_eq!(item.mode, "worktree");
+        assert_eq!(item.branch, "feat/x");
     }
 
     #[test]

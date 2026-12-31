@@ -110,8 +110,16 @@ impl UiBridge {
         bridge.apply_bootstrap(runtime.bootstrap());
         sync_profile_form(window);
         sync_subprofile_form(window);
+        bridge.refresh_features();
         if let Some(id) = selected_workspace_id(window) {
-            bridge.load_log(id);
+            let active = window
+                .get_workspaces()
+                .row_data(window.get_selected_index().max(0) as usize)
+                .is_some_and(|item| item.active);
+            bridge.load_log(id.clone());
+            if active && window.get_active_tab() == "chat" {
+                bridge.load_chat(id, None);
+            }
         }
         bridge
     }
@@ -299,6 +307,8 @@ impl UiBridge {
         let toasts = Arc::clone(&self.toasts);
         let notify_state = Arc::clone(&self.state);
         let id_for_async = id.clone();
+        let id_for_chat = id.clone();
+        let bridge_for_cb = self.clone();
         self.spawn(
             async move {
                 let result = core_lifecycle::start_workspace(&state, id_for_async.clone()).await;
@@ -312,14 +322,21 @@ impl UiBridge {
                     app.set_workspace_log(log.into());
                 }
                 match result {
-                    Ok(()) => push_toast(
-                        app,
-                        &toasts,
-                        state_notifications_enabled(&notify_state),
-                        ToastKind::Success,
-                        "Workspace",
-                        "Workspace arrancado.",
-                    ),
+                    Ok(()) => {
+                        push_toast(
+                            app,
+                            &toasts,
+                            state_notifications_enabled(&notify_state),
+                            ToastKind::Success,
+                            "Workspace",
+                            "Workspace arrancado.",
+                        );
+                        if selected_workspace_id(app).as_deref() == Some(id_for_chat.as_str())
+                            && app.get_active_tab() == "chat"
+                        {
+                            bridge_for_cb.load_chat(id_for_chat, None);
+                        }
+                    }
                     Err(error) => show_action_error(app, &notices, &toasts, &notify_state, error),
                 }
             },
@@ -669,7 +686,9 @@ impl UiBridge {
                 ChatExportOutcome::Manual { contents, format } => {
                     let message = "No hay diálogo de archivos disponible: escribe una ruta absoluta y pulsa Exportar archivo…".to_string();
                     app.set_settings_visible(false);
-                    app.set_active_tab("archivos".into());
+                    app.set_active_tab("chat".into());
+                    app.set_dock_tab("archivos".into());
+                    app.set_dock_open(true);
                     app.set_session_file_contents(contents.into());
                     app.set_session_file_format(format.into());
                     app.set_session_file_result(message.clone().into());
@@ -2113,7 +2132,7 @@ impl UiBridge {
         };
         if let Some(app) = self.window.upgrade()
             && selected_workspace_id(&app).as_deref() == Some(workspace_id.as_str())
-            && app.get_active_tab() == "terminal"
+            && app.get_dock_open() && app.get_dock_tab() == "terminal"
             && let Some(snapshot) = initial
         {
             apply_terminal_snapshot(&app, &snapshot);
@@ -2174,7 +2193,7 @@ impl UiBridge {
             match outcome {
                 Ok(snapshot) => {
                     if selected_workspace_id(app).as_deref() == Some(workspace_id.as_str())
-                        && app.get_active_tab() == "terminal"
+                        && app.get_dock_open() && app.get_dock_tab() == "terminal"
                     {
                         apply_terminal_snapshot(app, &snapshot);
                     }
@@ -2196,7 +2215,7 @@ impl UiBridge {
         }
         if let Some(app) = self.window.upgrade()
             && selected_workspace_id(&app).as_deref() == Some(workspace_id)
-            && app.get_active_tab() == "terminal"
+            && app.get_dock_open() && app.get_dock_tab() == "terminal"
         {
             clear_terminal_view(&app);
         }
@@ -2524,7 +2543,7 @@ fn schedule_terminal_paint(
             return;
         };
         if selected_workspace_id(&app).as_deref() == Some(workspace_id.as_str())
-            && app.get_active_tab() == "terminal"
+            && app.get_dock_open() && app.get_dock_tab() == "terminal"
         {
             apply_terminal_snapshot(&app, &snapshot);
         }
