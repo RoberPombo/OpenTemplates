@@ -492,6 +492,24 @@ export component AppWindow inherits Window {
     in-out property <string> terminal-rows-text: "24";
     in-out property <string> terminal-cols-text: "100";
     in-out property <bool> terminal-connected: false;
+    in-out property <string> preview-url: "http://localhost:5173";
+    in-out property <string> preview-result: "Sin comprobar";
+    in-out property <bool> preview-ready: false;
+    in-out property <bool> preview-result-error: false;
+    in-out property <string> preview-warning: "";
+    in-out property <bool> preview-frame-blocked: false;
+    in-out property <string> preview-app-origin: "tauri://localhost";
+    in-out property <string> preview-proxy-token: "";
+    in-out property <string> preview-proxy-base-url: "";
+    in-out property <string> preview-proxy-origin: "";
+    in-out property <string> preview-proxy-nonce: "";
+    in-out property <bool> preview-proxy-active: false;
+    in-out property <string> preview-proxy-result: "";
+    in-out property <string> preview-media-source: "";
+    in-out property <string> preview-media-meta: "";
+    in-out property <string> preview-media-result: "";
+    in-out property <bool> preview-media-visible: false;
+    in-out property <image> preview-media-image;
     in-out property <string> session-file-path: "";
     in-out property <string> session-file-contents: "";
     in-out property <string> session-file-format: "json";
@@ -695,6 +713,13 @@ export component AppWindow inherits Window {
     callback preview-race-discard(string, string);
     callback confirm-race-action();
     callback cancel-race-action();
+    callback probe-preview();
+    callback open-preview-external();
+    callback start-preview-proxy();
+    callback stop-preview-proxy();
+    callback open-preview-proxy();
+    callback load-preview-media();
+    callback clear-preview-media();
 
     property <WorkspaceItem> selected: root.selected-index >= 0 && root.selected-index < root.workspaces.length
         ? root.workspaces[root.selected-index]
@@ -703,9 +728,6 @@ export component AppWindow inherits Window {
     property <RepoItem> selected-repo: root.selected-repo-index >= 0 && root.selected-repo-index < root.repos.length
         ? root.repos[root.selected-repo-index]
         : { id: "", name: "", detail: "", profile: "" };
-
-    property <string> placeholder-title: "Preview aún no conectado";
-    property <string> placeholder-detail: "La vista previa y su proxy llegarán en una tarea posterior (W8).";
 
     HorizontalLayout {
         spacing: 0px;
@@ -1623,7 +1645,10 @@ export component AppWindow inherits Window {
                             width: 90px;
                             label: "Preview";
                             active: root.active-tab == "preview";
-                            clicked => { root.active-tab = "preview"; }
+                            clicked => {
+                                root.active-tab = "preview";
+                                root.probe-preview();
+                            }
                         }
                     }
 
@@ -4221,29 +4246,307 @@ export component AppWindow inherits Window {
                         }
                     }
 
-                    // Pestaña pendiente de conectar (Preview).
+                    // Preview y media: sondeo, navegador externo, proxy con
+                    // token y visor de imágenes. Sin motor web embebido.
                     if !root.settings-visible && root.active-tab == "preview" : Rectangle {
                         border-radius: 12px;
                         background: Theme.panel;
                         border-width: 1px;
                         border-color: Theme.border;
-                        VerticalLayout {
-                            padding: 28px;
-                            spacing: 8px;
-                            alignment: center;
-                            Text {
-                                text: root.placeholder-title;
-                                color: Theme.text-strong;
-                                font-size: 16px;
-                                font-weight: 600;
-                                horizontal-alignment: center;
-                            }
-                            Text {
-                                text: root.placeholder-detail;
-                                color: Theme.placeholder;
-                                font-size: 12px;
-                                wrap: word-wrap;
-                                horizontal-alignment: center;
+
+                        ScrollView {
+                            VerticalLayout {
+                                padding: 18px;
+                                spacing: 12px;
+                                alignment: start;
+
+                                Text {
+                                    text: "Vista previa";
+                                    color: Theme.text-strong;
+                                    font-size: 16px;
+                                    font-weight: 600;
+                                }
+                                Text {
+                                    text: "Slint no incrusta un motor web: sondea la URL, ábrela en el navegador externo o levanta el proxy local para el selector.";
+                                    color: Theme.placeholder;
+                                    font-size: 11px;
+                                    wrap: word-wrap;
+                                }
+
+                                Text {
+                                    text: "URL o puerto de la aplicación";
+                                    color: Theme.text-muted;
+                                    font-size: 12px;
+                                }
+                                HorizontalLayout {
+                                    height: 34px;
+                                    spacing: 8px;
+                                    TextField {
+                                        horizontal-stretch: 1;
+                                        text <=> root.preview-url;
+                                        placeholder: "http://localhost:5173";
+                                        accepted => { root.probe-preview(); }
+                                    }
+                                    PrimaryButton {
+                                        width: 140px;
+                                        label: "Aplicar y sondear";
+                                        clicked => { root.probe-preview(); }
+                                    }
+                                    GhostButton {
+                                        width: 86px;
+                                        label: "Abrir";
+                                        clicked => { root.open-preview-external(); }
+                                    }
+                                }
+
+                                Rectangle {
+                                    border-radius: 8px;
+                                    background: root.preview-result-error ? #2a1719 : #0f141a;
+                                    border-width: 1px;
+                                    border-color: root.preview-result-error ? #5a2a2e : #232b35;
+                                    VerticalLayout {
+                                        padding: 10px;
+                                        spacing: 4px;
+                                        alignment: start;
+                                        Text {
+                                            text: root.preview-ready
+                                                ? "Preview listo"
+                                                : (root.preview-result-error ? "Preview con error" : "Estado del preview");
+                                            color: root.preview-ready
+                                                ? #9fe6c1
+                                                : (root.preview-result-error ? #ff9b9b : Theme.text-muted);
+                                            font-size: 11px;
+                                            font-weight: 600;
+                                        }
+                                        Text {
+                                            text: root.preview-result;
+                                            color: root.preview-result-error ? #ff9b9b : Theme.text;
+                                            font-size: 12px;
+                                            wrap: word-wrap;
+                                        }
+                                    }
+                                }
+
+                                if root.preview-warning != "" : Rectangle {
+                                    border-radius: 8px;
+                                    background: #2a2114;
+                                    border-width: 1px;
+                                    border-color: #5a4526;
+                                    VerticalLayout {
+                                        padding: 10px;
+                                        Text {
+                                            text: root.preview-warning;
+                                            color: #f5c26b;
+                                            font-size: 11px;
+                                            wrap: word-wrap;
+                                        }
+                                    }
+                                }
+
+                                Rectangle {
+                                    border-radius: 10px;
+                                    background: #0d1218;
+                                    border-width: 1px;
+                                    border-color: Theme.border;
+                                    VerticalLayout {
+                                        padding: 12px;
+                                        spacing: 8px;
+                                        alignment: start;
+                                        Text {
+                                            text: "Proxy de preview y selector";
+                                            color: Theme.text-strong;
+                                            font-size: 13px;
+                                            font-weight: 600;
+                                        }
+                                        Text {
+                                            text: "El proxy local inyecta el script del selector y exige un token de sesión. Si ya había otro proxy activo, se detiene al iniciar uno nuevo.";
+                                            color: Theme.placeholder;
+                                            font-size: 11px;
+                                            wrap: word-wrap;
+                                        }
+                                        HorizontalLayout {
+                                            height: 34px;
+                                            spacing: 8px;
+                                            Text {
+                                                text: "Origen app";
+                                                color: Theme.text-muted;
+                                                font-size: 12px;
+                                                vertical-alignment: center;
+                                            }
+                                            TextField {
+                                                horizontal-stretch: 1;
+                                                text <=> root.preview-app-origin;
+                                                placeholder: "tauri://localhost";
+                                            }
+                                        }
+                                        HorizontalLayout {
+                                            height: 34px;
+                                            spacing: 8px;
+                                            PrimaryButton {
+                                                width: 140px;
+                                                label: "Iniciar proxy";
+                                                enabled: root.preview-url != "" && !root.preview-proxy-active;
+                                                clicked => { root.start-preview-proxy(); }
+                                            }
+                                            GhostButton {
+                                                width: 130px;
+                                                label: "Detener proxy";
+                                                enabled: root.preview-proxy-active && root.preview-proxy-token != "";
+                                                clicked => { root.stop-preview-proxy(); }
+                                            }
+                                            GhostButton {
+                                                width: 110px;
+                                                label: "Abrir proxy";
+                                                enabled: root.preview-proxy-base-url != "";
+                                                clicked => { root.open-preview-proxy(); }
+                                            }
+                                            Text {
+                                                text: root.preview-proxy-active
+                                                    ? "Sesión activa"
+                                                    : "Sin sesión de proxy";
+                                                color: root.preview-proxy-active ? #9fe6c1 : Theme.placeholder;
+                                                font-size: 11px;
+                                                vertical-alignment: center;
+                                                horizontal-stretch: 1;
+                                                overflow: elide;
+                                            }
+                                        }
+                                        if root.preview-proxy-active : Rectangle {
+                                            border-radius: 8px;
+                                            background: #0f141a;
+                                            border-width: 1px;
+                                            border-color: Theme.border;
+                                            VerticalLayout {
+                                                padding: 10px;
+                                                spacing: 4px;
+                                                alignment: start;
+                                                Text {
+                                                    text: "URL base del proxy";
+                                                    color: Theme.text-muted;
+                                                    font-size: 10px;
+                                                }
+                                                Text {
+                                                    text: root.preview-proxy-base-url;
+                                                    color: Theme.text;
+                                                    font-family: "monospace";
+                                                    font-size: 11px;
+                                                    wrap: word-wrap;
+                                                }
+                                                Text {
+                                                    text: "Token de sesión";
+                                                    color: Theme.text-muted;
+                                                    font-size: 10px;
+                                                }
+                                                Text {
+                                                    text: root.preview-proxy-token;
+                                                    color: Theme.text;
+                                                    font-family: "monospace";
+                                                    font-size: 11px;
+                                                    wrap: word-wrap;
+                                                }
+                                                Text {
+                                                    text: "Origen del proxy: " + root.preview-proxy-origin;
+                                                    color: Theme.text-muted;
+                                                    font-size: 11px;
+                                                    wrap: word-wrap;
+                                                }
+                                                Text {
+                                                    text: "Nonce del selector: " + root.preview-proxy-nonce;
+                                                    color: Theme.text-muted;
+                                                    font-family: "monospace";
+                                                    font-size: 11px;
+                                                    wrap: word-wrap;
+                                                }
+                                            }
+                                        }
+                                        if root.preview-proxy-result != "" : Text {
+                                            text: root.preview-proxy-result;
+                                            color: root.preview-proxy-active ? #9fe6c1 : Theme.text-muted;
+                                            font-size: 11px;
+                                            wrap: word-wrap;
+                                        }
+                                    }
+                                }
+
+                                Rectangle {
+                                    border-radius: 10px;
+                                    background: #0d1218;
+                                    border-width: 1px;
+                                    border-color: Theme.border;
+                                    VerticalLayout {
+                                        padding: 12px;
+                                        spacing: 8px;
+                                        alignment: start;
+                                        Text {
+                                            text: "Media e imágenes";
+                                            color: Theme.text-strong;
+                                            font-size: 13px;
+                                            font-weight: 600;
+                                        }
+                                        Text {
+                                            text: "Carga una imagen local (ruta o file://) o remota http(s) en PNG o JPEG; se decodifica en Rust y se pinta con Image de Slint.";
+                                            color: Theme.placeholder;
+                                            font-size: 11px;
+                                            wrap: word-wrap;
+                                        }
+                                        HorizontalLayout {
+                                            height: 34px;
+                                            spacing: 8px;
+                                            TextField {
+                                                horizontal-stretch: 1;
+                                                text <=> root.preview-media-source;
+                                                placeholder: "/ruta/imagen.png o https://…/imagen.jpg";
+                                                accepted => { root.load-preview-media(); }
+                                            }
+                                            PrimaryButton {
+                                                width: 100px;
+                                                label: "Cargar";
+                                                enabled: root.preview-media-source != "";
+                                                clicked => { root.load-preview-media(); }
+                                            }
+                                            GhostButton {
+                                                width: 86px;
+                                                label: "Limpiar";
+                                                clicked => { root.clear-preview-media(); }
+                                            }
+                                        }
+                                        if root.preview-media-meta != "" : Text {
+                                            text: root.preview-media-meta;
+                                            color: Theme.text-secondary;
+                                            font-size: 11px;
+                                            wrap: word-wrap;
+                                        }
+                                        if root.preview-media-result != "" : Text {
+                                            text: root.preview-media-result;
+                                            color: #9fe6c1;
+                                            font-size: 11px;
+                                            wrap: word-wrap;
+                                        }
+                                        Rectangle {
+                                            height: 260px;
+                                            clip: true;
+                                            border-radius: 8px;
+                                            background: #080b0e;
+                                            border-width: 1px;
+                                            border-color: Theme.border;
+
+                                            if !root.preview-media-visible : Text {
+                                                text: "Sin imagen cargada. Escribe una ruta absoluta o una URL de imagen y pulsa Cargar.";
+                                                color: #74808e;
+                                                font-size: 12px;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                                wrap: word-wrap;
+                                            }
+                                            if root.preview-media-visible : Image {
+                                                source: root.preview-media-image;
+                                                image-fit: contain;
+                                                width: parent.width;
+                                                height: parent.height;
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

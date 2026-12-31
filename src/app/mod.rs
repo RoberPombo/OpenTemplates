@@ -10,6 +10,7 @@ pub mod delegations;
 pub mod features;
 pub mod lifecycle;
 pub mod notices;
+pub mod preview;
 pub mod profiles;
 pub mod race;
 pub mod repos;

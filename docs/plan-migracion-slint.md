@@ -105,7 +105,7 @@ vistas complejas (W). La app React/Tauri original (`../OpenConfApp`) no se toca.
   serialización/estado de race.
 - [x] **W7 — Terminal**: PTY (`portable-pty`) + emulador (`vt100` o similar)
   pintado en Slint; tests de parseo de salida.
-- [ ] **W8 — Preview y media**: proxy de preview con selector, abrir en
+- [x] **W8 — Preview y media**: proxy de preview con selector, abrir en
   navegador externo, imágenes/media en Slint.
 - [ ] **W9 — Ajustes y overlays**: apariencia, tipografía, atajos, diálogos,
   command palette, menús contextuales y notificaciones nativas.

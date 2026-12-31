@@ -15,6 +15,7 @@ use slint::{ComponentHandle, Model as _, ModelRc, VecModel, Weak};
 
 use crate::core::commands::common::now_ms;
 use crate::core::commands::lifecycle as core_lifecycle;
+use crate::core::commands::preview as preview_cmd;
 use crate::core::domain::chat::{
     ChatStreamAction, apply_chat_event, chat_stream_reducer, event_requests_reload,
     event_touches_session_list, initial_chat_stream_state,
@@ -37,6 +38,7 @@ use super::features::{
 };
 use super::lifecycle::{self, LifecycleSnapshot};
 use super::notices::{NoticeEvent, NoticeState};
+use super::preview as preview_ui;
 use super::profiles::{
     self as profiles_ui, ProfileForm, ProfileSaved, SubprofileForm, SubprofileSaved, profile_items,
     subprofile_items,
@@ -66,6 +68,7 @@ pub struct UiBridge {
     notices: Arc<Mutex<NoticeState>>,
     chat_stream: Arc<Mutex<Option<ChatStreamHandle>>>,
     terminals: Arc<Mutex<terminal_ui::TerminalManager>>,
+    preview_probe_generation: Arc<AtomicU64>,
 }
 
 impl UiBridge {
@@ -79,6 +82,7 @@ impl UiBridge {
             notices: Arc::new(Mutex::new(NoticeState::default())),
             chat_stream: Arc::new(Mutex::new(None)),
             terminals: Arc::new(Mutex::new(terminal_ui::TerminalManager::new())),
+            preview_probe_generation: Arc::new(AtomicU64::new(0)),
         };
         bridge.apply_bootstrap(runtime.bootstrap());
         sync_profile_form(window);
@@ -1613,6 +1617,146 @@ impl UiBridge {
         };
         for mut session in sessions {
             session.close();
+        }
+    }
+
+    /// Sondea la URL del preview y pinta estado/mensaje/aviso. Si llega un
+    /// sondeo viejo después de uno nuevo se descarta por generación.
+    pub fn probe_preview(&self, url: String) {
+        let generation = self
+            .preview_probe_generation
+            .fetch_add(1, Ordering::SeqCst)
+            + 1;
+        let generation_for_cb = Arc::clone(&self.preview_probe_generation);
+        let notices = Arc::clone(&self.notices);
+        if let Some(app) = self.window.upgrade() {
+            app.set_preview_result("Comprobando la aplicación…".into());
+            app.set_preview_ready(false);
+            app.set_preview_result_error(false);
+            app.set_preview_warning("".into());
+            app.set_preview_frame_blocked(false);
+        }
+        let target = url.clone();
+        self.spawn(
+            async move {
+                let probe =
+                    tokio::task::spawn_blocking(move || preview_cmd::preview_probe(target))
+                        .await
+                        .map_err(|err| format!("No se pudo sondear el preview: {err}"))?;
+                Ok((url, probe, generation))
+            },
+            move |app, (url, probe, generation)| {
+                if generation_for_cb.load(Ordering::SeqCst) != generation {
+                    return;
+                }
+                let view = preview_ui::probe_view(&probe);
+                app.set_preview_result(view.message.clone().into());
+                app.set_preview_ready(view.ready);
+                app.set_preview_result_error(!view.ready);
+                app.set_preview_warning(view.warning.into());
+                app.set_preview_frame_blocked(probe.frame_blocked);
+                if !view.ready {
+                    let mut state = lock_notices(&notices);
+                    state.apply(NoticeEvent::ActionFailed(format!("{url}: {}", view.message)));
+                    render_notice(app, &state);
+                }
+            },
+        );
+    }
+
+    /// Abre la URL del preview en el navegador externo del sistema.
+    pub fn open_preview_external(&self, url: String) {
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || preview_cmd::open_external(url))
+                    .await
+                    .map_err(|err| format!("No se pudo abrir el navegador: {err}"))?
+            },
+            |_app, ()| {},
+        );
+    }
+
+    /// Arranca el proxy local del preview y muestra la sesión con su token.
+    /// Si había otro proxy abierto en la UI, se detiene al arrancar el nuevo.
+    pub fn start_preview_proxy(&self, url: String, app_origin: String) {
+        let old_token = self
+            .window
+            .upgrade()
+            .map(|app| app.get_preview_proxy_token().to_string())
+            .unwrap_or_default();
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    let session =
+                        preview_cmd::preview_proxy_start(&state, url, app_origin)?;
+                    if !old_token.is_empty() {
+                        let _ = preview_cmd::preview_proxy_stop(&state, old_token);
+                    }
+                    Ok(session)
+                })
+                .await
+                .map_err(|err| format!("No se pudo iniciar el proxy del preview: {err}"))?
+            },
+            |app, session| {
+                app.set_preview_proxy_token(session.token.clone().into());
+                app.set_preview_proxy_base_url(session.base_url.clone().into());
+                app.set_preview_proxy_origin(session.proxy_origin.clone().into());
+                app.set_preview_proxy_nonce(session.nonce.clone().into());
+                app.set_preview_proxy_active(true);
+                app.set_preview_proxy_result(format!(
+                    "Proxy activo · {} (token de sesión generado)",
+                    session.proxy_origin
+                )
+                .into());
+            },
+        );
+    }
+
+    /// Detiene el proxy de preview por su token y limpia la sesión visible.
+    pub fn stop_preview_proxy(&self, token: String) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || preview_cmd::preview_proxy_stop(&state, token))
+                    .await
+                    .map_err(|err| format!("No se pudo detener el proxy del preview: {err}"))?
+            },
+            |app, ()| {
+                app.set_preview_proxy_token("".into());
+                app.set_preview_proxy_base_url("".into());
+                app.set_preview_proxy_origin("".into());
+                app.set_preview_proxy_nonce("".into());
+                app.set_preview_proxy_active(false);
+                app.set_preview_proxy_result("Proxy detenido.".into());
+            },
+        );
+    }
+
+    /// Carga una imagen local o remota, la decodifica y la pinta en Slint.
+    pub fn load_preview_media(&self, source: String) {
+        self.spawn(
+            async move {
+                let media = preview_ui::load_media(&source).await?;
+                Ok((media, source))
+            },
+            |app, (media, source)| {
+                app.set_preview_media_image(preview_ui::to_slint_image(&media));
+                app.set_preview_media_meta(media.meta().into());
+                app.set_preview_media_visible(true);
+                app.set_preview_media_result(format!("Imagen cargada desde {source}").into());
+            },
+        );
+    }
+
+    /// Detiene todos los proxies de preview vivos antes de salir.
+    pub fn shutdown_previews(&self) {
+        let tokens: Vec<String> = match self.state.preview_proxies.lock() {
+            Ok(proxies) => proxies.keys().cloned().collect(),
+            Err(poisoned) => poisoned.into_inner().keys().cloned().collect(),
+        };
+        for token in tokens {
+            let _ = preview_cmd::preview_proxy_stop(&self.state, token);
         }
     }
 

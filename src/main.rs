@@ -5,6 +5,7 @@ use opentemplates_ui::app::bridge::{
 };
 use opentemplates_ui::app::delegations::DelegationForm;
 use opentemplates_ui::app::features::FeatureForm;
+use opentemplates_ui::app::preview as preview_ui;
 use opentemplates_ui::app::profiles::{ProfileForm, SubprofileForm};
 use opentemplates_ui::app::race::RaceForm;
 use opentemplates_ui::app::runtime::AppRuntime;
@@ -1724,9 +1725,165 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
+    let probe_preview_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_probe_preview(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let url = match preview_ui::normalize_url(app.get_preview_url().as_str()) {
+            Ok(url) => url,
+            Err(error) => {
+                app.set_preview_ready(false);
+                app.set_preview_result_error(true);
+                app.set_preview_result(error.clone().into());
+                show_error_banner(&app, error);
+                return;
+            }
+        };
+        app.set_preview_url(url.clone().into());
+        if let Some(bridge) = &probe_preview_bridge {
+            bridge.probe_preview(url);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo sondear el preview: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let open_preview_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_open_preview_external(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let url = match preview_ui::normalize_url(app.get_preview_url().as_str()) {
+            Ok(url) => url,
+            Err(error) => {
+                show_error_banner(&app, error);
+                return;
+            }
+        };
+        app.set_preview_url(url.clone().into());
+        if let Some(bridge) = &open_preview_bridge {
+            bridge.open_preview_external(url);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo abrir el navegador: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let start_preview_proxy_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_start_preview_proxy(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let url = match preview_ui::normalize_url(app.get_preview_url().as_str()) {
+            Ok(url) => url,
+            Err(error) => {
+                app.set_preview_result_error(true);
+                app.set_preview_result(error.clone().into());
+                show_error_banner(&app, error);
+                return;
+            }
+        };
+        let origin = app.get_preview_app_origin().trim().to_string();
+        if origin.is_empty() {
+            show_error_banner(&app, "Indica el origen de la app para el proxy");
+            return;
+        }
+        app.set_preview_url(url.clone().into());
+        if let Some(bridge) = &start_preview_proxy_bridge {
+            bridge.start_preview_proxy(url, origin);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo iniciar el proxy: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let stop_preview_proxy_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_stop_preview_proxy(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let token = app.get_preview_proxy_token().trim().to_string();
+        if token.is_empty() {
+            show_error_banner(&app, "No hay proxy de preview activo");
+            return;
+        }
+        if let Some(bridge) = &stop_preview_proxy_bridge {
+            bridge.stop_preview_proxy(token);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo detener el proxy: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let open_preview_proxy_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_open_preview_proxy(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let base_url = app.get_preview_proxy_base_url().trim().to_string();
+        if base_url.is_empty() {
+            show_error_banner(&app, "No hay proxy de preview activo");
+            return;
+        }
+        if let Some(bridge) = &open_preview_proxy_bridge {
+            bridge.open_preview_external(base_url);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo abrir el proxy: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let load_preview_media_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_load_preview_media(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let source = app.get_preview_media_source().trim().to_string();
+        if source.is_empty() {
+            show_error_banner(&app, "Escribe una ruta local o una URL http(s) de imagen");
+            return;
+        }
+        if let Some(bridge) = &load_preview_media_bridge {
+            bridge.load_preview_media(source);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo cargar la imagen: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let weak = app.as_weak();
+    app.on_clear_preview_media(move || {
+        if let Some(app) = weak.upgrade() {
+            app.set_preview_media_image(slint::Image::default());
+            app.set_preview_media_meta("".into());
+            app.set_preview_media_result("".into());
+            app.set_preview_media_visible(false);
+        }
+    });
+
     let result = app.run();
     if let Some(bridge) = &bridge {
         bridge.shutdown_terminals();
+        bridge.shutdown_previews();
     }
     drop(bridge);
     drop(app);
