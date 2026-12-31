@@ -1,4 +1,5 @@
 use opentemplates_ui::AppWindow;
+use opentemplates_ui::app::about as about_ui;
 use opentemplates_ui::app::appearance::apply_appearance;
 use opentemplates_ui::app::bridge::{
     UiBridge, apply_profile_form, apply_subprofile_form, selected_feature_id,
@@ -46,6 +47,14 @@ fn main() -> Result<(), slint::PlatformError> {
     if let Some(error) = startup_error {
         show_error_banner(&app, error);
     }
+
+    let about = about_ui::about_info();
+    app.set_about_app_name(about.app_name.into());
+    app.set_about_app_version(about.app_version.into());
+    app.set_about_app_license(about.app_license.into());
+    app.set_about_description(about.description.into());
+    app.set_about_slint_version(about.slint_version.into());
+    app.set_about_slint_attribution(about.slint_attribution.into());
 
     let select_bridge = bridge.clone();
     let select_recent = Rc::clone(&recent_ids);
@@ -444,6 +453,20 @@ fn main() -> Result<(), slint::PlatformError> {
                 &app,
                 "No se pudieron guardar los ajustes: la aplicación no está disponible",
             );
+        }
+    });
+
+    let weak = app.as_weak();
+    app.on_open_about(move || {
+        if let Some(app) = weak.upgrade() {
+            app.set_about_visible(true);
+        }
+    });
+
+    let weak = app.as_weak();
+    app.on_close_about(move || {
+        if let Some(app) = weak.upgrade() {
+            app.set_about_visible(false);
         }
     });
 
@@ -2111,6 +2134,12 @@ fn main() -> Result<(), slint::PlatformError> {
             return false;
         };
         let key = palette_ui::key_from_event_text(text.as_str());
+        if app.get_about_visible() {
+            if key == "Escape" {
+                app.invoke_close_about();
+            }
+            return true;
+        }
         if app.get_overlay_visible() {
             if key == "Escape" {
                 app.invoke_overlay_cancel();
@@ -2316,6 +2345,10 @@ fn dispatch_palette_action(
 
 fn dispatch_palette_delegate(app: &AppWindow, id: &str) -> bool {
     match id {
+        "app.about" => {
+            app.invoke_open_about();
+            true
+        }
         "workspace.settings" => {
             app.invoke_open_settings();
             true
@@ -2384,7 +2417,10 @@ fn dispatch_palette_delegate(app: &AppWindow, id: &str) -> bool {
             true
         }
         "panel.close" => {
-            if app.get_overlay_visible() {
+            if app.get_about_visible() {
+                app.invoke_close_about();
+                true
+            } else if app.get_overlay_visible() {
                 app.invoke_overlay_cancel();
                 true
             } else if app.get_palette_visible() {

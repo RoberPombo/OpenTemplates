@@ -80,6 +80,17 @@ manteniendo la atribución correspondiente (p. ej. `AboutSlint` en un diálogo
   está disponible offline, el ajuste «Notificaciones nativas» envía además una
   notificación de escritorio; si falla o está desactivado, quedan el toast y el
   banner existente como fallback.
+- [x] W10 (empaquetado, atribución y paridad): diálogo «Acerca de» en Slint
+  (`src/app/about.rs`, modal con `AboutSlint`, versión `0.2.4`, licencia MIT y
+  atribución Slint 1.19.1 Royalty-free 2.0/GPL-3.0) accesible desde el
+  encabezado de Ajustes y desde la paleta (`app.about`). Verificado
+  `cargo build --release --offline` (binario `target/release/opentemplates-ui`,
+  ~19 MB), `cargo build --offline` y `cargo test --offline` (980 + 3 tests).
+  Documentados el empaquetado pendiente (iconos, `.desktop`, `.deb`/AppImage,
+  macOS/Windows, CI) en [`docs/empaquetado-slint.md`](empaquetado-slint.md) y
+  la paridad/diferencias en [`docs/paridad-slint.md`](paridad-slint.md).
+  **La retirada de Tauri/`../OpenConfApp` no se hace en esta sesión**; queda
+  pendiente junto con la verificación manual y los artefactos de empaquetado.
 
 Plan detallado de tareas pequeñas para lanzar en sesiones nuevas:
 [`docs/plan-migracion-slint.md`](plan-migracion-slint.md).

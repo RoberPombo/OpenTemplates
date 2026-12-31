@@ -112,6 +112,12 @@ vistas complejas (W). La app React/Tauri original (`../OpenConfApp`) no se toca.
   `core/domain/theme`, `core/domain/palette`.
 - [x] **W9b — Diálogos y notificaciones**: overlays/modales restantes y
   notificaciones nativas con fallback al banner.
-- [ ] **W10 — Empaquetado y retirada de Tauri**: builds por plataforma,
+- [x] **W10 — Empaquetado y retirada de Tauri**: builds por plataforma,
   atribución `AboutSlint` (licencia Royalty-free 2.0), migración de datos y
   verificación de paridad antes de retirar la app React/Tauri.
+  - Hecho: diálogo «Acerca de» (Ajustes/paleta) con `AboutSlint` y atribución
+    de licencia, `cargo build --release --offline` verificado, y docs
+    `docs/empaquetado-slint.md` y `docs/paridad-slint.md`.
+  - Pendiente fuera de esta sesión: la retirada efectiva de Tauri/OpenConfApp
+    (el proyecto `../OpenConfApp` no se toca), iconos/metadatos/CI y la
+    verificación manual de paridad; ver `docs/paridad-slint.md`.

@@ -19,6 +19,7 @@ use crate::{AppWindow, PaletteItem};
 /// Acciones que la UI Slint sabe ejecutar hoy. El resto del catálogo se ve en
 /// la paleta como deshabilitado con su motivo, igual que en la app original.
 pub const SUPPORTED_HANDLERS: &[&str] = &[
+    "app.about",
     "workspace.settings",
     "workspace.stop",
     "session.new",
@@ -648,6 +649,19 @@ mod tests {
         assert!(labels.iter().any(|(_, keys)| keys == "Ctrl+Shift+D"));
         let labels = shortcut_labels(&ShortcutOverrides::new(), "macos");
         assert!(labels.iter().any(|(_, keys)| keys == "⌘K"));
+    }
+
+    #[test]
+    fn acerca_de_esta_en_la_paleta_y_delega_en_la_ui() {
+        let mut state = PaletteState::default();
+        state.refresh(context(true));
+        state.set_query("acerca de");
+        assert_eq!(
+            state.activate_selected(),
+            Some(PaletteAction::Delegate {
+                id: "app.about".into()
+            })
+        );
     }
 
     #[test]

@@ -153,6 +153,15 @@ const DEFINITIONS: &[Definition] = &[
         handler: true,
     },
     Definition {
+        id: "app.about",
+        label: "Acerca de OpenTemplates",
+        description: "Ver la versión de la app y la atribución de licencia de Slint.",
+        group: PaletteGroup::Workspace,
+        keywords: &["acerca", "about", "version", "licencia", "slint"],
+        requires: Requirement::Always,
+        handler: true,
+    },
+    Definition {
         id: "workspace.stop",
         label: "Parar el workspace",
         description: "Detener el servidor del workspace activo y sus terminales.",
@@ -664,6 +673,7 @@ mod tests {
     use crate::core::domain::palette::keybindings::Shortcut;
 
     const ALL_HANDLERS: &[&str] = &[
+        "app.about",
         "workspace.settings",
         "workspace.stop",
         "workspace.delete",
@@ -764,6 +774,22 @@ mod tests {
                 .reason
                 .as_deref()
                 .is_some_and(|reason| reason.contains("Arranca el workspace"))
+        );
+    }
+
+    #[test]
+    fn acerca_de_esta_siempre_disponible_y_se_busca_por_acerca() {
+        let commands = build_palette_commands(&PaletteContext {
+            workspace: None,
+            handlers: all_handlers(),
+            ..context()
+        });
+        let about = find(&commands, "app.about");
+        assert!(about.enabled);
+        assert_eq!(filter_palette_commands(&commands, "acerca")[0].id, "app.about");
+        assert_eq!(
+            find(&build_palette_commands(&context()), "app.about").label,
+            "Acerca de OpenTemplates"
         );
     }
 

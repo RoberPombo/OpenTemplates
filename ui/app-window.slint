@@ -3,7 +3,7 @@
 // El objetivo inicial es reproducir el layout (sidebar + main) y los widgets base,
 // no la estética exacta del frontend React.
 
-import { ScrollView, VerticalBox } from "std-widgets.slint";
+import { AboutSlint, ScrollView, VerticalBox } from "std-widgets.slint";
 
 // Los valores por defecto son los del tema oscuro con acento verde; Rust los
 // sustituye con los tokens resueltos por core/domain/theme.
@@ -535,6 +535,7 @@ component TextArea inherits Rectangle {
         single-line: false;
         wrap: word-wrap;
         text <=> root.text;
+
     }
 }
 
@@ -727,6 +728,13 @@ export component AppWindow inherits Window {
     in-out property <string> overlay-cancel-label: "Cancelar";
     in-out property <bool> overlay-danger: false;
     in-out property <bool> overlay-shows-feature-detail: false;
+    in-out property <bool> about-visible: false;
+    in property <string> about-app-name: "OpenTemplates";
+    in property <string> about-app-version: "";
+    in property <string> about-app-license: "MIT";
+    in property <string> about-description: "";
+    in property <string> about-slint-version: "";
+    in property <string> about-slint-attribution: "";
 
     callback select-workspace(int);
     callback create-workspace();
@@ -738,6 +746,8 @@ export component AppWindow inherits Window {
     callback open-settings();
     callback close-settings();
     callback save-settings();
+    callback open-about();
+    callback close-about();
     callback preview-appearance();
     callback open-palette();
     callback close-palette();
@@ -1171,6 +1181,12 @@ export component AppWindow inherits Window {
                                     font-weight: 600;
                                     vertical-alignment: center;
                                     horizontal-stretch: 1;
+                                }
+                                GhostButton {
+                                    width: 104px;
+                                    height: 28px;
+                                    label: "Acerca de";
+                                    clicked => { root.open-about(); }
                                 }
                                 GhostButton {
                                     width: 84px;
@@ -5454,6 +5470,90 @@ export component AppWindow inherits Window {
                         height: 32px;
                         label: root.overlay-confirm-label;
                         clicked => { root.overlay-confirm(); }
+                    }
+                }
+            }
+        }
+    }
+    if root.about-visible : Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        background: Theme.overlay;
+
+        TouchArea {
+            clicked => { root.close-about(); }
+        }
+
+        Rectangle {
+            width: 520px;
+            height: about-content.preferred-height;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            border-radius: 12px;
+            background: Theme.panel;
+            border-width: 1px;
+            border-color: Theme.border;
+            clip: true;
+
+            TouchArea { }
+
+            about-content := VerticalLayout {
+                padding: 18px;
+                spacing: 12px;
+                alignment: start;
+
+                Text {
+                    font-family: Typography.ui-font;
+                    text: "Acerca de " + root.about-app-name;
+                    color: Theme.text-strong;
+                    font-size: Typography.size(16px);
+                    font-weight: 600;
+                }
+                Text {
+                    font-family: Typography.ui-font;
+                    font-weight: Typography.ui-weight;
+                    text: "Versión " + root.about-app-version + " · Licencia " + root.about-app-license;
+                    color: Theme.text-muted;
+                    font-size: Typography.size(12px);
+                }
+                Text {
+                    font-family: Typography.ui-font;
+                    font-weight: Typography.ui-weight;
+                    text: root.about-description;
+                    color: Theme.text-secondary;
+                    font-size: Typography.size(12px);
+                    wrap: word-wrap;
+                }
+                Rectangle {
+                    height: 150px;
+                    border-radius: 8px;
+                    background: Theme.input;
+                    border-width: 1px;
+                    border-color: Theme.line-soft;
+
+                    AboutSlint {
+                        width: parent.width;
+                        height: parent.height;
+                    }
+                }
+                Text {
+                    font-family: Typography.ui-font;
+                    font-weight: Typography.ui-weight;
+                    text: root.about-slint-attribution;
+                    color: Theme.text-muted;
+                    font-size: Typography.size(11px);
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    height: 34px;
+                    alignment: end;
+                    GhostButton {
+                        width: 110px;
+                        height: 32px;
+                        label: "Cerrar";
+                        clicked => { root.close-about(); }
                     }
                 }
             }
