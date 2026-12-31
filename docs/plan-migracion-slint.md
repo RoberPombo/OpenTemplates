@@ -107,8 +107,11 @@ vistas complejas (W). La app React/Tauri original (`../OpenConfApp`) no se toca.
   pintado en Slint; tests de parseo de salida.
 - [x] **W8 — Preview y media**: proxy de preview con selector, abrir en
   navegador externo, imágenes/media en Slint.
-- [ ] **W9 — Ajustes y overlays**: apariencia, tipografía, atajos, diálogos,
-  command palette, menús contextuales y notificaciones nativas.
+- [ ] **W9a — Ajustes de apariencia, tipografía, atajos y palette**:
+  settings visuales, command palette, menús contextuales y atajos conectados a
+  `core/domain/theme`, `core/domain/palette`.
+- [ ] **W9b — Diálogos y notificaciones**: overlays/modales restantes y
+  notificaciones nativas con fallback al banner.
 - [ ] **W10 — Empaquetado y retirada de Tauri**: builds por plataforma,
   atribución `AboutSlint` (licencia Royalty-free 2.0), migración de datos y
   verificación de paridad antes de retirar la app React/Tauri.
