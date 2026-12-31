@@ -28,6 +28,9 @@ use super::contexts::{
     self as contexts_ui, ContextsSnapshot, cleanup_summary, format_bytes, total_candidate_bytes,
 };
 use super::create::{CreatedWorkspace, create_adhoc_workspace, create_repo_workspace};
+use super::features::{
+    self as features_ui, FeatureForm, FeatureSnapshot,
+};
 use super::lifecycle::{self, LifecycleSnapshot};
 use super::notices::{NoticeEvent, NoticeState};
 use super::profiles::{
@@ -685,6 +688,184 @@ impl UiBridge {
                 apply_contexts_to_window(app, &contexts);
                 app.set_contexts_result(summary.into());
                 app.set_context_cleanup_confirm(false);
+            },
+        );
+    }
+
+    /// Lista features y carga el detalle de la seleccionada.
+    pub fn refresh_features(&self) {
+        let state = Arc::clone(&self.state);
+        let selected = self
+            .window
+            .upgrade()
+            .and_then(|app| selected_feature_id(&app));
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    features_ui::refresh(&state, selected.as_deref())
+                })
+                .await
+                .map_err(|err| format!("No se pudieron cargar las features: {err}"))?
+            },
+            |app, snapshot| apply_features_snapshot(app, &snapshot),
+        );
+    }
+
+    /// Selecciona una feature y carga su detalle, pasos y artefactos.
+    pub fn select_feature(&self, id: String) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || features_ui::refresh(&state, Some(&id)))
+                    .await
+                    .map_err(|err| format!("No se pudo cargar la feature: {err}"))?
+            },
+            |app, snapshot| apply_features_snapshot(app, &snapshot),
+        );
+    }
+
+    /// Crea o actualiza una feature desde el editor.
+    pub fn save_feature(&self, form: FeatureForm) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    features_ui::save_feature_form(&state, &form)
+                })
+                .await
+                .map_err(|err| format!("No se pudo guardar la feature: {err}"))?
+            },
+            |app, saved| {
+                apply_features_snapshot(app, &saved.snapshot);
+                set_feature_result(app, saved.summary, false);
+            },
+        );
+    }
+
+    /// Guarda las instrucciones del runner de la feature seleccionada.
+    pub fn save_feature_instructions(&self, id: String, content: String) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    features_ui::save_instructions(&state, &id, content)
+                })
+                .await
+                .map_err(|err| format!("No se pudieron guardar las instrucciones: {err}"))?
+            },
+            |app, saved| {
+                apply_features_snapshot(app, &saved.snapshot);
+                set_feature_result(app, saved.summary, false);
+            },
+        );
+    }
+
+    /// Escribe un artefacto de la feature y refresca la lista y el detalle.
+    pub fn write_feature_artifact(&self, id: String, name: String, content: String) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    features_ui::write_artifact(&state, &id, &name, &content)
+                })
+                .await
+                .map_err(|err| format!("No se pudo guardar el artefacto: {err}"))?
+            },
+            |app, saved| {
+                apply_features_snapshot(app, &saved.snapshot);
+                set_feature_result(app, saved.summary, false);
+            },
+        );
+    }
+
+    /// Confirma la feature y expande sus pasos con el dominio.
+    pub fn confirm_feature(&self, id: String) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    features_ui::confirm_and_start(&state, &id)
+                })
+                .await
+                .map_err(|err| format!("No se pudo preparar la feature: {err}"))?
+            },
+            |app, saved| {
+                apply_features_snapshot(app, &saved.snapshot);
+                set_feature_result(app, saved.summary, false);
+            },
+        );
+    }
+
+    /// Avanza un paso: finalizar (`finish`) o aprobar (`approve`).
+    pub fn advance_feature_step(&self, id: String, step_id: String, action: String) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    features_ui::advance_step(&state, &id, &step_id, &action)
+                })
+                .await
+                .map_err(|err| format!("No se pudo actualizar el paso: {err}"))?
+            },
+            |app, saved| {
+                apply_features_snapshot(app, &saved.snapshot);
+                set_feature_result(app, saved.summary, false);
+            },
+        );
+    }
+
+    /// Provisiona los worktrees de la feature seleccionada.
+    pub fn provision_feature(&self, id: String) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || features_ui::provision(&state, &id))
+                    .await
+                    .map_err(|err| format!("No se pudo provisionar la feature: {err}"))?
+            },
+            |app, result| {
+                apply_features_snapshot(app, &result.snapshot);
+                set_feature_result(app, result.summary, result.blocked);
+            },
+        );
+    }
+
+    /// Previsualiza el borrado sin tocar disco.
+    pub fn preview_feature_delete(&self, id: String) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || features_ui::delete_preview(&state, &id))
+                    .await
+                    .map_err(|err| format!("No se pudo preparar el borrado: {err}"))?
+            },
+            |app, view| {
+                let entries = view.entries.clone();
+                app.set_feature_delete_entries(ModelRc::from(Rc::new(VecModel::from(entries))));
+                app.set_feature_delete_warning(view.warning.into());
+                app.set_feature_delete_dirty_required(view.dirty_required);
+                app.set_feature_force_dirty(false);
+                app.set_feature_delete_preview_visible(true);
+                app.set_feature_result("".into());
+                app.set_feature_result_is_error(false);
+            },
+        );
+    }
+
+    /// Borra la feature tras la confirmación (con `force_dirty` si procede).
+    pub fn delete_feature(&self, id: String, force_dirty: bool) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move { features_ui::delete_feature(&state, &id, force_dirty).await },
+            |app, result| {
+                apply_features_snapshot(app, &result.snapshot);
+                app.set_feature_delete_preview_visible(false);
+                app.set_feature_force_dirty(false);
+                app.set_feature_delete_warning("".into());
+                app.set_feature_delete_entries(ModelRc::from(Rc::new(VecModel::from(
+                    Vec::<crate::FeatureDeleteEntryItem>::new(),
+                ))));
+                set_feature_result(app, result.message, !result.deleted);
             },
         );
     }
@@ -1551,6 +1732,96 @@ fn apply_state_to_window(
 fn apply_settings_form(app: &AppWindow, form: &SettingsForm) {
     app.set_settings_worktrees_root(form.worktrees_root.clone().into());
     app.set_settings_idle_minutes(form.idle_minutes.clone().into());
+}
+
+/// Id de la feature seleccionada o en edición en la ventana.
+pub fn selected_feature_id(app: &AppWindow) -> Option<String> {
+    let id = app.get_feature_id().trim().to_string();
+    if !id.is_empty() {
+        return Some(id);
+    }
+    let index = app.get_selected_feature_index();
+    if index < 0 {
+        return None;
+    }
+    app.get_features()
+        .row_data(index as usize)
+        .map(|feature| feature.id.to_string())
+        .filter(|id| !id.is_empty())
+}
+
+fn set_feature_result(app: &AppWindow, message: String, is_error: bool) {
+    app.set_feature_result(message.into());
+    app.set_feature_result_is_error(is_error);
+}
+
+fn apply_features_snapshot(app: &AppWindow, snapshot: &FeatureSnapshot) {
+    let items = features_ui::feature_items(&snapshot.features);
+    let selected = match &snapshot.detail {
+        Some(detail) => items
+            .iter()
+            .position(|item| item.id.as_str() == detail.feature.id.as_str())
+            .map(|index| index as i32)
+            .unwrap_or(-1),
+        None => -1,
+    };
+    app.set_features(ModelRc::from(Rc::new(VecModel::from(items))));
+    app.set_selected_feature_index(selected);
+    match &snapshot.detail {
+        Some(detail) => apply_feature_detail(app, detail),
+        None => clear_feature_detail(app),
+    }
+}
+
+fn apply_feature_detail(app: &AppWindow, detail: &features_ui::FeatureDetail) {
+    let form = FeatureForm::from_feature(&detail.feature, &detail.instructions);
+    app.set_feature_id(form.id.into());
+    app.set_feature_name(form.name.into());
+    app.set_feature_kind(form.kind.into());
+    app.set_feature_brief(form.brief.into());
+    app.set_feature_instructions(form.instructions.into());
+    app.set_feature_root_name(form.root_name.into());
+    app.set_feature_root_path(form.root_path.into());
+    app.set_feature_targets(form.targets.into());
+    app.set_feature_steps(ModelRc::from(Rc::new(VecModel::from(
+        features_ui::step_items(&detail.feature),
+    ))));
+    app.set_feature_artifacts(ModelRc::from(Rc::new(VecModel::from(
+        features_ui::artifact_items(&detail.artifacts),
+    ))));
+    app.set_feature_delete_preview_visible(false);
+    app.set_feature_force_dirty(false);
+    app.set_feature_delete_dirty_required(false);
+    app.set_feature_delete_warning("".into());
+    app.set_feature_delete_entries(ModelRc::from(Rc::new(VecModel::from(
+        Vec::<crate::FeatureDeleteEntryItem>::new(),
+    ))));
+}
+
+fn clear_feature_detail(app: &AppWindow) {
+    app.set_feature_id("".into());
+    app.set_feature_name("".into());
+    app.set_feature_kind("feature".into());
+    app.set_feature_brief("".into());
+    app.set_feature_instructions("".into());
+    app.set_feature_root_name("".into());
+    app.set_feature_root_path("".into());
+    app.set_feature_targets("".into());
+    app.set_feature_artifact_name("".into());
+    app.set_feature_artifact_content("".into());
+    app.set_feature_steps(ModelRc::from(Rc::new(VecModel::from(
+        Vec::<crate::FeatureStepItem>::new(),
+    ))));
+    app.set_feature_artifacts(ModelRc::from(Rc::new(VecModel::from(
+        Vec::<crate::FeatureArtifactItem>::new(),
+    ))));
+    app.set_feature_delete_preview_visible(false);
+    app.set_feature_force_dirty(false);
+    app.set_feature_delete_dirty_required(false);
+    app.set_feature_delete_warning("".into());
+    app.set_feature_delete_entries(ModelRc::from(Rc::new(VecModel::from(
+        Vec::<crate::FeatureDeleteEntryItem>::new(),
+    ))));
 }
 
 pub fn apply_profile_form(app: &AppWindow, form: &ProfileForm) {

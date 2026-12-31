@@ -5,6 +5,7 @@ pub mod changes;
 pub mod chat;
 pub mod contexts;
 pub mod create;
+pub mod features;
 pub mod lifecycle;
 pub mod notices;
 pub mod profiles;

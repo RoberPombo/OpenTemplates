@@ -99,7 +99,7 @@ vistas complejas (W). La app React/Tauri original (`../OpenConfApp`) no se toca.
   historial, permisos/formularios; tests de cliente servidor opencode.
 - [x] **W4 — Streaming y markdown**: cliente SSE/streaming, render markdown y
   bloques de código en Slint (o parser + widget propio), tests de parser.
-- [ ] **W5 — Features en UI**: listado/editor, artefactos, provisión, pasos,
+- [x] **W5 — Features en UI**: listado/editor, artefactos, provisión, pasos,
   instrucciones, borrado con preview; conectar casos de uso D4/D5.
 - [ ] **W6 — Coordinador, delegaciones y race**: paneles y diálogos, tests de
   serialización/estado de race.

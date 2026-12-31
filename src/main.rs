@@ -1,7 +1,9 @@
 use opentemplates_ui::AppWindow;
 use opentemplates_ui::app::bridge::{
-    UiBridge, apply_profile_form, apply_subprofile_form, selected_workspace_id, show_error_banner,
+    UiBridge, apply_profile_form, apply_subprofile_form, selected_feature_id,
+    selected_workspace_id, show_error_banner,
 };
+use opentemplates_ui::app::features::FeatureForm;
 use opentemplates_ui::app::profiles::{ProfileForm, SubprofileForm};
 use opentemplates_ui::app::runtime::AppRuntime;
 #[cfg(test)]
@@ -1100,9 +1102,299 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
+    let refresh_features_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_refresh_features(move || {
+        if let Some(bridge) = &refresh_features_bridge {
+            bridge.refresh_features();
+        } else if let Some(app) = weak.upgrade() {
+            show_error_banner(
+                &app,
+                "No se pudieron cargar las features: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let select_feature_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_select_feature(move |index| {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        app.set_selected_feature_index(index);
+        app.set_feature_artifact_name("".into());
+        app.set_feature_artifact_content("".into());
+        app.set_feature_result("".into());
+        app.set_feature_result_is_error(false);
+        app.set_feature_delete_preview_visible(false);
+        app.set_feature_force_dirty(false);
+        app.set_feature_delete_warning("".into());
+        app.set_feature_delete_entries(ModelRc::from(Rc::new(VecModel::from(
+            Vec::<opentemplates_ui::FeatureDeleteEntryItem>::new(),
+        ))));
+        if index < 0 {
+            return;
+        }
+        let Some(item) = app.get_features().row_data(index as usize) else {
+            return;
+        };
+        if let Some(bridge) = &select_feature_bridge {
+            bridge.select_feature(item.id.to_string());
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo cargar la feature: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let weak = app.as_weak();
+    app.on_new_feature(move || {
+        if let Some(app) = weak.upgrade() {
+            reset_feature_editor(&app);
+        }
+    });
+
+    let save_feature_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_save_feature(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let form = feature_form_from_window(&app);
+        if let Some(bridge) = &save_feature_bridge {
+            bridge.save_feature(form);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo guardar la feature: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let save_instructions_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_save_feature_instructions(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_feature_id(&app) else {
+            show_error_banner(&app, "Selecciona o guarda una feature");
+            return;
+        };
+        let content = app.get_feature_instructions().to_string();
+        if let Some(bridge) = &save_instructions_bridge {
+            bridge.save_feature_instructions(id, content);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudieron guardar las instrucciones: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let weak = app.as_weak();
+    app.on_select_feature_artifact(move |name| {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let artifacts = app.get_feature_artifacts();
+        for index in 0..artifacts.row_count() {
+            let Some(item) = artifacts.row_data(index) else {
+                continue;
+            };
+            if item.name.as_str() == name.as_str() {
+                app.set_feature_artifact_name(item.name);
+                app.set_feature_artifact_content(item.content);
+                break;
+            }
+        }
+    });
+
+    let write_artifact_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_write_feature_artifact(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_feature_id(&app) else {
+            show_error_banner(&app, "Selecciona o guarda una feature");
+            return;
+        };
+        let name = app.get_feature_artifact_name().trim().to_string();
+        let content = app.get_feature_artifact_content().to_string();
+        if name.is_empty() {
+            show_error_banner(&app, "Escribe el nombre del artefacto");
+            return;
+        }
+        if let Some(bridge) = &write_artifact_bridge {
+            bridge.write_feature_artifact(id, name, content);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo guardar el artefacto: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let confirm_feature_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_confirm_feature(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_feature_id(&app) else {
+            show_error_banner(&app, "Selecciona o guarda una feature");
+            return;
+        };
+        if let Some(bridge) = &confirm_feature_bridge {
+            bridge.confirm_feature(id);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo preparar la feature: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let advance_feature_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_advance_feature_step(move |step_id, action| {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_feature_id(&app) else {
+            show_error_banner(&app, "Selecciona o guarda una feature");
+            return;
+        };
+        if let Some(bridge) = &advance_feature_bridge {
+            bridge.advance_feature_step(id, step_id.to_string(), action.to_string());
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo actualizar el paso: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let provision_feature_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_provision_feature(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_feature_id(&app) else {
+            show_error_banner(&app, "Selecciona o guarda una feature");
+            return;
+        };
+        if let Some(bridge) = &provision_feature_bridge {
+            bridge.provision_feature(id);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo provisionar la feature: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let preview_delete_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_preview_feature_delete(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_feature_id(&app) else {
+            show_error_banner(&app, "Selecciona o guarda una feature");
+            return;
+        };
+        if let Some(bridge) = &preview_delete_bridge {
+            bridge.preview_feature_delete(id);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo preparar el borrado: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let delete_feature_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_confirm_feature_delete(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_feature_id(&app) else {
+            show_error_banner(&app, "Selecciona o guarda una feature");
+            return;
+        };
+        let force_dirty = app.get_feature_force_dirty();
+        if let Some(bridge) = &delete_feature_bridge {
+            bridge.delete_feature(id, force_dirty);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo borrar la feature: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let weak = app.as_weak();
+    app.on_cancel_feature_delete(move || {
+        if let Some(app) = weak.upgrade() {
+            app.set_feature_delete_preview_visible(false);
+            app.set_feature_force_dirty(false);
+            app.set_feature_delete_warning("".into());
+            app.set_feature_delete_entries(ModelRc::from(Rc::new(VecModel::from(
+                Vec::<opentemplates_ui::FeatureDeleteEntryItem>::new(),
+            ))));
+        }
+    });
+
     let result = app.run();
     drop(runtime);
     result
+}
+
+fn reset_feature_editor(app: &AppWindow) {
+    app.set_selected_feature_index(-1);
+    app.set_feature_id("".into());
+    app.set_feature_name("".into());
+    app.set_feature_kind("feature".into());
+    app.set_feature_brief("".into());
+    app.set_feature_instructions("".into());
+    app.set_feature_root_name("".into());
+    app.set_feature_root_path("".into());
+    app.set_feature_targets("".into());
+    app.set_feature_artifact_name("".into());
+    app.set_feature_artifact_content("".into());
+    app.set_feature_result("".into());
+    app.set_feature_result_is_error(false);
+    app.set_feature_delete_preview_visible(false);
+    app.set_feature_force_dirty(false);
+    app.set_feature_delete_dirty_required(false);
+    app.set_feature_delete_warning("".into());
+    app.set_feature_steps(ModelRc::from(Rc::new(VecModel::from(
+        Vec::<opentemplates_ui::FeatureStepItem>::new(),
+    ))));
+    app.set_feature_artifacts(ModelRc::from(Rc::new(VecModel::from(
+        Vec::<opentemplates_ui::FeatureArtifactItem>::new(),
+    ))));
+    app.set_feature_delete_entries(ModelRc::from(Rc::new(VecModel::from(
+        Vec::<opentemplates_ui::FeatureDeleteEntryItem>::new(),
+    ))));
+}
+
+fn feature_form_from_window(app: &AppWindow) -> FeatureForm {
+    FeatureForm {
+        id: app.get_feature_id().to_string(),
+        name: app.get_feature_name().to_string(),
+        kind: app.get_feature_kind().to_string(),
+        brief: app.get_feature_brief().to_string(),
+        instructions: app.get_feature_instructions().to_string(),
+        root_name: app.get_feature_root_name().to_string(),
+        root_path: app.get_feature_root_path().to_string(),
+        targets: app.get_feature_targets().to_string(),
+    }
 }
 
 fn profile_form_from_window(app: &AppWindow) -> ProfileForm {
