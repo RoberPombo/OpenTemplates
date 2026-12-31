@@ -1,9 +1,12 @@
 //! Import/export de ficheros de sesión desde la UI.
 //!
-//! Slint no ofrece diálogo nativo de ficheros, así que la ruta absoluta la
-//! escribe el usuario. Igual que el flujo Tauri, cada operación empieza pidiendo
-//! un ticket de un solo uso a `begin_session_file` y luego llama a
-//! `read_text_file` o `write_text_file` con ese ticket.
+//! Los botones de importar/exportar abren el diálogo nativo con `rfd`
+//! (`pick_file` con filtro `.json` y `save_file` con `.json`/`.md` según el
+//! formato). Si el diálogo no está disponible o falla, se usa como fallback la
+//! ruta absoluta escrita a mano en el campo de la UI. Igual que el flujo Tauri,
+//! cada operación empieza pidiendo un ticket de un solo uso a
+//! `begin_session_file` y luego llama a `read_text_file` o `write_text_file`
+//! con ese ticket.
 //!
 //! Si el fichero ya existe, la primera escritura devuelve `Exists` sin tocar
 //! nada; la UI pide confirmación y reintenta con `overwrite = true`, lo que
@@ -11,6 +14,112 @@
 
 use crate::core::commands::session_files::{begin_session_file, read_text_file, write_text_file};
 use crate::core::state::AppState;
+use rfd::FileDialog;
+use std::path::PathBuf;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SessionDialogOutcome {
+    Picked(String),
+    Cancelled,
+    Unavailable,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SessionPathChoice {
+    Use(String),
+    Cancelled,
+    NeedsManualPath,
+}
+
+/// Decide la ruta final: la elegida en el diálogo manda; si el diálogo no está
+/// disponible o falla, se usa la ruta manual como fallback. Cancelar no toca
+/// el campo manual.
+pub fn resolve_path_choice(
+    outcome: SessionDialogOutcome,
+    fallback: &str,
+) -> SessionPathChoice {
+    let fallback = fallback.trim();
+    let use_fallback = || {
+        if fallback.is_empty() {
+            SessionPathChoice::NeedsManualPath
+        } else {
+            SessionPathChoice::Use(fallback.to_string())
+        }
+    };
+    match outcome {
+        SessionDialogOutcome::Picked(path) => {
+            if path.trim().is_empty() {
+                use_fallback()
+            } else {
+                SessionPathChoice::Use(path)
+            }
+        }
+        SessionDialogOutcome::Cancelled => SessionPathChoice::Cancelled,
+        SessionDialogOutcome::Unavailable => use_fallback(),
+    }
+}
+
+/// Filtro del diálogo de importación: solo `.json`.
+pub fn import_filter() -> (&'static str, &'static [&'static str]) {
+    ("Sesión JSON", &["json"])
+}
+
+/// Filtro, nombre por defecto y extensión del diálogo de exportación.
+pub fn export_filter(format: &str) -> (&'static str, &'static str, &'static [&'static str]) {
+    if format == "markdown" {
+        ("Sesión Markdown", "sesion.md", &["md"])
+    } else {
+        ("Sesión JSON", "sesion.json", &["json"])
+    }
+}
+
+/// En Linux el backend `xdg-portal` necesita sesión D-Bus y, si falla, `rfd`
+/// recurre a `zenity`. Sin ninguno de los dos el diálogo no puede abrirse.
+pub fn dialog_available() -> bool {
+    if cfg!(target_os = "linux") {
+        let has_dbus = std::env::var_os("DBUS_SESSION_BUS_ADDRESS")
+            .is_some_and(|value| !value.is_empty());
+        has_dbus || which::which("zenity").is_ok()
+    } else {
+        true
+    }
+}
+
+fn run_dialog(dialog: impl FnOnce() -> Option<PathBuf> + std::panic::UnwindSafe) -> SessionDialogOutcome {
+    if !dialog_available() {
+        return SessionDialogOutcome::Unavailable;
+    }
+    match std::panic::catch_unwind(dialog) {
+        Ok(Some(path)) => SessionDialogOutcome::Picked(path.to_string_lossy().into_owned()),
+        Ok(None) => SessionDialogOutcome::Cancelled,
+        Err(_) => SessionDialogOutcome::Unavailable,
+    }
+}
+
+/// Abre el diálogo nativo de lectura con filtro `.json`.
+pub fn pick_import_dialog() -> SessionDialogOutcome {
+    let (name, extensions) = import_filter();
+    run_dialog(move || {
+        FileDialog::new()
+            .set_title("Importar sesión")
+            .add_filter(name, extensions)
+            .pick_file()
+    })
+}
+
+/// Abre el diálogo nativo de guardado con filtro `.json` o `.md` según el
+/// formato seleccionado.
+pub fn pick_export_dialog(format: &str) -> SessionDialogOutcome {
+    let format = format.to_string();
+    run_dialog(move || {
+        let (name, default_name, extensions) = export_filter(&format);
+        FileDialog::new()
+            .set_title("Exportar sesión")
+            .add_filter(name, extensions)
+            .set_file_name(default_name)
+            .save_file()
+    })
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImportedSession {
@@ -152,6 +261,57 @@ mod tests {
         assert!(write_session_path(&state, &raw, "{}", false, "pdf").is_err());
         assert!(write_session_path(&state, "relativa.json", "{}", false, "json").is_err());
         assert!(read_session_path(&state, "relativa.json").is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn usa_la_ruta_elegida_en_el_dialogo_y_si_no_cae_al_campo_manual() {
+        let picked = SessionDialogOutcome::Picked("/tmp/elegida.json".into());
+        assert_eq!(
+            resolve_path_choice(picked, "/tmp/manual.json"),
+            SessionPathChoice::Use("/tmp/elegida.json".into())
+        );
+        // Si el diálogo no está disponible o falla, el campo manual es el fallback.
+        assert_eq!(
+            resolve_path_choice(SessionDialogOutcome::Unavailable, "  /tmp/manual.json  "),
+            SessionPathChoice::Use("/tmp/manual.json".into())
+        );
+        assert_eq!(
+            resolve_path_choice(SessionDialogOutcome::Unavailable, "   "),
+            SessionPathChoice::NeedsManualPath
+        );
+        // Cancelar no pisa ni usa el campo manual.
+        assert_eq!(
+            resolve_path_choice(SessionDialogOutcome::Cancelled, "/tmp/manual.json"),
+            SessionPathChoice::Cancelled
+        );
+        // Una ruta vacía del diálogo también cae al fallback manual.
+        assert_eq!(
+            resolve_path_choice(SessionDialogOutcome::Picked("".into()), "/tmp/manual.json"),
+            SessionPathChoice::Use("/tmp/manual.json".into())
+        );
+    }
+
+    #[test]
+    fn filtros_del_dialogo_son_json_para_importar_y_json_o_md_al_exportar() {
+        assert_eq!(import_filter().1, &["json"]);
+        assert_eq!(export_filter("json").1, "sesion.json");
+        assert_eq!(export_filter("json").2, &["json"]);
+        assert_eq!(export_filter("markdown").1, "sesion.md");
+        assert_eq!(export_filter("markdown").2, &["md"]);
+    }
+
+    #[test]
+    fn el_ticket_sigue_siendo_de_un_solo_uso() {
+        let (state, dir) = state("single-use");
+        let path = dir.join("sesion.json");
+        let raw = path.to_string_lossy().into_owned();
+        fs::write(&path, "{\"ok\":true}").unwrap();
+
+        let ticket = begin_session_file(&state, &raw, "read", None).unwrap();
+        assert!(read_text_file(&state, ticket.path.clone(), ticket.token.clone()).is_ok());
+        assert!(read_text_file(&state, ticket.path, ticket.token).is_err());
+
         let _ = fs::remove_dir_all(&dir);
     }
 }

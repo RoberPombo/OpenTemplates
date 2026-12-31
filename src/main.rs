@@ -689,7 +689,7 @@ fn main() -> Result<(), slint::PlatformError> {
         };
         let path = app.get_session_file_path().trim().to_string();
         if let Some(bridge) = &import_session_file_bridge {
-            bridge.import_session_file(path);
+            bridge.prompt_import_session_file(path);
         } else {
             show_error_banner(
                 &app,
@@ -708,7 +708,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let contents = app.get_session_file_contents().to_string();
         let format = app.get_session_file_format().to_string();
         if let Some(bridge) = &export_session_file_bridge {
-            bridge.export_session_file(path, contents, format, false);
+            bridge.prompt_export_session_file(path, contents, format);
         } else {
             show_error_banner(
                 &app,

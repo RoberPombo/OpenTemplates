@@ -36,7 +36,7 @@ antes de retirarla.
 | Ajustes globales, apariencia y tipografía | Hecho | Persistencia y refresco del bootstrap; previsualización |
 | Perfiles, subperfiles y AGENTS.md | Hecho | CRUD y edición de instrucciones |
 | Contextos y limpieza/GC | Hecho | Runtime, lease, candidatos y borrado con confirmación |
-| Archivos de sesión (`.json`/`.md`) | Hecho con diferencia | Campo de ruta absoluta y tickets de un solo uso; sin diálogo nativo del sistema |
+| Archivos de sesión (`.json`/`.md`) | Hecho (P3) | Diálogo nativo con `rfd` 0.18 (`xdg-portal` + `wayland`, sin GTK) para importar (`.json`) y exportar (`.json`/`.md`); campo de ruta absoluta como fallback si no hay diálogo; tickets de un solo uso y confirmación de sobrescritura |
 | Cambios/git y pull request/gh | Hecho | Status, diff, stage/unstage, commit, push, merge de worktree, PR y checks |
 | Sesiones y chat | Hecho | Listar/crear sesiones, enviar, historial, permisos y formularios |
 | Streaming SSE y render markdown | Hecho | Cliente streaming y bloques de código renderizados en Slint |
@@ -58,12 +58,15 @@ antes de retirarla.
    dependencias de sistema del paquete y CI de release. Detalle y propuesta en
    [`docs/empaquetado-slint.md`](empaquetado-slint.md).
 3. **Verificación manual end-to-end pendiente:** los tests automáticos
-   (`cargo test --offline`: 980 + 3 en verde) y los builds (`cargo build
-   --offline` y `--release --offline`) pasan, pero no se ha repetido en esta
-   sesión el checklist manual con GUI, Wayland/X11 y `opencode`/GitHub reales.
-4. **Sin diálogo nativo de ficheros:** importar/exportar ficheros de sesión usa
-   un campo de ruta absoluta; añadir selector del sistema requiere una
-   dependencia nueva (`rfd` o portal XDG) o integrarla con la plataforma.
+   (`cargo test --offline`: 983 + 3 en verde, 3 ignorados) y los builds
+   (`cargo build --offline` y `--release --offline`) pasan, pero no se ha
+   repetido en esta sesión el checklist manual con GUI, Wayland/X11 y
+   `opencode`/GitHub reales.
+4. **Diálogo nativo de ficheros con dependencia del escritorio:** P3 integró
+   `rfd` (`xdg-portal` + `wayland`) y el fallback al campo de ruta manual; en
+   Linux el diálogo requiere sesión D-Bus/portal o `zenity`. Si no está
+   disponible, la importación/exportación sigue funcionando escribiendo la ruta
+   absoluta en el campo.
 5. **Preview sin motor web incrustado:** Slint no tiene webview; el preview
    usa proxy loopback + selector y apertura en navegador externo. La fase 2
    (screenshot/consola/HMR) no estaba autorizada en el plan original.
@@ -71,7 +74,7 @@ antes de retirarla.
    muestra, pero solo los handlers de `src/app/palette.rs::SUPPORTED_HANDLERS`
    se ejecutan; el resto aparece deshabilitado con su motivo. Acciones de la
    app original como borrado de workspace, exportar sesión, objetivo, toggles
-   de panel, etc. siguen pendientes de handler en Slint.
+   de panel, etc. siguen pendientes de handler en Slint (P4).
 7. **Diferencias de producto heredadas del plan original:** updater y releases
    propias, OAuth de MCP remotos, logs en UI y empaquetar `opencode` como
    sidecar no forman parte de esta migración.

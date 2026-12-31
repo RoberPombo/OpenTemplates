@@ -2507,7 +2507,7 @@ export component AppWindow inherits Window {
                             Text {
                                 font-family: Typography.ui-font;
                                 font-weight: Typography.ui-weight;
-                                text: "Slint no tiene diálogo nativo de archivos: escribe una ruta absoluta a mano. Importar solo acepta .json; exportar acepta .json o .md.";
+                                text: "Importar y exportar abren el diálogo nativo del sistema (.json al importar; .json o .md al exportar). Si el diálogo no está disponible, escribe una ruta absoluta aquí como fallback.";
                                 color: Theme.placeholder;
                                 font-size: Typography.size(11px);
                                 wrap: word-wrap;
@@ -2515,7 +2515,7 @@ export component AppWindow inherits Window {
                             Text {
                                 font-family: Typography.ui-font;
                                 font-weight: Typography.ui-weight;
-                                text: "Ruta del archivo";
+                                text: "Ruta del archivo (elegida por el diálogo o fallback manual)";
                                 color: Theme.text-muted;
                                 font-size: Typography.size(12px);
                             }
@@ -2577,8 +2577,7 @@ export component AppWindow inherits Window {
                                 spacing: 8px;
                                 GhostButton {
                                     width: 150px;
-                                    label: "Importar (.json)";
-                                    enabled: root.session-file-path != "";
+                                    label: "Importar (.json)…";
                                     clicked => {
                                         root.session-file-overwrite-pending = false;
                                         root.import-session-file();
@@ -2586,8 +2585,8 @@ export component AppWindow inherits Window {
                                 }
                                 PrimaryButton {
                                     width: 150px;
-                                    label: "Exportar archivo";
-                                    enabled: root.session-file-path != "" && root.session-file-contents != "";
+                                    label: "Exportar archivo…";
+                                    enabled: root.session-file-contents != "";
                                     clicked => { root.export-session-file(); }
                                 }
                             }

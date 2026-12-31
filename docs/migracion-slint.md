@@ -48,11 +48,12 @@ manteniendo la atribución correspondiente (p. ej. `AboutSlint` en un diálogo
      portados los antiguos comandos Tauri en `src/core/commands/` como casos de
      uso sin `tauri` (reciben `&AppState`; el diálogo nativo de ficheros de
      sesión queda para la UI, que pasa la ruta elegida a `begin_session_file`).
-     En Slint (W1) no hay diálogo nativo: el panel de archivos usa un campo de
-     ruta absoluta que pasa por `begin_session_file`, con tickets de un solo
-     uso, confirmación de sobrescritura y validación `.json`/`.md`; añadir un
-     diálogo del sistema requeriría una dependencia nueva (p. ej. `rfd` o el
-     portal XDG).
+     En P3 el panel de archivos abre el diálogo nativo con `rfd` 0.18
+     (`default-features = false`, features `xdg-portal` + `wayland`, sin GTK)
+     usando `pick_file` (`.json`) y `save_file` (`.json`/`.md`); la ruta elegida
+     pasa por `begin_session_file` con tickets de un solo uso y confirmación de
+     sobrescritura, y el campo de ruta absoluta queda como fallback si el
+     diálogo no está disponible o falla.
 1. **Núcleo Rust compartido**: extraer de `src-tauri` un crate de lógica pura
    (config, perfiles, catálogos, procesos, git/gh, workspace server, preview
    proxy) y dejar los comandos Tauri como adaptadores finos. Portar los casos
@@ -85,7 +86,8 @@ manteniendo la atribución correspondiente (p. ej. `AboutSlint` en un diálogo
   atribución Slint 1.19.1 Royalty-free 2.0/GPL-3.0) accesible desde el
   encabezado de Ajustes y desde la paleta (`app.about`). Verificado
   `cargo build --release --offline` (binario `target/release/opentemplates-ui`,
-  ~19 MB), `cargo build --offline` y `cargo test --offline` (980 + 3 tests).
+  ~19 MB), `cargo build --offline` y `cargo test --offline` (983 + 3 tests; P3 añadió
+  el diálogo nativo de ficheros de sesión con `rfd` y su fallback manual).
   Documentados el empaquetado pendiente (iconos, `.desktop`, `.deb`/AppImage,
   macOS/Windows, CI) en [`docs/empaquetado-slint.md`](empaquetado-slint.md) y
   la paridad/diferencias en [`docs/paridad-slint.md`](paridad-slint.md).

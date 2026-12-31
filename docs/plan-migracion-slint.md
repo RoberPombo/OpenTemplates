@@ -149,13 +149,16 @@ conocidas de `docs/paridad-slint.md` y el empaquetado mínimo.
   - Documentados el script/CI y AppImage/macOS/Windows como pendientes en
     `docs/empaquetado-slint.md`.
 
-- [ ] **P3 — Diálogo nativo de ficheros de sesión**
-  - Integrar `rfd` (ya disponible en la caché local) para elegir ruta de
-    importar/exportar en la UI Slint y pasar la ruta elegida a
-    `begin_session_file`; mantener el campo de ruta como fallback si el
-    diálogo falla o no está disponible.
-  - Tests de la lógica/fallback y comprobación de que los tickets siguen
-    siendo de un solo uso.
+- [x] **P3 — Diálogo nativo de ficheros de sesión**
+  - Añadido `rfd` 0.18 con `default-features = false` y features
+    `xdg-portal` + `wayland` (compila offline con la caché local; sin GTK).
+  - Los botones de importar/exportar abren `pick_file` (`.json`) o `save_file`
+    (`.json`/`.md` según el formato) en un hilo bloqueante; la ruta elegida
+    pasa por `begin_session_file` vía el puente y conserva tickets de un solo
+    uso, confirmación de sobrescritura y errores en banner.
+  - El campo de ruta absoluta queda como fallback si el diálogo no está
+    disponible o falla; tests de resolución de ruta, filtros y ticket de un
+    solo uso (`src/app/session_files.rs`).
 
 - [ ] **P4 — Handlers pendientes de la paleta**
   - Implementar y conectar los handlers que faltan en

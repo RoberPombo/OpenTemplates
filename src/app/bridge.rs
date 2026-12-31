@@ -50,7 +50,10 @@ use super::profiles::{
 use super::race::{self as race_ui, RaceForm, RaceSnapshot};
 use super::repos::{add_repo, remove_repo, update_repo_profile};
 use super::runtime::AppRuntime;
-use super::session_files::{ExportOutcome, read_session_path, write_session_path};
+use super::session_files::{
+    ExportOutcome, ImportedSession, SessionPathChoice, pick_export_dialog, pick_import_dialog,
+    read_session_path, resolve_path_choice, write_session_path,
+};
 use super::settings::{SettingsForm, load_settings, save_settings};
 use super::terminal as terminal_ui;
 use super::view::{repo_items, resolve_selection, workspace_items};
@@ -374,19 +377,44 @@ impl UiBridge {
                     .map_err(|err| format!("No se pudo importar el fichero de sesión: {err}"))?
             },
             move |app, imported| {
-                let result = format!("Fichero importado desde {}", imported.path);
-                app.set_session_file_path(imported.path.into());
-                app.set_session_file_contents(imported.contents.into());
-                app.set_session_file_overwrite_pending(false);
-                app.set_session_file_result(result.clone().into());
-                push_toast(
-                    app,
-                    &toasts,
-                    state_notifications_enabled(&notify_state),
-                    ToastKind::Success,
-                    "Archivo de sesión",
-                    &result,
-                );
+                apply_imported_session(app, &toasts, &notify_state, imported);
+            },
+        );
+    }
+
+    /// Abre el diálogo nativo para elegir un `.json`, pide el ticket con
+    /// `begin_session_file` y lo importa. Si el diálogo no está disponible se
+    /// usa `fallback` (la ruta absoluta escrita a mano).
+    pub fn prompt_import_session_file(&self, fallback: String) {
+        let state = Arc::clone(&self.state);
+        let toasts = Arc::clone(&self.toasts);
+        let notify_state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                let outcome = tokio::task::spawn_blocking(pick_import_dialog)
+                    .await
+                    .map_err(|err| format!("No se pudo abrir el diálogo de archivo: {err}"))?;
+                match resolve_path_choice(outcome, &fallback) {
+                    SessionPathChoice::Cancelled => Ok(None),
+                    SessionPathChoice::NeedsManualPath => Err(
+                        "No hay diálogo de archivos disponible: escribe una ruta absoluta .json en el campo"
+                            .to_string(),
+                    ),
+                    SessionPathChoice::Use(path) => {
+                        let state = Arc::clone(&state);
+                        let imported = tokio::task::spawn_blocking(move || {
+                            read_session_path(&state, &path)
+                        })
+                        .await
+                        .map_err(|err| format!("No se pudo importar el fichero de sesión: {err}"))??;
+                        Ok(Some(imported))
+                    }
+                }
+            },
+            move |app, imported| {
+                if let Some(imported) = imported {
+                    apply_imported_session(app, &toasts, &notify_state, imported);
+                }
             },
         );
     }
@@ -411,25 +439,49 @@ impl UiBridge {
                 .await
                 .map_err(|err| format!("No se pudo exportar el fichero de sesión: {err}"))?
             },
-            move |app, outcome| match outcome {
-                ExportOutcome::Saved(path) => {
-                    let result = format!("Fichero exportado en {path}");
-                    app.set_session_file_path(path.into());
-                    app.set_session_file_overwrite_pending(false);
-                    app.set_session_file_result(result.clone().into());
-                    push_toast(
-                        app,
-                        &toasts,
-                        state_notifications_enabled(&notify_state),
-                        ToastKind::Success,
-                        "Archivo de sesión",
-                        &result,
-                    );
+            move |app, outcome| {
+                apply_export_outcome(app, &toasts, &notify_state, outcome);
+            },
+        );
+    }
+
+    /// Abre el diálogo nativo de guardado (`.json` o `.md` según `format`),
+    /// pide el ticket y exporta. Si el diálogo no está disponible usa
+    /// `fallback` como ruta absoluta manual.
+    pub fn prompt_export_session_file(&self, fallback: String, contents: String, format: String) {
+        let state = Arc::clone(&self.state);
+        let toasts = Arc::clone(&self.toasts);
+        let notify_state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                let dialog_format = format.clone();
+                let outcome = tokio::task::spawn_blocking(move || {
+                    pick_export_dialog(&dialog_format)
+                })
+                .await
+                .map_err(|err| format!("No se pudo abrir el diálogo de archivo: {err}"))?;
+                match resolve_path_choice(outcome, &fallback) {
+                    SessionPathChoice::Cancelled => Ok(None),
+                    SessionPathChoice::NeedsManualPath => Err(
+                        "No hay diálogo de archivos disponible: escribe una ruta absoluta .json o .md en el campo"
+                            .to_string(),
+                    ),
+                    SessionPathChoice::Use(path) => {
+                        let state = Arc::clone(&state);
+                        let outcome = tokio::task::spawn_blocking(move || {
+                            write_session_path(&state, &path, &contents, false, &format)
+                        })
+                        .await
+                        .map_err(|err| {
+                            format!("No se pudo exportar el fichero de sesión: {err}")
+                        })??;
+                        Ok(Some(outcome))
+                    }
                 }
-                ExportOutcome::Exists(path) => {
-                    app.set_session_file_path(path.clone().into());
-                    app.set_session_file_overwrite_pending(true);
-                    app.set_session_file_result(format!("Ya existe un archivo en {path}").into());
+            },
+            move |app, outcome| {
+                if let Some(outcome) = outcome {
+                    apply_export_outcome(app, &toasts, &notify_state, outcome);
                 }
             },
         );
@@ -2051,6 +2103,56 @@ impl UiBridge {
                 }
             });
         });
+    }
+}
+
+fn apply_imported_session(
+    app: &AppWindow,
+    toasts: &Arc<Mutex<NotificationQueue>>,
+    notify_state: &Arc<AppState>,
+    imported: ImportedSession,
+) {
+    let result = format!("Fichero importado desde {}", imported.path);
+    app.set_session_file_path(imported.path.into());
+    app.set_session_file_contents(imported.contents.into());
+    app.set_session_file_overwrite_pending(false);
+    app.set_session_file_result(result.clone().into());
+    push_toast(
+        app,
+        toasts,
+        state_notifications_enabled(notify_state),
+        ToastKind::Success,
+        "Archivo de sesión",
+        &result,
+    );
+}
+
+fn apply_export_outcome(
+    app: &AppWindow,
+    toasts: &Arc<Mutex<NotificationQueue>>,
+    notify_state: &Arc<AppState>,
+    outcome: ExportOutcome,
+) {
+    match outcome {
+        ExportOutcome::Saved(path) => {
+            let result = format!("Fichero exportado en {path}");
+            app.set_session_file_path(path.into());
+            app.set_session_file_overwrite_pending(false);
+            app.set_session_file_result(result.clone().into());
+            push_toast(
+                app,
+                toasts,
+                state_notifications_enabled(notify_state),
+                ToastKind::Success,
+                "Archivo de sesión",
+                &result,
+            );
+        }
+        ExportOutcome::Exists(path) => {
+            app.set_session_file_path(path.clone().into());
+            app.set_session_file_overwrite_pending(true);
+            app.set_session_file_result(format!("Ya existe un archivo en {path}").into());
+        }
     }
 }
 

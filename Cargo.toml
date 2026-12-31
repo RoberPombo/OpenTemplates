@@ -23,6 +23,7 @@ vt100 = "0.18.1"
 libc = "0.2"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 notify-rust = { version = "4.19", default-features = false, features = ["z"] }
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal", "wayland"] }
 
 [build-dependencies]
 slint-build = "1.19"
