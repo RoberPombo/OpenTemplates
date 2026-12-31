@@ -136,16 +136,18 @@ conocidas de `docs/paridad-slint.md` y el empaquetado mínimo.
   - Versionado `packaging/opentemplates.desktop` y validado con
     `desktop-file-validate`; documentado su uso en `docs/empaquetado-slint.md`.
 
-- [ ] **P2 — Empaquetado Linux y CI**
-  - Crear `packaging/build-deb.sh` reproducible que compile release offline,
-    genere el árbol del paquete y construya el `.deb` con `dpkg-deb`
-    (incluyendo binario, `.desktop`, iconos y copyright), y verificar que se
-    genera en local.
-  - Añadir workflow de CI (`.github/workflows/ci.yml`) que ejecute
-    `cargo test --offline` y `cargo build --release --offline` (y opcionalmente
-    el `.deb` como artefacto) sin publicar releases ni tocar la app original.
-  - Dejar documentado AppImage/macOS/Windows como pendientes si no son
-    verificables en esta máquina.
+- [x] **P2 — Empaquetado Linux y CI**
+  - Creado `packaging/build-deb.sh` reproducible: compila release offline
+    (`--locked`), genera el árbol con binario, `.desktop`, iconos en
+    `hicolor`, copyright MIT y `DEBIAN/control` (versión, arquitectura del
+    host, dependencias calculadas con `ldd` + `dpkg-query` más EGL/GL/X11/
+    Wayland) y construye `target/dist/opentemplates_0.2.4_amd64.deb` con
+    `dpkg-deb`; verificado en local con `--info`/`--contents`.
+  - Añadido `.github/workflows/ci.yml` (Ubuntu): `cargo fetch --locked`,
+    `cargo test --offline --locked`, `cargo build --release --offline --locked`,
+    empaquetado `.deb` y subida como artefacto, sin publicar releases.
+  - Documentados el script/CI y AppImage/macOS/Windows como pendientes en
+    `docs/empaquetado-slint.md`.
 
 - [ ] **P3 — Diálogo nativo de ficheros de sesión**
   - Integrar `rfd` (ya disponible en la caché local) para elegir ruta de

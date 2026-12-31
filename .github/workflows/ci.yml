@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Tests, build release y .deb (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Instalar Rust estable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Caché de Cargo y target
+        uses: Swatinem/rust-cache@v2
+
+      - name: Dependencias del sistema
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libfontconfig1-dev libfreetype6-dev
+
+      - name: Rellenar caché de Cargo (solo la primera vez)
+        run: cargo fetch --locked
+
+      - name: Tests offline
+        run: cargo test --offline --locked
+
+      - name: Build release offline
+        run: cargo build --release --offline --locked
+
+      - name: Construir .deb
+        run: packaging/build-deb.sh
+
+      - name: Subir .deb como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: opentemplates-linux-deb
+          path: target/dist/*.deb
+          if-no-files-found: error

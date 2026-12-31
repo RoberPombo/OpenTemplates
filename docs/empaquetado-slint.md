@@ -22,8 +22,13 @@ este repositorio, y qué metadatos faltan antes de publicar artefactos.
     `packaging/icons/` sin modificar el proyecto original: `32x32.png`,
     `128x128.png`, `128x128@2x.png` (256×256), `icon.png` (512×512),
     `icon.ico` e `icon.icns`.
-- **No hay todavía** configuración de `.deb`, AppDir de AppImage,
-  `Info.plist`, instalador de Windows ni workflow de release/updater.
+- **Empaquetado Linux y CI (P2)**:
+  - `packaging/build-deb.sh` compila release offline, genera el árbol del
+    paquete y crea el `.deb` con `dpkg-deb` en `target/dist/` (fuera de git).
+  - `.github/workflows/ci.yml` ejecuta tests y build release offline en Ubuntu
+    y sube el `.deb` como artefacto (sin publicar releases).
+- **Pendiente**: AppDir de AppImage, `Info.plist`/bundle de macOS, instalador
+  de Windows, workflow de release/updater y pruebas en máquinas limpias.
 - El diálogo «Acerca de» (`Acerca de OpenTemplates` en el encabezado de Ajustes
   y en la paleta con `Ctrl+K`) muestra la versión de la app y `AboutSlint`
   junto al texto de atribución, cubriendo la condición de la licencia Slint
@@ -118,10 +123,24 @@ El nombre del icono (`opentemplates.png`) coincide con la clave `Icon=` del
 `.desktop`. Los ficheros `icon.ico` e `icon.icns` quedan disponibles en
 `packaging/icons/` para los empaquetados de Windows y macOS.
 
-### Paquete `.deb` (sin configurar en el repo)
+### Paquete `.deb` (`packaging/build-deb.sh`)
 
-No hay configuración de `cargo-deb` ni script de `dpkg-deb` en el repositorio.
-El empaquetado mínimo con herramientas del sistema sería:
+El script `packaging/build-deb.sh` (P2) construye el `.deb` de forma
+reproducible con herramientas del sistema (`cargo`, `dpkg-deb`, `ldd` y
+`dpkg-query`), sin `cargo-deb` ni acceso a red:
+
+```bash
+packaging/build-deb.sh
+```
+
+El script añade `~/.cargo/bin` al `PATH`, lee la versión de `Cargo.toml`
+(`0.2.4`), compila `cargo build --release --offline --locked`, prepara el árbol
+en `target/dist/opentemplates_<version>_<arch>/` y escribe el paquete en
+`target/dist/opentemplates_<version>_<arch>.deb` (ignorado por git porque todo
+`target/` lo está). `DIST_DIR` permite cambiar el directorio de salida.
+
+Contenido del paquete (verificado en local con `dpkg-deb --info` y
+`dpkg-deb --contents`):
 
 ```text
 opentemplates_0.2.4_amd64/
@@ -131,46 +150,67 @@ opentemplates_0.2.4_amd64/
     └── share/
         ├── applications/opentemplates.desktop
         ├── doc/opentemplates/copyright
-        └── icons/hicolor/.../apps/opentemplates.png
+        └── icons/hicolor/
+            ├── 32x32/apps/opentemplates.png
+            ├── 128x128/apps/opentemplates.png
+            ├── 256x256/apps/opentemplates.png
+            └── 512x512/apps/opentemplates.png
 ```
 
-`DEBIAN/control` mínimo:
+`DEBIAN/control` genera:
 
 ```text
 Package: opentemplates
 Version: 0.2.4
 Architecture: amd64
-Maintainer: <responsable del paquete>
+Maintainer: Roberto Pombo Otero <robertopombootero@gmail.com>
 Section: utils
 Priority: optional
 Homepage: https://github.com/RoberPombo/OpenTemplates
+Depends: <dependencias calculadas>
 Description: Contextos de opencode compartidos por huella y perfiles por sesión
-Depends: <dependencias obtenidas con ldd, p. ej. libc6, libegl1, libgl1, ...>
-```
-
-Construcción:
-
-```bash
-dpkg-deb --build --root-owner-group opentemplates_0.2.4_amd64 \
-  opentemplates_0.2.4_amd64.deb
+ ...
 ```
 
 Notas para el `.deb`:
 
-- `Architecture` debe corresponder a la máquina de build (el binario actual se
-  compila nativo; no hay cross-compilación configurada).
-- Las dependencias reales deben salir de `ldd` y de los requisitos de runtime
-  (EGL/OpenGL, X11/Wayland, fontconfig, etc.), no inventarse.
+- `Architecture` se toma de `dpkg --print-architecture` (el binario se compila
+  nativo; no hay cross-compilación configurada).
+- `Depends` se calcula con `ldd` + `dpkg-query -S` sobre las bibliotecas
+  enlazadas (en local salen `libc6`, `libfontconfig1`, `libfreetype6`,
+  `libexpat1`, `zlib1g`, `libbz2-1.0`, `libpng16-16t64`, `libbrotli1`,
+  `libgcc-s1`) y se le añaden las que `winit`/`femtovg` cargan en tiempo de
+  ejecución (`libegl1`, `libgl1`, `libwayland-client0`, `libwayland-egl1`,
+  `libx11-6`, `libxkbcommon0`, `libxrandr2`, `libxi6`, `libxcursor1`,
+  `libxinerama1`, `libxrender1`). Si no hay `ldd`/`dpkg-query`, usa una lista de
+  respaldo.
+- El copyright (`usr/share/doc/opentemplates/copyright`) sigue el formato
+  máquina-legible de Debian con la licencia MIT completa de `LICENSE`.
 - La app guarda datos en el directorio de datos del usuario bajo
   `com.alukard.opentemplates` y migra el legado de `com.alukard.openconf` al
-  arrancar (`src/core/boot.rs`). El paquete no debe incluir ni sobrescribir
-  datos de usuario; los scripts de maintainer no deben borrar esos directorios.
+  arrancar (`src/core/boot.rs`). El paquete no incluye ni sobrescribe datos de
+  usuario y no tiene scripts de maintainer.
 - El empaquetado con `cargo-deb` (metadatos `[package.metadata.deb]`) sería una
-  alternativa, pero hoy no está configurado ni verificado offline.
+  alternativa, pero no está configurado ni verificado offline.
 
-### AppImage (sin configurar en el repo)
+### CI (`.github/workflows/ci.yml`)
 
-No hay AppDir ni `appimagetool` en el repo. El AppDir mínimo sería:
+El workflow de CI (P2) se ejecuta en `ubuntu-latest` para `push` a `main` y
+`pull_request`:
+
+1. Instala Rust estable y cachea Cargo/`target` con `Swatinem/rust-cache@v2`.
+2. Instala `pkg-config`, `libfontconfig1-dev` y `libfreetype6-dev`.
+3. Ejecuta `cargo fetch --locked` para rellenar la caché en frío y después
+   `cargo test --offline --locked` y `cargo build --release --offline --locked`.
+4. Ejecuta `packaging/build-deb.sh` y sube `target/dist/*.deb` como artefacto
+   `opentemplates-linux-deb` con `actions/upload-artifact@v4`.
+
+No publica releases, no firma binarios y no toca `../OpenConfApp`.
+
+### AppImage (pendiente, no verificable aquí)
+
+No hay AppDir ni `appimagetool` en el repo ni en esta máquina, así que queda
+pendiente de verificar. El AppDir mínimo sería:
 
 ```text
 OpenTemplates.AppDir/
@@ -185,10 +225,10 @@ Empaquetado con `appimagetool OpenTemplates.AppDir OpenTemplates-0.2.4-x86_64.Ap
 probar el AppImage en un entorno limpio y comprobar que encuentra las
 bibliotecas del sistema y el binario `opencode`.
 
-## macOS
+## macOS (pendiente, no verificable aquí)
 
-Solo se puede compilar en macOS (backend `winit` nativo). No hay bundle
-configurado; el `.app` mínimo sería:
+Solo se puede compilar en macOS (backend `winit` nativo), que no está
+disponible en esta máquina. No hay bundle configurado; el `.app` mínimo sería:
 
 ```text
 OpenTemplates.app/
@@ -206,9 +246,9 @@ OpenTemplates.app/
 del bundle y de firma/notarización; sin firma, Gatekeeper
 avisará al abrir el `.app` descargado.
 
-## Windows
+## Windows (pendiente, no verificable aquí)
 
-En Windows, `cargo build --release --offline` produce
+En Windows (no disponible en esta máquina), `cargo build --release --offline` produce
 `target\release\opentemplates-ui.exe`. El icono
 `packaging/icons/icon.ico` ya está en el repo, pero no hay instalador
 NSIS/WiX. Para empaquetarlo como app de escritorio hará falta:
@@ -228,9 +268,15 @@ No hay build ni verificación de Windows en esta sesión.
 2. ~~`LICENSE` MIT en la raíz del repo de Slint.~~ Hecho en P1.
 3. ~~Fichero `.desktop` versionado en el repo.~~ Hecho en P1:
    `packaging/opentemplates.desktop`.
-4. Dependencias de sistema del `.deb` calculadas desde `ldd`.
-5. Workflow de release/CI y decisión sobre updater (el actual de
+4. ~~Dependencias de sistema del `.deb` calculadas desde `ldd`.~~ Hecho en P2:
+   `packaging/build-deb.sh` las deriva con `ldd` + `dpkg-query` y añade las de
+   EGL/OpenGL/X11/Wayland cargadas en runtime.
+5. Workflow de CI que ejecuta tests/build offline y genera el `.deb` como
+   artefacto: ~~hecho en P2~~ (`.github/workflows/ci.yml`). Queda pendiente el
+   workflow de release/publicación y la decisión sobre updater (el actual de
    `../OpenConfApp` usa Tauri y no aplica a este binario).
-6. Prueba en una máquina/VM limpia de Linux (X11 y Wayland), macOS y Windows.
+6. Prueba en una máquina/VM limpia de Linux (X11 y Wayland), macOS y Windows;
+   también quedan pendientes AppImage, bundle macOS e instalador Windows.
 
-Los puntos 4–6 siguen pendientes; `../OpenConfApp` permanece intacto.
+Los puntos 5 (release/updater) y 6 siguen pendientes; `../OpenConfApp`
+permanece intacto.
