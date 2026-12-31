@@ -3,13 +3,13 @@
 
 use serde_json::Value;
 
-use crate::core::chat_client::ChatClient;
+use crate::core::chat_client::{ChatClient, EventStream};
 use crate::core::commands::lifecycle;
 use crate::core::domain::chat::{
-    AgentForm, ChatMessage, ChatRole, FormAnswer, FormFieldKind, FormValue, PermissionDecision,
-    PermissionRequest, SessionSummary, default_form_answer, form_field_label,
-    is_form_answer_complete, permission_message, permission_resources, permission_title,
-    visible_form_fields,
+    AgentForm, ChatMessage, ChatRole, ChatStreamState, FormAnswer, FormFieldKind, FormValue,
+    InlineSpan, MarkdownBlock, PermissionDecision, PermissionRequest, SessionSummary,
+    default_form_answer, form_field_label, is_form_answer_complete, parse_markdown, plain_text,
+    permission_message, permission_resources, permission_title, visible_form_fields,
 };
 use crate::core::model::{ServerInfo, Workspace};
 use crate::core::state::AppState;
@@ -391,6 +391,30 @@ fn tool_status_label(status: &crate::core::domain::chat::ToolStatus) -> &'static
     }
 }
 
+fn message_detail(message: &ChatMessage) -> String {
+    let mut detail_lines = Vec::new();
+    if !message.reasoning.trim().is_empty() {
+        detail_lines.push(format!("Razonamiento: {}", message.reasoning.trim()));
+    }
+    if !message.tools.is_empty() {
+        let tools = message
+            .tools
+            .iter()
+            .map(|tool| {
+                let state = tool_status_label(&tool.status);
+                if tool.detail.trim().is_empty() {
+                    format!("{} ({state})", tool.name)
+                } else {
+                    format!("{}: {} ({state})", tool.name, tool.detail.trim())
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" · ");
+        detail_lines.push(format!("Herramientas: {tools}"));
+    }
+    detail_lines.join("\n")
+}
+
 pub fn message_items(messages: &[ChatMessage]) -> Vec<ChatMessageItem> {
     messages
         .iter()
@@ -399,35 +423,360 @@ pub fn message_items(messages: &[ChatMessage]) -> Vec<ChatMessageItem> {
                 ChatRole::User => ("user", "Tú"),
                 ChatRole::Assistant => ("assistant", "Asistente"),
             };
-            let mut detail_lines = Vec::new();
-            if !message.reasoning.trim().is_empty() {
-                detail_lines.push(format!("Razonamiento: {}", message.reasoning.trim()));
-            }
-            if !message.tools.is_empty() {
-                let tools = message
-                    .tools
-                    .iter()
-                    .map(|tool| {
-                        let state = tool_status_label(&tool.status);
-                        if tool.detail.trim().is_empty() {
-                            format!("{} ({state})", tool.name)
-                        } else {
-                            format!("{}: {} ({state})", tool.name, tool.detail.trim())
-                        }
-                    })
-                    .collect::<Vec<_>>()
-                    .join(" · ");
-                detail_lines.push(format!("Herramientas: {tools}"));
-            }
             ChatMessageItem {
                 id: message.id.as_str().into(),
                 role: role.into(),
                 author: author.into(),
                 text: message.text.as_str().into(),
-                detail: detail_lines.join("\n").into(),
+                detail: message_detail(message).into(),
             }
         })
         .collect()
+}
+
+/// Bloque de markdown ya resuelto a datos planos (sin tipos de Slint para poder
+/// generarlo fuera del hilo de UI).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatBlockData {
+    pub id: String,
+    pub role: String,
+    pub author: String,
+    pub kind: String,
+    pub prefix: String,
+    pub text: String,
+    /// Markdown reconstruido a partir de los spans del parser para pintarlo
+    /// con `StyledText` (con el énfasis ya resuelto).
+    pub markdown: String,
+    pub language: String,
+    pub level: i32,
+    pub detail: String,
+    pub first: bool,
+    pub streaming: bool,
+}
+
+fn escape_markdown(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if matches!(
+            ch,
+            '\\' | '*' | '_' | '`' | '[' | ']' | '<' | '>' | '&' | '#' | '|' | '~'
+        ) {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+fn code_span(text: &str) -> String {
+    let mut longest = 0;
+    let mut current = 0;
+    for ch in text.chars() {
+        if ch == '`' {
+            current += 1;
+            longest = longest.max(current);
+        } else {
+            current = 0;
+        }
+    }
+    let delimiter = "`".repeat(longest + 1);
+    let pad = if text.starts_with('`') || text.ends_with('`') {
+        " "
+    } else {
+        ""
+    };
+    format!("{delimiter}{pad}{text}{pad}{delimiter}")
+}
+
+fn spans_to_markdown(spans: &[InlineSpan]) -> String {
+    let mut out = String::new();
+    for span in spans {
+        let mut content = if span.code {
+            code_span(&span.text)
+        } else {
+            escape_markdown(&span.text)
+        };
+        if span.italic {
+            content = format!("*{content}*");
+        }
+        if span.bold {
+            content = format!("**{content}**");
+        }
+        if let Some(link) = &span.link {
+            content = format!("[{content}]({link})");
+        }
+        out.push_str(&content);
+    }
+    out
+}
+
+fn role_author(role: ChatRole) -> (&'static str, &'static str) {
+    match role {
+        ChatRole::User => ("user", "Tú"),
+        ChatRole::Assistant => ("assistant", "Asistente"),
+    }
+}
+
+fn push_block(
+    out: &mut Vec<ChatBlockData>,
+    message: &ChatMessage,
+    streaming: bool,
+    kind: &str,
+    prefix: String,
+    text: String,
+    markdown: String,
+    language: String,
+    level: i32,
+    detail: String,
+) {
+    let (role, author) = role_author(message.role);
+    let first = out
+        .iter()
+        .rev()
+        .take_while(|block| block.id == message.id)
+        .count()
+        == 0;
+    out.push(ChatBlockData {
+        id: message.id.clone(),
+        role: role.to_string(),
+        author: author.to_string(),
+        kind: kind.to_string(),
+        prefix,
+        text,
+        markdown,
+        language,
+        level,
+        detail: if first { detail } else { String::new() },
+        first,
+        streaming,
+    });
+}
+
+fn message_blocks(message: &ChatMessage, streaming: bool, out: &mut Vec<ChatBlockData>) {
+    let detail = message_detail(message);
+    let blocks = parse_markdown(&message.text);
+    let start_len = out.len();
+    if blocks.is_empty() {
+        push_block(
+            out,
+            message,
+            streaming,
+            "paragraph",
+            String::new(),
+            String::new(),
+            String::new(),
+            String::new(),
+            0,
+            detail,
+        );
+        return;
+    }
+    for block in blocks {
+        match block {
+            MarkdownBlock::Paragraph(spans) => {
+                let text = plain_text(&spans);
+                let markdown = spans_to_markdown(&spans);
+                push_block(
+                    out,
+                    message,
+                    streaming,
+                    "paragraph",
+                    String::new(),
+                    text,
+                    markdown,
+                    String::new(),
+                    0,
+                    detail.clone(),
+                );
+            }
+            MarkdownBlock::Heading { level, spans } => {
+                let text = plain_text(&spans);
+                let markdown = spans_to_markdown(&spans);
+                push_block(
+                    out,
+                    message,
+                    streaming,
+                    "heading",
+                    String::new(),
+                    text,
+                    markdown,
+                    String::new(),
+                    i32::from(level),
+                    detail.clone(),
+                );
+            }
+            MarkdownBlock::List { ordered, items } => {
+                for (index, spans) in items.into_iter().enumerate() {
+                    let prefix = if ordered {
+                        format!("{}.", index + 1)
+                    } else {
+                        "•".to_string()
+                    };
+                    let text = plain_text(&spans);
+                    let markdown = spans_to_markdown(&spans);
+                    push_block(
+                        out,
+                        message,
+                        streaming,
+                        "list-item",
+                        prefix,
+                        text,
+                        markdown,
+                        String::new(),
+                        0,
+                        detail.clone(),
+                    );
+                }
+            }
+            MarkdownBlock::Code { language, code } => {
+                let markdown = escape_markdown(&code);
+                push_block(
+                    out,
+                    message,
+                    streaming,
+                    "code",
+                    String::new(),
+                    code,
+                    markdown,
+                    language,
+                    0,
+                    detail.clone(),
+                );
+            }
+            MarkdownBlock::Quote(spans) => {
+                let text = plain_text(&spans);
+                let markdown = spans_to_markdown(&spans);
+                push_block(
+                    out,
+                    message,
+                    streaming,
+                    "quote",
+                    "│".to_string(),
+                    text,
+                    markdown,
+                    String::new(),
+                    0,
+                    detail.clone(),
+                );
+            }
+            MarkdownBlock::Rule => {
+                push_block(
+                    out,
+                    message,
+                    streaming,
+                    "rule",
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                    0,
+                    detail.clone(),
+                );
+            }
+            MarkdownBlock::Table { head, rows } => {
+                let join_cells = |cells: &[Vec<InlineSpan>]| {
+                    cells
+                        .iter()
+                        .map(|cell| plain_text(cell))
+                        .collect::<Vec<_>>()
+                        .join("  │  ")
+                };
+                let head_text = join_cells(&head);
+                push_block(
+                    out,
+                    message,
+                    streaming,
+                    "table",
+                    String::new(),
+                    head_text.clone(),
+                    escape_markdown(&head_text),
+                    String::new(),
+                    0,
+                    detail.clone(),
+                );
+                for row in rows {
+                    let mut cells = row;
+                    while cells.len() < head.len() {
+                        cells.push(Vec::new());
+                    }
+                    let row_text = join_cells(&cells);
+                    push_block(
+                        out,
+                        message,
+                        streaming,
+                        "table",
+                        String::new(),
+                        row_text.clone(),
+                        escape_markdown(&row_text),
+                        String::new(),
+                        0,
+                        String::new(),
+                    );
+                }
+            }
+        }
+    }
+    // Asegura que el detalle solo vaya en el primer bloque del mensaje.
+    for block in &mut out[start_len + 1..] {
+        block.detail.clear();
+    }
+}
+
+/// Convierte mensajes en bloques de markdown para Slint, conservando el
+/// encabezado (autor y detalle) en el primer bloque de cada mensaje.
+pub fn block_data(messages: &[ChatMessage], streaming: bool) -> Vec<ChatBlockData> {
+    let mut out = Vec::new();
+    for message in messages {
+        message_blocks(message, streaming, &mut out);
+    }
+    out
+}
+
+/// Mensajes sintéticos del turno en curso a partir del estado del stream.
+pub fn streaming_messages(state: &ChatStreamState) -> Vec<ChatMessage> {
+    state
+        .streaming
+        .iter()
+        .enumerate()
+        .map(|(index, part)| {
+            let text = if part.text.is_empty()
+                && part.reasoning.is_empty()
+                && state.busy
+            {
+                "…".to_string()
+            } else {
+                part.text.clone()
+            };
+            ChatMessage {
+                id: format!("stream-{index}-{}", part.id),
+                role: ChatRole::Assistant,
+                text,
+                reasoning: part.reasoning.clone(),
+                tools: Vec::new(),
+                model: None,
+                agent: None,
+                created: 0,
+                completed: None,
+            }
+        })
+        .collect()
+}
+
+pub fn streaming_block_data(state: &ChatStreamState) -> Vec<ChatBlockData> {
+    block_data(&streaming_messages(state), true)
+}
+
+/// Abre el stream SSE del workspace si tiene servidor activo.
+pub async fn open_chat_event_stream(
+    state: &AppState,
+    workspace_id: &str,
+) -> Result<Option<EventStream>, String> {
+    let ready = match resolve_context(state, workspace_id)? {
+        ChatContext::Ready(ready) => ready,
+        ChatContext::NoServer { .. } => return Ok(None),
+    };
+    let client = client_for(&ready)?;
+    client.event_stream().await.map(Some)
 }
 
 pub fn permission_items(requests: &[PermissionRequest]) -> Vec<ChatPermissionItem> {
@@ -675,5 +1024,94 @@ mod tests {
         assert!(items[0].detail.contains("Entorno *"));
         assert!(items[0].detail.contains("dev=Desarrollo"));
         assert!(!items[0].detail.contains("Extra"));
+    }
+
+    #[test]
+    fn convierte_mensajes_en_bloques_markdown_con_encabezado_y_detalle() {
+        let message = ChatMessage {
+            id: "m1".into(),
+            role: ChatRole::Assistant,
+            text: "# Título\n\nHola **mundo**\n\n- uno\n- `dos`\n\n```rust\nfn main() {}\n```".into(),
+            reasoning: "pensado".into(),
+            tools: Vec::new(),
+            model: None,
+            agent: None,
+            created: 1,
+            completed: Some(2),
+        };
+        let blocks = block_data(&[message], false);
+        let kinds: Vec<&str> = blocks.iter().map(|block| block.kind.as_str()).collect();
+        assert_eq!(
+            kinds,
+            vec!["heading", "paragraph", "list-item", "list-item", "code"]
+        );
+        assert!(blocks[0].first);
+        assert!(blocks[0].detail.contains("pensado"));
+        assert!(blocks[1..].iter().all(|block| block.detail.is_empty()));
+        assert_eq!(blocks[0].level, 1);
+        assert_eq!(blocks[1].text, "Hola mundo");
+        assert!(blocks[1].markdown.contains("**mundo**"));
+        assert_eq!(blocks[2].prefix, "•");
+        assert_eq!(blocks[3].prefix, "•");
+        assert_eq!(blocks[4].language, "rust");
+        assert_eq!(blocks[4].text, "fn main() {}");
+        assert!(blocks[4].markdown.contains("fn main() {}"));
+    }
+
+    #[test]
+    fn mensaje_vacio_genera_un_bloque_para_conservar_autor() {
+        let message = ChatMessage {
+            id: "m1".into(),
+            role: ChatRole::User,
+            text: String::new(),
+            reasoning: String::new(),
+            tools: Vec::new(),
+            model: None,
+            agent: None,
+            created: 1,
+            completed: None,
+        };
+        let blocks = block_data(&[message], false);
+        assert_eq!(blocks.len(), 1);
+        assert!(blocks[0].first);
+        assert_eq!(blocks[0].kind, "paragraph");
+        assert_eq!(blocks[0].role, "user");
+        assert_eq!(blocks[0].author, "Tú");
+    }
+
+    #[test]
+    fn streaming_mensajes_y_bloques_incrementales() {
+        let mut state = crate::core::domain::chat::initial_chat_stream_state(Default::default());
+        state.busy = true;
+        state.streaming = vec![
+            crate::core::domain::chat::StreamPart {
+                id: "m1".into(),
+                text: String::new(),
+                reasoning: String::new(),
+            },
+            crate::core::domain::chat::StreamPart {
+                id: "m2".into(),
+                text: "hola **mundo**".into(),
+                reasoning: "razono".into(),
+            },
+        ];
+        let messages = streaming_messages(&state);
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0].text, "…");
+        assert_eq!(messages[1].text, "hola **mundo**");
+        let blocks = streaming_block_data(&state);
+        assert!(blocks.iter().all(|block| block.streaming));
+        assert!(blocks.iter().any(|block| block.kind == "paragraph"));
+        assert!(blocks.iter().any(|block| block.detail.contains("razono")));
+        let paragraph = blocks
+            .iter()
+            .find(|block| block.text == "hola mundo")
+            .expect("párrafo con énfasis");
+        assert!(paragraph.markdown.contains("**mundo**"));
+
+        state.busy = false;
+        state.streaming[0].text = "listo".into();
+        let messages = streaming_messages(&state);
+        assert_eq!(messages[0].text, "listo");
     }
 }

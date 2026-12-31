@@ -116,6 +116,21 @@ export struct ChatMessageItem {
     detail: string,
 }
 
+export struct ChatBlockItem {
+    id: string,
+    role: string,
+    author: string,
+    kind: string,
+    prefix: string,
+    text: string,
+    styled: styled-text,
+    language: string,
+    level: int,
+    detail: string,
+    first: bool,
+    streaming: bool,
+}
+
 export struct ChatPermissionItem {
     id: string,
     title: string,
@@ -126,6 +141,107 @@ export struct ChatFormItem {
     id: string,
     title: string,
     detail: string,
+}
+
+component ChatBlockCard inherits Rectangle {
+    in property <ChatBlockItem> block;
+    property <bool> is-code: block.kind == "code";
+    property <bool> is-rule: block.kind == "rule";
+    property <bool> is-heading: block.kind == "heading";
+    property <bool> is-list: block.kind == "list-item";
+    property <bool> is-quote: block.kind == "quote";
+    property <bool> is-table: block.kind == "table";
+    height: body.preferred-height + 14px;
+    border-radius: block.first ? 8px : 4px;
+    background: block.role == "user" ? #16212b : #0f141a;
+    border-width: 1px;
+    border-color: block.streaming ? #2c4a3d : #232b35;
+    clip: true;
+
+    body := VerticalLayout {
+        x: 8px;
+        y: 7px;
+        width: parent.width - 16px;
+        spacing: 4px;
+
+        if block.first : HorizontalLayout {
+            height: 16px;
+            spacing: 6px;
+            Text {
+                text: block.author;
+                color: block.role == "user" ? #3ddc97 : #9fb3c8;
+                font-size: 10px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            if block.streaming : Text {
+                text: "en streaming";
+                color: Theme.accent;
+                font-size: 10px;
+                vertical-alignment: center;
+            }
+        }
+        if block.first && block.detail != "" : Text {
+            text: block.detail;
+            color: #74808e;
+            font-size: 10px;
+            wrap: word-wrap;
+        }
+        if is-rule : Rectangle {
+            height: 1px;
+            background: Theme.border-hover;
+        }
+        if is-code : Rectangle {
+            background: #0a0f14;
+            border-radius: 6px;
+            border-width: 1px;
+            border-color: #1e2a35;
+            height: code-layout.preferred-height + 14px;
+            code-layout := VerticalLayout {
+                padding: 7px;
+                spacing: 2px;
+                if block.language != "" : Text {
+                    text: block.language;
+                    color: Theme.placeholder;
+                    font-size: 10px;
+                }
+                Text {
+                    text: block.text;
+                    color: #c7e6d4;
+                    font-family: "monospace";
+                    font-size: 11px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        if !is-code && !is-rule && !is-table : HorizontalLayout {
+            spacing: 6px;
+            if block.prefix != "" : Text {
+                text: block.prefix;
+                width: 22px;
+                color: is-quote ? #5a6b7c : Theme.accent;
+                font-size: 11px;
+                font-weight: 600;
+                horizontal-alignment: right;
+            }
+            StyledText {
+                horizontal-stretch: 1;
+                text: block.styled;
+                default-color: is-quote ? Theme.text-muted : (is-heading ? Theme.text-strong : Theme.text);
+                default-font-size: is-heading
+                    ? (block.level <= 1 ? 17px : (block.level <= 2 ? 15px : (block.level <= 3 ? 13px : 12px)))
+                    : 12px;
+                link-color: Theme.accent;
+            }
+        }
+        if is-table : Text {
+            text: block.text;
+            color: Theme.text;
+            font-family: "monospace";
+            font-size: 11px;
+            wrap: word-wrap;
+        }
+    }
 }
 
 component PrimaryButton inherits Rectangle {
@@ -321,6 +437,8 @@ export component AppWindow inherits Window {
     in property <[PullRequestCheckItem]> pr-checks;
     in property <[ChatSessionItem]> chat-sessions;
     in property <[ChatMessageItem]> chat-messages;
+    in property <[ChatBlockItem]> chat-blocks;
+    in property <[ChatBlockItem]> chat-stream-blocks;
     in property <[ChatPermissionItem]> chat-permissions;
     in property <[ChatFormItem]> chat-forms;
     in-out property <string> changes-summary: "";
@@ -347,6 +465,7 @@ export component AppWindow inherits Window {
     in-out property <string> chat-input: "";
     in-out property <string> chat-form-answer: "";
     in-out property <string> chat-status: "";
+    in-out property <bool> chat-busy: false;
     in property <bool> notice-visible: false;
     in property <string> notice-text: "";
     in property <bool> notice-is-error: false;
@@ -1909,43 +2028,22 @@ export component AppWindow inherits Window {
                                     if root.chat-selected-session != "" : ScrollView {
                                         height: 260px;
                                         VerticalLayout {
-                                            spacing: 6px;
-                                            if root.chat-messages.length == 0 : Text {
+                                            spacing: 4px;
+                                            if root.chat-blocks.length == 0 && root.chat-stream-blocks.length == 0 : Text {
                                                 text: "Sin mensajes todavía.";
                                                 color: Theme.placeholder;
                                                 font-size: 12px;
                                             }
-                                            for m in root.chat-messages : Rectangle {
-                                                height: m.detail == "" ? 58px : 78px;
-                                                border-radius: 8px;
-                                                background: m.role == "user" ? #16212b : #0f141a;
-                                                border-width: 1px;
-                                                border-color: #232b35;
-                                                clip: true;
-                                                VerticalLayout {
-                                                    padding: 8px;
-                                                    spacing: 3px;
-                                                    Text {
-                                                        text: m.author;
-                                                        color: m.role == "user" ? #3ddc97 : #9fb3c8;
-                                                        font-size: 10px;
-                                                        font-weight: 600;
-                                                    }
-                                                    Text {
-                                                        text: m.text;
-                                                        color: Theme.text;
-                                                        font-size: 12px;
-                                                        wrap: word-wrap;
-                                                        overflow: elide;
-                                                    }
-                                                    if m.detail != "" : Text {
-                                                        text: m.detail;
-                                                        color: #74808e;
-                                                        font-size: 10px;
-                                                        wrap: word-wrap;
-                                                        overflow: elide;
-                                                    }
-                                                }
+                                            for b in root.chat-blocks : ChatBlockCard {
+                                                block: b;
+                                            }
+                                            for b in root.chat-stream-blocks : ChatBlockCard {
+                                                block: b;
+                                            }
+                                            if root.chat-busy && root.chat-stream-blocks.length == 0 : Text {
+                                                text: "Generando respuesta…";
+                                                color: Theme.placeholder;
+                                                font-size: 11px;
                                             }
                                         }
                                     }

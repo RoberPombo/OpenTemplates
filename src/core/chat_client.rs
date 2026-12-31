@@ -1,18 +1,20 @@
 //! Cliente HTTP mínimo del servidor opencode del workspace.
 //!
-//! Cubre solo lo necesario para el chat básico (W3): listar/crear sesiones,
-//! leer/enviar mensajes y consultar/responder permisos y formularios. Los
-//! payloads se estrechan en esta frontera para que el dominio de chat trabaje
-//! con sus propios modelos. El streaming/SSE llega en W4.
+//! Cubre lo necesario para el chat (W3 y W4): listar/crear sesiones,
+//! leer/enviar mensajes, consultar/responder permisos y formularios y
+//! suscribirse al flujo SSE de eventos del servidor. Los payloads se estrechan
+//! en esta frontera para que el dominio de chat trabaje con sus propios
+//! modelos.
 
+use std::collections::VecDeque;
 use std::time::Duration;
 
 use serde_json::{Map, Value};
 
 use crate::core::domain::chat::{
-    AgentForm, ChatMessage, FormAnswer, FormConditionValue, FormField, FormFieldKind, FormOption,
-    FormWhen, FormWhenOp, PermissionDecision, PermissionRequest, PermissionSource, RawMessage,
-    RawSessionSummary, SessionSummary, sort_sessions_by_recent, to_chat_messages,
+    AgentForm, ChatEvent, ChatMessage, FormAnswer, FormConditionValue, FormField, FormFieldKind,
+    FormOption, FormWhen, FormWhenOp, PermissionDecision, PermissionRequest, PermissionSource,
+    RawMessage, RawSessionSummary, SessionSummary, sort_sessions_by_recent, to_chat_messages,
     to_session_summaries,
 };
 use crate::core::model::ServerInfo;
@@ -25,6 +27,8 @@ pub struct ChatClient {
     base_url: String,
     password: String,
     http: reqwest::Client,
+    /// Cliente sin timeout global para el stream SSE (que permanece abierto).
+    stream_http: reqwest::Client,
 }
 
 impl ChatClient {
@@ -34,10 +38,52 @@ impl ChatClient {
             .timeout(CHAT_TIMEOUT)
             .build()
             .map_err(|error| format!("No se pudo crear el cliente HTTP del chat: {error}"))?;
+        let stream_http = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(10))
+            .build()
+            .map_err(|error| format!("No se pudo crear el cliente SSE del chat: {error}"))?;
         Ok(Self {
             base_url: base_url.into().trim_end_matches('/').to_string(),
             password: password.into(),
             http,
+            stream_http,
+        })
+    }
+
+    /// Abre la suscripción SSE `/api/event` del servidor opencode.
+    pub async fn event_stream(&self) -> Result<EventStream, String> {
+        let url = format!("{}/api/event", self.base_url);
+        let response = self
+            .stream_http
+            .get(&url)
+            .basic_auth("opencode", Some(&self.password))
+            .header(reqwest::header::ACCEPT, "text/event-stream")
+            .send()
+            .await
+            .map_err(|error| {
+                format!("No se pudo conectar al stream de eventos de opencode: {error}")
+            })?;
+        let status = response.status();
+        if !status.is_success() {
+            let text = response.text().await.unwrap_or_default();
+            return Err(http_error("/api/event", status, &text));
+        }
+        let content_type = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if !content_type.contains("text/event-stream") {
+            return Err(format!(
+                "El servidor opencode no devolvió un stream SSE text/event-stream en /api/event (Content-Type: '{content_type}')"
+            ));
+        }
+        Ok(EventStream {
+            response,
+            decoder: SseDecoder::default(),
+            pending: VecDeque::new(),
+            done: false,
         })
     }
 
@@ -294,6 +340,135 @@ impl ChatClient {
             .unwrap_or_default();
         self.request_empty(reqwest::Method::DELETE, &path, &query, None)
             .await
+    }
+}
+
+/// Decodificador incremental de Server-Sent Events: acepta trozos arbitrarios
+/// y separa eventos por línea en blanco, uniendo los campos `data:`.
+#[derive(Debug, Default)]
+pub struct SseDecoder {
+    buffer: Vec<u8>,
+}
+
+impl SseDecoder {
+    /// Añade bytes recibidos y devuelve los eventos completos ya parseados.
+    pub fn push(&mut self, chunk: &[u8]) -> Result<Vec<ChatEvent>, String> {
+        self.buffer.extend_from_slice(chunk);
+        let mut out = Vec::new();
+        while let Some((end, separator)) = find_event_boundary(&self.buffer) {
+            let block: Vec<u8> = self.buffer.drain(..end).collect();
+            self.buffer.drain(..separator.min(self.buffer.len()));
+            if let Some(event) = parse_sse_block(&block)? {
+                out.push(event);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Vacía el buffer al terminar la conexión: procesa un último evento sin
+    /// separador final si lo hubiera.
+    pub fn finish(&mut self) -> Result<Vec<ChatEvent>, String> {
+        let mut out = Vec::new();
+        if !self.buffer.is_empty() {
+            let block = std::mem::take(&mut self.buffer);
+            if let Some(event) = parse_sse_block(&block)? {
+                out.push(event);
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// Devuelve (fin del bloque, longitud del separador) del primer evento
+/// completo. Acepta `\n\n`, `\r\n\r\n`, `\n\r\n` y `\r\n\n`.
+fn find_event_boundary(buffer: &[u8]) -> Option<(usize, usize)> {
+    let mut index = 0;
+    while index < buffer.len() {
+        if buffer[index] == b'\n' && index + 1 < buffer.len() && buffer[index + 1] == b'\n' {
+            return Some((index, 2));
+        }
+        if buffer[index] == b'\n'
+            && index + 2 < buffer.len()
+            && buffer[index + 1] == b'\r'
+            && buffer[index + 2] == b'\n'
+        {
+            return Some((index, 3));
+        }
+        if buffer[index] == b'\r'
+            && index + 3 < buffer.len()
+            && buffer[index + 1] == b'\n'
+            && buffer[index + 2] == b'\r'
+            && buffer[index + 3] == b'\n'
+        {
+            return Some((index, 4));
+        }
+        if buffer[index] == b'\r'
+            && index + 2 < buffer.len()
+            && buffer[index + 1] == b'\n'
+            && buffer[index + 2] == b'\n'
+        {
+            return Some((index, 3));
+        }
+        index += 1;
+    }
+    None
+}
+
+fn parse_sse_block(block: &[u8]) -> Result<Option<ChatEvent>, String> {
+    let text = String::from_utf8_lossy(block);
+    let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+    let mut data_lines = Vec::new();
+    for line in normalized.split('\n') {
+        if let Some(rest) = line.strip_prefix("data:") {
+            data_lines.push(rest.trim_start());
+        }
+    }
+    if data_lines.is_empty() {
+        return Ok(None);
+    }
+    let data = data_lines.join("\n");
+    if data.trim().is_empty() {
+        return Ok(None);
+    }
+    serde_json::from_str::<ChatEvent>(&data)
+        .map(Some)
+        .map_err(|error| format!("Evento SSE inválido del servidor opencode: {error}"))
+}
+
+/// Stream SSE ya conectado; `next_event` entrega los eventos conforme llegan.
+pub struct EventStream {
+    response: reqwest::Response,
+    decoder: SseDecoder,
+    pending: VecDeque<ChatEvent>,
+    done: bool,
+}
+
+impl EventStream {
+    pub async fn next_event(&mut self) -> Result<Option<ChatEvent>, String> {
+        loop {
+            if let Some(event) = self.pending.pop_front() {
+                return Ok(Some(event));
+            }
+            if self.done {
+                return Ok(None);
+            }
+            match self.response.chunk().await {
+                Ok(Some(bytes)) => {
+                    let events = self.decoder.push(&bytes)?;
+                    self.pending.extend(events);
+                }
+                Ok(None) => {
+                    self.done = true;
+                    let events = self.decoder.finish()?;
+                    self.pending.extend(events);
+                }
+                Err(error) => {
+                    return Err(format!(
+                        "Se perdió la conexión con el stream de eventos de opencode: {error}"
+                    ));
+                }
+            }
+        }
     }
 }
 
@@ -1027,5 +1202,166 @@ mod tests {
         let client = ChatClient::new(format!("http://127.0.0.1:{port}"), "secreto").unwrap();
         let error = client.list_sessions("/tmp/demo").await.unwrap_err();
         assert!(error.contains("No se pudo conectar con el servidor opencode"));
+    }
+
+    struct SseFakeServer {
+        base_url: String,
+        stop: Arc<AtomicBool>,
+        join: Option<thread::JoinHandle<()>>,
+    }
+
+    impl SseFakeServer {
+        fn start(status_line: &'static str, content_type: &'static str, body: Vec<u8>) -> Self {
+            let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            let port = listener.local_addr().unwrap().port();
+            listener.set_nonblocking(true).unwrap();
+            let stop = Arc::new(AtomicBool::new(false));
+            let stop_thread = Arc::clone(&stop);
+            let body = Arc::new(body);
+            let join = thread::spawn(move || {
+                while !stop_thread.load(Ordering::Relaxed) {
+                    match listener.accept() {
+                        Ok((mut stream, _)) => {
+                            let _ = read_request(&mut stream);
+                            let head = format!(
+                                "HTTP/1.1 {status_line}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                                body.len()
+                            );
+                            let _ = stream.write_all(head.as_bytes());
+                            let _ = stream.write_all(&body);
+                            let _ = stream.flush();
+                        }
+                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                            thread::sleep(Duration::from_millis(5));
+                        }
+                        Err(_) => break,
+                    }
+                }
+            });
+            Self {
+                base_url: format!("http://127.0.0.1:{port}"),
+                stop,
+                join: Some(join),
+            }
+        }
+    }
+
+    impl Drop for SseFakeServer {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::Relaxed);
+            if let Some(join) = self.join.take() {
+                let _ = join.join();
+            }
+        }
+    }
+
+    fn sse_body(events: &[Value]) -> Vec<u8> {
+        let mut body = String::new();
+        for event in events {
+            body.push_str("event: message\n");
+            body.push_str(&format!("data: {event}\n\n"));
+        }
+        body.into_bytes()
+    }
+
+    #[test]
+    fn decoder_sse_acepta_trozos_crlf_comentarios_y_multiples_eventos() {
+        let first = "{\"type\":\"session.text.delta\",\"data\":{\"sessionID\":\"s1\",\"delta\":\"hola\"}}";
+        let second = "{\"type\":\"session.idle\",\"data\":{\"sessionID\":\"s1\"}}";
+        let raw = format!(
+            ": comentario\r\n\r\nevent: ignored\r\ndata: {first}\r\n\r\nid: 7\ndata: {second}\n\n"
+        );
+        let bytes = raw.as_bytes();
+        let mut decoder = SseDecoder::default();
+        let mut events = Vec::new();
+        for chunk in bytes.chunks(7) {
+            events.extend(decoder.push(chunk).unwrap());
+        }
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0].kind, "session.text.delta");
+        assert_eq!(events[0].data["delta"], "hola");
+        assert_eq!(events[1].kind, "session.idle");
+        assert!(decoder.finish().unwrap().is_empty());
+    }
+
+    #[test]
+    fn decoder_sse_une_varias_lineas_data_y_respeta_utf8_partido() {
+        let payload = "{\"type\":\"session.text.delta\",\"data\":{\"delta\":\"añ 🦀\"}}";
+        let raw = format!("data: {payload}\n\n");
+        let mut decoder = SseDecoder::default();
+        let mut events = Vec::new();
+        for chunk in raw.as_bytes().chunks(1) {
+            events.extend(decoder.push(chunk).unwrap());
+        }
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].data["delta"], "añ 🦀");
+
+        // Varias líneas `data:` se unen con salto de línea (JSON con
+        // espacios entre tokens es válido).
+        let mut decoder = SseDecoder::default();
+        let events = decoder
+            .push(b"data: {\"type\":\"session.idle\",\ndata: \"data\":{\"sessionID\":\"s1\"}}\n\n")
+            .unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].kind, "session.idle");
+        assert_eq!(events[0].data["sessionID"], "s1");
+    }
+
+    #[test]
+    fn decoder_sse_error_json_y_fin_sin_separador() {
+        let mut decoder = SseDecoder::default();
+        let error = decoder.push(b"data: {no-json}\n\n").unwrap_err();
+        assert!(error.contains("Evento SSE inválido"));
+
+        let mut decoder = SseDecoder::default();
+        assert!(decoder.push(b"data: {\"type\":\"vcs.branch.updated\"}").unwrap().is_empty());
+        let events = decoder.finish().unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].kind, "vcs.branch.updated");
+    }
+
+    #[tokio::test]
+    async fn event_stream_lee_eventos_sse_del_servidor() {
+        let events = vec![
+            serde_json::json!({
+                "type": "session.text.started",
+                "data": { "sessionID": "s1", "assistantMessageID": "m1" }
+            }),
+            serde_json::json!({
+                "type": "session.text.delta",
+                "data": { "sessionID": "s1", "assistantMessageID": "m1", "delta": "hola" }
+            }),
+        ];
+        let server = SseFakeServer::start("200 OK", "text/event-stream", sse_body(&events));
+        let client = ChatClient::new(server.base_url.clone(), "secreto").unwrap();
+        let mut stream = client.event_stream().await.unwrap();
+        let first = stream.next_event().await.unwrap().unwrap();
+        assert_eq!(first.kind, "session.text.started");
+        let second = stream.next_event().await.unwrap().unwrap();
+        assert_eq!(second.kind, "session.text.delta");
+        assert_eq!(second.data["delta"], "hola");
+        assert!(stream.next_event().await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn event_stream_rechaza_errores_y_content_type_incorrecto() {
+        let server = SseFakeServer::start("401 Unauthorized", "text/event-stream", b"no".to_vec());
+        let error = ChatClient::new(server.base_url.clone(), "secreto")
+            .unwrap()
+            .event_stream()
+            .await
+            .err()
+            .unwrap();
+        assert!(error.contains("401"));
+        drop(server);
+
+        let server = SseFakeServer::start("200 OK", "application/json", b"{}".to_vec());
+        let error = ChatClient::new(server.base_url.clone(), "secreto")
+            .unwrap()
+            .event_stream()
+            .await
+            .err()
+            .unwrap();
+        assert!(error.contains("text/event-stream"));
     }
 }

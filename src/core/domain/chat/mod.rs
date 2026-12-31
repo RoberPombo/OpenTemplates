@@ -9,6 +9,7 @@ pub mod forms;
 pub mod goals;
 pub mod inbox;
 pub mod logs;
+pub mod markdown;
 pub mod markdown_export;
 pub mod mcp;
 pub mod media;
@@ -76,6 +77,9 @@ pub use selection::{
     ModelChoiceInput, ModelOption, ModelRef, agent_label, effective_variant, group_models_by_provider,
     model_key, model_label, parse_model_ref, resolve_agent_choice, resolve_model_choice,
     select_workspace_models, to_agent_options, to_model_options,
+};
+pub use markdown::{
+    InlineSpan, MarkdownBlock, parse_inline, parse_markdown, plain_text,
 };
 pub use markdown_export::session_to_markdown;
 pub use media::{

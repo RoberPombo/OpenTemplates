@@ -8,7 +8,8 @@ use opentemplates_ui::app::runtime::AppRuntime;
 use opentemplates_ui::app::view::{resolve_selection, workspace_items};
 #[cfg(test)]
 use opentemplates_ui::core::model::{Bootstrap, Workspace, WorkspaceMode};
-use slint::{ComponentHandle, Model as _};
+use std::rc::Rc;
+use slint::{ComponentHandle, Model as _, ModelRc, VecModel};
 
 fn main() -> Result<(), slint::PlatformError> {
     let (runtime, startup_error) = match AppRuntime::start() {
@@ -36,6 +37,16 @@ fn main() -> Result<(), slint::PlatformError> {
             app.set_workspace_log("".into());
             app.set_chat_selected_session("".into());
             app.set_chat_status("".into());
+            app.set_chat_blocks(ModelRc::from(Rc::new(VecModel::from(
+                Vec::<opentemplates_ui::ChatBlockItem>::new(),
+            ))));
+            app.set_chat_stream_blocks(ModelRc::from(Rc::new(VecModel::from(
+                Vec::<opentemplates_ui::ChatBlockItem>::new(),
+            ))));
+            app.set_chat_busy(false);
+            if let Some(bridge) = &select_bridge {
+                bridge.stop_chat_stream();
+            }
             if let Some(id) = selected_workspace_id(&app) {
                 if let Some(bridge) = &select_bridge {
                     bridge.load_log(id.clone());

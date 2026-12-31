@@ -7,17 +7,23 @@
 
 use std::future::Future;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use slint::{ComponentHandle, Model as _, ModelRc, VecModel, Weak};
 
-use crate::AppWindow;
 use crate::core::commands::lifecycle as core_lifecycle;
+use crate::core::domain::chat::{
+    ChatStreamAction, apply_chat_event, chat_stream_reducer, event_requests_reload,
+    event_touches_session_list, initial_chat_stream_state,
+};
 use crate::core::model::Bootstrap;
 use crate::core::state::AppState;
+use crate::{AppWindow, ChatBlockItem};
 
 use super::changes::{self as changes_ui, ChangesSnapshot, CommitOutcome, DiffView};
-use super::chat::{self as chat_ui, ChatSnapshot};
+use super::chat::{self as chat_ui, ChatBlockData, ChatSnapshot};
 use super::contexts::{
     self as contexts_ui, ContextsSnapshot, cleanup_summary, format_bytes, total_candidate_bytes,
 };
@@ -34,12 +40,22 @@ use super::session_files::{ExportOutcome, read_session_path, write_session_path}
 use super::settings::{SettingsForm, load_settings, save_settings};
 use super::view::{repo_items, resolve_selection, workspace_items};
 
+struct ChatStreamHandle {
+    id: u64,
+    workspace_id: String,
+    session_id: String,
+    cancel: tokio::sync::watch::Sender<bool>,
+}
+
+static NEXT_CHAT_STREAM_ID: AtomicU64 = AtomicU64::new(1);
+
 #[derive(Clone)]
 pub struct UiBridge {
     handle: tokio::runtime::Handle,
     state: Arc<AppState>,
     window: Weak<AppWindow>,
     notices: Arc<Mutex<NoticeState>>,
+    chat_stream: Arc<Mutex<Option<ChatStreamHandle>>>,
 }
 
 impl UiBridge {
@@ -51,6 +67,7 @@ impl UiBridge {
             state: Arc::clone(runtime.state()),
             window: window.as_weak(),
             notices: Arc::new(Mutex::new(NoticeState::default())),
+            chat_stream: Arc::new(Mutex::new(None)),
         };
         bridge.apply_bootstrap(runtime.bootstrap());
         sync_profile_form(window);
@@ -672,17 +689,43 @@ impl UiBridge {
         );
     }
 
+    /// Cancela la suscripción SSE del chat activo, si la hay.
+    pub fn stop_chat_stream(&self) {
+        stop_chat_stream_handle(&self.chat_stream);
+    }
+
     /// Carga la lista de sesiones del workspace y, si hay una seleccionada,
-    /// su historial, permisos y formularios pendientes.
+    /// su historial, permisos y formularios pendientes. Reinicia el stream SSE.
     pub fn load_chat(&self, workspace_id: String, selected_session: Option<String>) {
+        self.stop_chat_stream();
         let state = Arc::clone(&self.state);
+        let state_for_stream = Arc::clone(&self.state);
+        let handle = self.handle.clone();
+        let window = self.window.clone();
+        let notices = Arc::clone(&self.notices);
+        let chat_stream = Arc::clone(&self.chat_stream);
+        let workspace_for_stream = workspace_id.clone();
         self.spawn(
             async move {
                 chat_ui::refresh_chat(&state, &workspace_id, selected_session.as_deref()).await
             },
             move |app, snapshot| {
-                if selected_workspace_id(app).as_deref() == Some(snapshot.workspace_id.as_str()) {
-                    apply_chat_snapshot(app, &snapshot);
+                if selected_workspace_id(app).as_deref() != Some(snapshot.workspace_id.as_str()) {
+                    return;
+                }
+                apply_chat_snapshot(app, &snapshot);
+                if snapshot.status.is_empty()
+                    && let Some(session_id) = snapshot.active_session.clone()
+                {
+                    ensure_chat_stream(
+                        handle,
+                        state_for_stream,
+                        window,
+                        notices,
+                        chat_stream,
+                        workspace_for_stream.clone(),
+                        session_id,
+                    );
                 }
             },
         );
@@ -690,7 +733,14 @@ impl UiBridge {
 
     /// Crea una sesión nueva en el servidor del workspace y la abre.
     pub fn new_chat_session(&self, workspace_id: String) {
+        self.stop_chat_stream();
         let state = Arc::clone(&self.state);
+        let state_for_stream = Arc::clone(&self.state);
+        let handle = self.handle.clone();
+        let window = self.window.clone();
+        let notices = Arc::clone(&self.notices);
+        let chat_stream = Arc::clone(&self.chat_stream);
+        let workspace_for_stream = workspace_id.clone();
         self.spawn(
             async move { chat_ui::create_chat_session(&state, &workspace_id).await },
             move |app, snapshot| {
@@ -701,6 +751,17 @@ impl UiBridge {
                 if snapshot.status.is_empty() && snapshot.active_session.is_some() {
                     app.set_chat_input("".into());
                     app.set_chat_form_answer("".into());
+                    if let Some(session_id) = snapshot.active_session.clone() {
+                        ensure_chat_stream(
+                            handle,
+                            state_for_stream,
+                            window,
+                            notices,
+                            chat_stream,
+                            workspace_for_stream.clone(),
+                            session_id,
+                        );
+                    }
                 }
             },
         );
@@ -709,6 +770,13 @@ impl UiBridge {
     /// Envía un mensaje a la sesión activa y recarga historial y solicitudes.
     pub fn send_chat_message(&self, workspace_id: String, session_id: String, text: String) {
         let state = Arc::clone(&self.state);
+        let state_for_stream = Arc::clone(&self.state);
+        let handle = self.handle.clone();
+        let window = self.window.clone();
+        let notices = Arc::clone(&self.notices);
+        let chat_stream = Arc::clone(&self.chat_stream);
+        let workspace_for_stream = workspace_id.clone();
+        let session_for_stream = session_id.clone();
         self.spawn(
             async move {
                 chat_ui::send_chat_message(&state, &workspace_id, &session_id, &text).await
@@ -721,6 +789,15 @@ impl UiBridge {
                 apply_chat_snapshot(app, &snapshot);
                 if sent {
                     app.set_chat_input("".into());
+                    ensure_chat_stream(
+                        handle,
+                        state_for_stream,
+                        window,
+                        notices,
+                        chat_stream,
+                        workspace_for_stream,
+                        session_for_stream,
+                    );
                 }
             },
         );
@@ -1052,6 +1129,29 @@ fn apply_changes_snapshot(app: &AppWindow, snapshot: &ChangesSnapshot) {
     app.set_changes_push_label(snapshot.push_label().into());
 }
 
+fn chat_block_items(data: &[ChatBlockData]) -> Vec<ChatBlockItem> {
+    data.iter()
+        .map(|block| {
+            let styled = slint::StyledText::from_markdown(&block.markdown)
+                .unwrap_or_else(|_| slint::StyledText::from_plain_text(&block.text));
+            ChatBlockItem {
+                id: block.id.as_str().into(),
+                role: block.role.as_str().into(),
+                author: block.author.as_str().into(),
+                kind: block.kind.as_str().into(),
+                prefix: block.prefix.as_str().into(),
+                text: block.text.as_str().into(),
+                styled,
+                language: block.language.as_str().into(),
+                level: block.level,
+                detail: block.detail.as_str().into(),
+                first: block.first,
+                streaming: block.streaming,
+            }
+        })
+        .collect()
+}
+
 fn apply_chat_snapshot(app: &AppWindow, snapshot: &ChatSnapshot) {
     app.set_chat_sessions(ModelRc::from(Rc::new(VecModel::from(chat_ui::session_items(
         &snapshot.sessions,
@@ -1059,6 +1159,10 @@ fn apply_chat_snapshot(app: &AppWindow, snapshot: &ChatSnapshot) {
     app.set_chat_messages(ModelRc::from(Rc::new(VecModel::from(chat_ui::message_items(
         &snapshot.messages,
     )))));
+    let blocks = chat_ui::block_data(&snapshot.messages, false);
+    app.set_chat_blocks(ModelRc::from(Rc::new(VecModel::from(chat_block_items(&blocks)))));
+    app.set_chat_stream_blocks(ModelRc::from(Rc::new(VecModel::from(Vec::<ChatBlockItem>::new()))));
+    app.set_chat_busy(false);
     app.set_chat_permissions(ModelRc::from(Rc::new(VecModel::from(
         chat_ui::permission_items(&snapshot.permissions),
     ))));
@@ -1073,6 +1177,237 @@ fn apply_chat_snapshot(app: &AppWindow, snapshot: &ChatSnapshot) {
             .into(),
     );
     app.set_chat_status(snapshot.status.clone().into());
+}
+
+fn lock_chat_stream(
+    chat_stream: &Mutex<Option<ChatStreamHandle>>,
+) -> MutexGuard<'_, Option<ChatStreamHandle>> {
+    chat_stream
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn stop_chat_stream_handle(chat_stream: &Mutex<Option<ChatStreamHandle>>) {
+    let active = lock_chat_stream(chat_stream).take();
+    if let Some(active) = active {
+        let _ = active.cancel.send(true);
+    }
+}
+
+/// Arranca la suscripción SSE de la sesión si no está ya activa.
+#[allow(clippy::too_many_arguments)]
+fn ensure_chat_stream(
+    handle: tokio::runtime::Handle,
+    state: Arc<AppState>,
+    window: Weak<AppWindow>,
+    notices: Arc<Mutex<NoticeState>>,
+    chat_stream: Arc<Mutex<Option<ChatStreamHandle>>>,
+    workspace_id: String,
+    session_id: String,
+) {
+    {
+        let guard = lock_chat_stream(&chat_stream);
+        if let Some(active) = guard.as_ref()
+            && active.workspace_id == workspace_id
+            && active.session_id == session_id
+        {
+            return;
+        }
+    }
+    stop_chat_stream_handle(&chat_stream);
+    let id = NEXT_CHAT_STREAM_ID.fetch_add(1, Ordering::Relaxed);
+    let (cancel, receiver) = tokio::sync::watch::channel(false);
+    {
+        let mut guard = lock_chat_stream(&chat_stream);
+        *guard = Some(ChatStreamHandle {
+            id,
+            workspace_id: workspace_id.clone(),
+            session_id: session_id.clone(),
+            cancel,
+        });
+    }
+    handle.spawn(async move {
+        run_chat_stream(
+            id,
+            state,
+            window,
+            notices,
+            chat_stream,
+            workspace_id,
+            session_id,
+            receiver,
+        )
+        .await;
+    });
+}
+
+fn send_stream_blocks(
+    window: Weak<AppWindow>,
+    workspace_id: &str,
+    session_id: &str,
+    blocks: Vec<ChatBlockData>,
+    busy: bool,
+) {
+    let workspace_id = workspace_id.to_string();
+    let session_id = session_id.to_string();
+    let _ = slint::invoke_from_event_loop(move || {
+        let Some(app) = window.upgrade() else {
+            return;
+        };
+        if selected_workspace_id(&app).as_deref() != Some(workspace_id.as_str()) {
+            return;
+        }
+        if app.get_chat_selected_session().as_str() != session_id.as_str() {
+            return;
+        }
+        app.set_chat_stream_blocks(ModelRc::from(Rc::new(VecModel::from(chat_block_items(
+            &blocks,
+        )))));
+        app.set_chat_busy(busy);
+    });
+}
+
+fn send_chat_snapshot(
+    window: Weak<AppWindow>,
+    workspace_id: &str,
+    snapshot: ChatSnapshot,
+) {
+    let workspace_id = workspace_id.to_string();
+    let _ = slint::invoke_from_event_loop(move || {
+        let Some(app) = window.upgrade() else {
+            return;
+        };
+        if selected_workspace_id(&app).as_deref() != Some(workspace_id.as_str()) {
+            return;
+        }
+        apply_chat_snapshot(&app, &snapshot);
+    });
+}
+
+fn send_chat_banner(
+    window: Weak<AppWindow>,
+    notices: Arc<Mutex<NoticeState>>,
+    workspace_id: &str,
+    message: String,
+) {
+    let workspace_id = workspace_id.to_string();
+    let _ = slint::invoke_from_event_loop(move || {
+        let Some(app) = window.upgrade() else {
+            return;
+        };
+        if selected_workspace_id(&app).as_deref() != Some(workspace_id.as_str()) {
+            return;
+        }
+        show_action_error(&app, &notices, message);
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_chat_stream(
+    id: u64,
+    state: Arc<AppState>,
+    window: Weak<AppWindow>,
+    notices: Arc<Mutex<NoticeState>>,
+    chat_stream: Arc<Mutex<Option<ChatStreamHandle>>>,
+    workspace_id: String,
+    session_id: String,
+    mut cancel: tokio::sync::watch::Receiver<bool>,
+) {
+    let mut stream_state = initial_chat_stream_state(Default::default());
+    let mut last_banner_error: Option<String> = None;
+    'connection: loop {
+        if *cancel.borrow() {
+            break;
+        }
+        let mut stream = match chat_ui::open_chat_event_stream(&state, &workspace_id).await {
+            Ok(Some(stream)) => stream,
+            Ok(None) => break,
+            Err(error) => {
+                send_chat_banner(window.clone(), notices.clone(), &workspace_id, error);
+                break;
+            }
+        };
+        loop {
+            let event = tokio::select! {
+                _ = cancel.changed() => {
+                    if *cancel.borrow() {
+                        break 'connection;
+                    }
+                    continue;
+                }
+                result = stream.next_event() => match result {
+                    Ok(Some(event)) => event,
+                    Ok(None) => break,
+                    Err(error) => {
+                        send_chat_banner(window.clone(), notices.clone(), &workspace_id, error);
+                        break 'connection;
+                    }
+                },
+            };
+            let before = stream_state.clone();
+            let applied = apply_chat_event(&stream_state, &event, Some(&session_id));
+            stream_state = applied.state;
+            let changed = stream_state != before;
+            if changed {
+                if let Some(error) = stream_state.error.clone() {
+                    if last_banner_error.as_deref() != Some(error.as_str()) {
+                        last_banner_error = Some(error.clone());
+                        send_chat_banner(window.clone(), notices.clone(), &workspace_id, error);
+                    }
+                } else {
+                    last_banner_error = None;
+                }
+                let blocks = chat_ui::streaming_block_data(&stream_state);
+                send_stream_blocks(
+                    window.clone(),
+                    &workspace_id,
+                    &session_id,
+                    blocks,
+                    stream_state.busy,
+                );
+            }
+            let needs_details = matches!(
+                event.kind.as_str(),
+                "permission.asked"
+                    | "permission.replied"
+                    | "form.created"
+                    | "form.replied"
+                    | "form.cancelled"
+            );
+            if event_requests_reload(&event, Some(&session_id)) || needs_details {
+                match chat_ui::refresh_chat(&state, &workspace_id, Some(&session_id)).await {
+                    Ok(snapshot) => {
+                        stream_state = chat_stream_reducer(
+                            &stream_state,
+                            ChatStreamAction::StreamCleared,
+                        );
+                        send_chat_snapshot(window.clone(), &workspace_id, snapshot);
+                    }
+                    Err(error) => {
+                        send_chat_banner(window.clone(), notices.clone(), &workspace_id, error);
+                    }
+                }
+            } else if event_touches_session_list(&event.kind) {
+                // La lista de sesiones se refresca en el próximo reload; aquí
+                // basta con no perder el hilo del stream.
+            }
+        }
+        if *cancel.borrow() {
+            break;
+        }
+        tokio::select! {
+            _ = cancel.changed() => {
+                if *cancel.borrow() {
+                    break;
+                }
+            }
+            _ = tokio::time::sleep(Duration::from_secs(1)) => {}
+        }
+    }
+    let mut guard = lock_chat_stream(&chat_stream);
+    if guard.as_ref().is_some_and(|active| active.id == id) {
+        guard.take();
+    }
 }
 
 fn apply_diff(app: &AppWindow, diff: &DiffView) {

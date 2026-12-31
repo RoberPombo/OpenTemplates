@@ -14,7 +14,7 @@ jiff = "0.2"
 regex = "1"
 which = "8"
 walkdir = "3"
-reqwest = { version = "0.13", default-features = false, features = ["json", "query"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "query", "stream"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 tokio = { version = "1", features = ["process", "io-util", "time", "sync", "macros", "rt-multi-thread"] }
 slint = { version = "1.19", default-features = false, features = ["std", "backend-winit", "renderer-femtovg", "compat-1-2"] }
