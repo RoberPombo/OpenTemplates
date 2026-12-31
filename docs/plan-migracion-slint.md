@@ -223,11 +223,21 @@ Tauri sigue fuera de esta fase.
     `cargo build --offline`, `bash -n` de scripts y regeneración del `.deb`;
     `../OpenConfApp` intacto.
 
-- [ ] **P7 — Workflow de release multiplataforma**
-  - Añadir `.github/workflows/release.yml` (workflow_dispatch + tags `v*`) con
-    matriz Linux/macOS/Windows que ejecute los scripts de empaquetado y suba
-    los artefactos (`.deb`, `.dmg`/`.zip`, `.zip`/`.exe`); en tags, adjuntarlos
-    a la GitHub Release si el repositorio la usa (sin tocar `../OpenConfApp`).
-  - Actualizar `docs/empaquetado-slint.md`, `docs/paridad-slint.md` y marcar
-    P7 en el plan; dejar claro que AppImage no se hace y que la firma/notarización
-    y la prueba en máquinas limpias quedan pendientes.
+- [x] **P7 — Workflow de release multiplataforma**
+  - Añadido `.github/workflows/release.yml` con `workflow_dispatch` y tags
+    `v*`, `permissions: contents: read` global y `contents: write` solo en el
+    job de release, y matriz Linux/macOS/Windows. Linux instala
+    `build-essential`, `pkg-config`, `libfontconfig1-dev` y `libfreetype6-dev`
+    y ejecuta `packaging/build-deb.sh`; macOS ejecuta
+    `packaging/build-macos.sh`; Windows instala NSIS con Chocolatey y ejecuta
+    `packaging/build-windows.ps1`.
+  - Cada runner hace `cargo fetch --locked` y sube solo su artefacto final con
+    `actions/upload-artifact@v4`: `.deb` Linux, `.dmg` macOS y `.exe` NSIS
+    Windows (sin `.zip` portables ni AppImage). En tags `v*`, el job `release`
+    descarga los artefactos y los adjunta a la GitHub Release con
+    `softprops/action-gh-release@v2`, sin firmar/notarizar y sin tocar
+    `../OpenConfApp`. `ci.yml` se mantiene.
+  - Actualizados `docs/empaquetado-slint.md` y `docs/paridad-slint.md` con el
+    workflow, artefactos y pendientes (firma/notarización, updater, ejecución
+    real en Actions y prueba en máquinas limpias). Verificado en Linux con
+    `cargo test --offline`, `cargo build --offline` y validación YAML.

@@ -53,11 +53,24 @@ este repositorio, y qué metadatos faltan antes de publicar artefactos.
     `.zip` si falta `hdiutil`); `packaging/build-windows.ps1` + plantilla NSIS
     `packaging/windows/installer.nsi` generan el instalador `.exe` (o `.zip`
     portable de respaldo si falta `makensis`).
-- **Pendiente**: verificación real de los scripts de macOS/Windows y del `.deb`
-  en máquinas limpias (checklist en
-  [`docs/verificacion-manual.md`](verificacion-manual.md)), firma/notarización
-  y workflow de release/updater (P7). En Linux el artefacto es `.deb`; **no se
-  hace AppImage**.
+- **Release multiplataforma (P7)**:
+  - `.github/workflows/release.yml` se ejecuta con `workflow_dispatch` o al
+    empujar tags `v*` y usa una matriz Linux/macOS/Windows con
+    `actions/upload-artifact@v4`.
+  - Linux ejecuta `packaging/build-deb.sh` y publica solo el `.deb`; macOS
+    ejecuta `packaging/build-macos.sh` y publica solo el `.dmg`; Windows instala
+    NSIS con Chocolatey y ejecuta `packaging/build-windows.ps1` para publicar
+    solo el instalador NSIS `.exe` (sin `.zip` portable como artefacto final).
+  - Todos los runners rellenan la caché con `cargo fetch --locked` antes de los
+    builds offline. En tags `v*`, un job separado con `contents: write` descarga
+    los artefactos y los adjunta a la GitHub Release con
+    `softprops/action-gh-release@v2`; el resto del workflow usa
+    `contents: read`. No firma, no notariza y no toca `../OpenConfApp`.
+  - `ci.yml` se mantiene como CI de Linux (tests, build release y `.deb`).
+- **Pendiente**: firma/notarización, prueba de los artefactos en máquinas
+  limpias (checklist en [`docs/verificacion-manual.md`](verificacion-manual.md)),
+  ejecución real del workflow en GitHub Actions y decisión sobre updater. En
+  Linux el artefacto es `.deb`; **no se hace AppImage**.
 - El diálogo «Acerca de» (`Acerca de OpenTemplates` en el encabezado de Ajustes
   y en la paleta con `Ctrl+K`) muestra la versión de la app y `AboutSlint`
   junto al texto de atribución, cubriendo la condición de la licencia Slint
@@ -244,6 +257,38 @@ El workflow de CI (P2) se ejecuta en `ubuntu-latest` para `push` a `main` y
 
 No publica releases, no firma binarios y no toca `../OpenConfApp`.
 
+### Release multiplataforma (`.github/workflows/release.yml`)
+
+El workflow de release (P7) se dispara manualmente con `workflow_dispatch` o con
+tags `v*` y construye los tres artefactos en paralelo:
+
+| Runner | Dependencias preparadas | Script | Artefactos mínimos |
+| --- | --- | --- | --- |
+| `ubuntu-latest` | `build-essential`, `pkg-config`, `libfontconfig1-dev`, `libfreetype6-dev` | `packaging/build-deb.sh` | `target/dist/*.deb` |
+| `macos-latest` | Rust estable (Xcode/CLT del runner) | `packaging/build-macos.sh` | `target/dist/*.dmg` (solo `.dmg`) |
+| `windows-latest` | Rust estable y NSIS vía `choco install nsis` | `packaging/build-windows.ps1` | `target/dist/*_setup.exe` NSIS (solo `.exe`, sin `.zip`) |
+
+Cada runner ejecuta `cargo fetch --locked` para llenar la caché de Cargo antes
+de que los scripts compilen con `--offline --locked`, y sube sus ficheros con
+`actions/upload-artifact@v4` usando nombres de artefacto por plataforma
+(`opentemplates-linux-deb`, `opentemplates-macos`,
+`opentemplates-windows`). Solo se publican los artefactos finales: `.deb` en
+Linux, `.dmg` en macOS y `.exe` NSIS en Windows; los respaldos `.zip` de los
+scripts para ejecuciones locales no se suben (`if-no-files-found: error` hace
+fallar el job si falta el artefacto esperado).
+
+En tags `v*`, el job `release` (con `needs: build`, `permissions: contents:
+write` y solo en ese job; el resto usa `contents: read`) descarga todos los
+artefactos con `actions/download-artifact@v4` y los adjunta a la GitHub Release
+del tag con `softprops/action-gh-release@v2` y notas generadas
+automáticamente. En `workflow_dispatch` solo se suben los artefactos de
+Actions, sin crear release.
+
+El workflow no firma ni notariza binarios, no ejecuta updater y no toca
+`../OpenConfApp`. Tampoco añade AppImage (decisión de la fase 4b). Queda
+pendiente ejecutarlo en GitHub Actions y probar los artefactos resultantes en
+máquinas limpias.
+
 ### Sin AppImage (decisión de la fase 4b)
 
 En Linux el artefacto es solo el `.deb` de `packaging/build-deb.sh`; no se
@@ -318,18 +363,22 @@ limpia. No hay firma de código Authenticode.
    `packaging/build-deb.sh` las deriva con `ldd` + `dpkg-query` y añade las de
    EGL/OpenGL/X11/Wayland cargadas en runtime.
 5. Workflow de CI que ejecuta tests/build offline y genera el `.deb` como
-   artefacto: ~~hecho en P2~~ (`.github/workflows/ci.yml`). Queda pendiente el
-   workflow de release/publicación y la decisión sobre updater (el actual de
-   `../OpenConfApp` usa Tauri y no aplica a este binario).
+   artefacto: ~~hecho en P2~~ (`.github/workflows/ci.yml`). Workflow de
+   release multiplataforma con matriz Linux/macOS/Windows y adjunto de
+   artefactos en tags `v*`: ~~hecho en P7~~
+   (`.github/workflows/release.yml`). Queda pendiente la decisión sobre
+   updater (el actual de `../OpenConfApp` usa Tauri y no aplica a este
+   binario).
 6. ~~Checklist de verificación manual con GUI y `.deb` instalado.~~ Documentada
    en P5 en [`docs/verificacion-manual.md`](verificacion-manual.md); **su
    ejecución real sigue pendiente**.
 7. Prueba en una máquina/VM limpia de Linux (X11 y Wayland), macOS y Windows.
-   Los scripts de empaquetado `.deb`, `.dmg`/`.zip` y `.exe` NSIS/`.zip` ya
-   existen (P6), pero solo el `.deb` está verificado en Linux; los de macOS y
-   Windows y las pruebas en máquinas limpias siguen pendientes. AppImage queda
-   descartado por decisión de la fase 4b.
+   Los scripts de empaquetado `.deb`, `.dmg`/`.zip` y `.exe` NSIS/`.zip` y el
+   workflow de release existen (P6/P7), pero solo el `.deb` está verificado en
+   Linux; los de macOS y Windows, la firma/notarización y las pruebas en
+   máquinas limpias siguen pendientes. AppImage queda descartado por decisión
+   de la fase 4b.
 
-Los puntos 5 (release/updater, P7), 6 (ejecutar la checklist manual) y 7
-(verificación de artefactos macOS/Windows y máquinas limpias) siguen
-pendientes; `../OpenConfApp` permanece intacto.
+Los puntos 5 (decisión sobre updater), 6 (ejecutar la checklist manual) y 7
+(firma/notarización y verificación de artefactos macOS/Windows y máquinas
+limpias) siguen pendientes; `../OpenConfApp` permanece intacto.

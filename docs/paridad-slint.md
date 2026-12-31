@@ -1,7 +1,7 @@
 # Paridad de la UI Slint respecto a la app original
 
 Instantánea de lo migrado a Rust + Slint (tareas T1–T8, D1–D9c, W1–W10 y
-P1–P5) y de lo que queda pendiente respecto a `../OpenConfApp` (React + Tauri).
+P1–P7) y de lo que queda pendiente respecto a `../OpenConfApp` (React + Tauri).
 
 **Decisión explícita:** la retirada de Tauri / `../OpenConfApp` **no se hace en
 esta sesión ni en la fase P**. La app original sigue intacta y funcionando en
@@ -48,7 +48,7 @@ que falta antes de retirarla.
 | Overlays, confirmaciones y notificaciones nativas | Hecho | Modal único con Escape; toast in-app persistente + notificación de escritorio con fallback (`notify-rust` 4.19) |
 | Diálogo «Acerca de» y atribución Slint | Hecho (W10) | `AboutSlint` + versión de app `0.2.4`, licencia MIT y texto de licencia Slint 1.19.1 (Royalty-free 2.0 / GPL-3.0); accesible desde el encabezado de Ajustes y desde la paleta («Acerca de OpenTemplates») |
 
-### Empaquetado y documentación (P1–P5)
+### Empaquetado y documentación (P1–P7)
 
 | Área | Estado | Notas |
 | --- | --- | --- |
@@ -57,20 +57,26 @@ que falta antes de retirarla.
 | Fichero `.desktop` | Hecho (P1) | `packaging/opentemplates.desktop`, validado con `desktop-file-validate` |
 | Paquete `.deb` Linux reproducible | Hecho (P2) | `packaging/build-deb.sh` genera `target/dist/opentemplates_0.2.4_<arch>.deb` offline con binario, `.desktop`, iconos, copyright MIT y `Depends` calculado por `ldd` + `dpkg-query`; verificado en local con `--info`/`--contents` |
 | CI Linux | Hecho (P2) | `.github/workflows/ci.yml`: tests y build release offline con `--locked`, empaquetado `.deb` y subida como artefacto; sin releases ni firma |
+| Scripts macOS/Windows | Hecho (P6) | `packaging/build-macos.sh` (`.app` + `.dmg`), `packaging/build-windows.ps1` + NSIS (`.exe`) y dependencias por target en `Cargo.toml`/terminal; solo verificado en Linux que compila el núcleo, no ejecutados en macOS/Windows reales |
+| Workflow de release multiplataforma | Hecho (P7) | `.github/workflows/release.yml` (`workflow_dispatch` y tags `v*`, permisos `contents: read` salvo el job de release con `contents: write`): matriz Linux/macOS/Windows que ejecuta `build-deb.sh`/`build-macos.sh`/`build-windows.ps1` (NSIS vía Chocolatey), sube solo `.deb`, `.dmg` y `.exe` NSIS con `actions/upload-artifact@v4` y, en tags `v*`, los adjunta a la GitHub Release con `softprops/action-gh-release@v2`; sin firmar/notarizar y sin tocar `../OpenConfApp` |
 | Verificación manual | Checklist lista, ejecución pendiente (P5) | [`docs/verificacion-manual.md`](verificacion-manual.md) cubre arranque/migración, workspaces, repos, perfiles, ajustes, contextos, archivos de sesión, git/PR, chat/streaming, features/coordinador/delegaciones/race, terminal, preview/media, atajos/paleta/handlers, overlays/notificaciones y `.deb` instalado; **no se ha ejecutado la pasada real completa** |
-| Paridad y empaquetado documentados | Hecho (P5) | Este documento, [`docs/empaquetado-slint.md`](empaquetado-slint.md) y [`docs/migracion-slint.md`](migracion-slint.md) actualizados con P1–P4 cerrados y lo pendiente |
+| Paridad y empaquetado documentados | Hecho (P5/P7) | Este documento, [`docs/empaquetado-slint.md`](empaquetado-slint.md) y [`docs/migracion-slint.md`](migracion-slint.md) actualizados con P1–P7 y lo pendiente |
 
 ## Lo pendiente y diferencias conocidas
 
 1. **Retirada de Tauri / `../OpenConfApp`: NO realizada.** No se borra ni
    modifica el proyecto original, ni se migran sus workflows, releases,
    updater ni configuración de empaquetado. Queda fuera de la fase P.
-2. **Empaquetado más allá del `.deb` de Linux:** P1–P2 cerraron `LICENSE`,
-   iconos, `.desktop`, `.deb` y CI de Linux; siguen pendientes el AppImage, el
-   bundle `.app` de macOS, el instalador de Windows, la firma/notarización, el
-   workflow de release/publicación y la decisión sobre updater. Tampoco se ha
-   probado todavía la instalación del `.deb` en una máquina/VM limpia (bloque
-   13 de la checklist). Detalle en [`docs/empaquetado-slint.md`](empaquetado-slint.md).
+2. **Empaquetado y publicación:** P1–P2 cerraron `LICENSE`, iconos,
+   `.desktop`, `.deb` y CI de Linux; P6 añadió scripts y compatibilidad para
+   macOS (`.dmg`) y Windows (instalador NSIS `.exe`); P7 añadió el workflow de
+   release multiplataforma que adjunta `.deb`, `.dmg` y `.exe` a la GitHub
+   Release en tags `v*`. AppImage queda descartado por decisión de la fase 4b.
+   Siguen pendientes la firma/notarización (Gatekeeper/Authenticode), la
+   decisión sobre updater, la ejecución real del workflow en GitHub Actions y
+   la prueba de los artefactos en máquinas/VM limpias (bloque 13 de la
+   checklist para el `.deb`). Detalle en
+   [`docs/empaquetado-slint.md`](empaquetado-slint.md).
 3. **Verificación manual end-to-end pendiente de ejecutar:** P5 creó la
    checklist práctica en [`docs/verificacion-manual.md`](verificacion-manual.md),
    pero no se ha repetido en esta sesión la pasada real con GUI (Wayland/X11),
@@ -113,8 +119,9 @@ Antes de retirar `../OpenConfApp` hará falta, como mínimo:
 - ejecutar la pasada real de [`docs/verificacion-manual.md`](verificacion-manual.md)
   con GUI (Wayland/X11), `opencode`, `git`/`gh` y el `.deb` instalado en un
   entorno limpio, y corregir las incidencias encontradas;
-- decidir el mecanismo de actualización y el pipeline de release, y completar
-  AppImage/macOS/Windows si se publican esas plataformas;
+- decidir el mecanismo de actualización (updater), completar la firma y
+  notarización de los artefactos `.deb`/`.dmg`/`.exe` y probar los tres en
+  máquinas limpias (Linux X11/Wayland, macOS y Windows);
 - comprobar la migración de datos sobre una copia de un perfil real (bloque 1
   de la checklist), sin tocar los datos originales.
 

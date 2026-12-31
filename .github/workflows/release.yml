@@ -1,0 +1,102 @@
+name: Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Empaquetado (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            runner: ubuntu-latest
+            artifact: opentemplates-linux-deb
+            paths: target/dist/*.deb
+          - platform: macos
+            runner: macos-latest
+            artifact: opentemplates-macos
+            paths: target/dist/*.dmg
+          - platform: windows
+            runner: windows-latest
+            artifact: opentemplates-windows
+            paths: target/dist/*_setup.exe
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Instalar Rust estable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Caché de Cargo y target
+        uses: Swatinem/rust-cache@v2
+
+      - name: Dependencias del sistema (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libfontconfig1-dev libfreetype6-dev
+
+      - name: Instalar NSIS (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install nsis -y --no-progress
+          $nsis = Join-Path ${env:ProgramFiles(x86)} "NSIS"
+          if (Test-Path $nsis) {
+            Add-Content -Path $env:GITHUB_PATH -Value $nsis
+          }
+
+      - name: Rellenar caché de Cargo (solo la primera vez)
+        run: cargo fetch --locked
+
+      - name: Construir .deb (Linux)
+        if: runner.os == 'Linux'
+        run: packaging/build-deb.sh
+
+      - name: Construir .dmg/.zip (macOS)
+        if: runner.os == 'macOS'
+        run: packaging/build-macos.sh
+
+      - name: Construir instalador .exe/.zip (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./packaging/build-windows.ps1
+
+      - name: Subir artefactos
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.paths }}
+          if-no-files-found: error
+
+  release:
+    name: Adjuntar artefactos a la release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Descargar artefactos
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publicar release con artefactos
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+          fail_on_unmatched_files: true
