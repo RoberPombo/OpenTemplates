@@ -121,3 +121,53 @@ vistas complejas (W). La app React/Tauri original (`../OpenConfApp`) no se toca.
   - Pendiente fuera de esta sesión: la retirada efectiva de Tauri/OpenConfApp
     (el proyecto `../OpenConfApp` no se toca), iconos/metadatos/CI y la
     verificación manual de paridad; ver `docs/paridad-slint.md`.
+
+## Fase 4 — Pendientes antes de validar y retirar Tauri (P)
+
+La retirada de Tauri/`../OpenConfApp` queda fuera de esta fase; solo se hace
+cuando la app nueva esté validada. Estas tareas cierran las diferencias
+conocidas de `docs/paridad-slint.md` y el empaquetado mínimo.
+
+- [ ] **P1 — Licencia, iconos y `.desktop`**
+  - Añadir `LICENSE` MIT en la raíz (mismo texto que `../OpenConfApp/LICENSE`).
+  - Copiar explícitamente los iconos necesarios desde
+    `../OpenConfApp/src-tauri/icons` a `packaging/icons/` (32, 128, 128@2x,
+    icon.png, icon.ico, icon.icns), sin tocar el original.
+  - Versionar `packaging/opentemplates.desktop` y validarlo con
+    `desktop-file-validate`; documentar uso en `docs/empaquetado-slint.md`.
+
+- [ ] **P2 — Empaquetado Linux y CI**
+  - Crear `packaging/build-deb.sh` reproducible que compile release offline,
+    genere el árbol del paquete y construya el `.deb` con `dpkg-deb`
+    (incluyendo binario, `.desktop`, iconos y copyright), y verificar que se
+    genera en local.
+  - Añadir workflow de CI (`.github/workflows/ci.yml`) que ejecute
+    `cargo test --offline` y `cargo build --release --offline` (y opcionalmente
+    el `.deb` como artefacto) sin publicar releases ni tocar la app original.
+  - Dejar documentado AppImage/macOS/Windows como pendientes si no son
+    verificables en esta máquina.
+
+- [ ] **P3 — Diálogo nativo de ficheros de sesión**
+  - Integrar `rfd` (ya disponible en la caché local) para elegir ruta de
+    importar/exportar en la UI Slint y pasar la ruta elegida a
+    `begin_session_file`; mantener el campo de ruta como fallback si el
+    diálogo falla o no está disponible.
+  - Tests de la lógica/fallback y comprobación de que los tickets siguen
+    siendo de un solo uso.
+
+- [ ] **P4 — Handlers pendientes de la paleta**
+  - Implementar y conectar los handlers que faltan en
+    `src/app/palette.rs::SUPPORTED_HANDLERS`/`src/main.rs`:
+    `workspace.create`, `workspace.delete`, `session.export`,
+    `session.export-markdown`, `session.goal`, `session.stop`,
+    `panel.sessions` y `panel.toggle` (o justificar/documentar los que no
+    apliquen).
+  - Tests de disponibilidad/despacho en Rust y actualización de paridad.
+
+- [ ] **P5 — Verificación manual y paridad final**
+  - Crear `docs/verificacion-manual.md` con checklist de prueba real
+    (arranque, workspaces, repos, perfiles, ajustes, contextos, git/PR, chat,
+    features, coordinador/delegación/race, terminal, preview, atajos, paleta,
+    notificaciones, migración de datos sobre copia).
+  - Actualizar `docs/paridad-slint.md` y `docs/empaquetado-slint.md` con lo
+    cerrado en P1–P4 y lo que siga pendiente (retirada de Tauri incluida).
