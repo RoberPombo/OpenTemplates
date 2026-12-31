@@ -24,6 +24,7 @@ pub struct SettingsForm {
     pub ui_weight: String,
     pub terminal_size: String,
     pub code_size: String,
+    pub notifications: bool,
 }
 
 impl SettingsForm {
@@ -43,6 +44,7 @@ impl SettingsForm {
             ui_weight: typography.ui_weight.as_str().to_string(),
             terminal_size: typography.terminal_size.to_string(),
             code_size: typography.code_size.to_string(),
+            notifications: settings.notifications,
         }
     }
 }
@@ -110,6 +112,7 @@ pub fn preview_settings(base: &AppSettings, form: &SettingsForm) -> AppSettings 
 pub fn apply_form(base: &AppSettings, form: &SettingsForm) -> Result<AppSettings, String> {
     let mut settings = preview_settings(base, form);
     settings.context_idle_minutes = parse_idle_minutes(&form.idle_minutes)?;
+    settings.notifications = form.notifications;
     let root = form.worktrees_root.trim();
     settings.worktrees_root = if root.is_empty() {
         None

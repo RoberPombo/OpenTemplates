@@ -70,6 +70,16 @@ manteniendo la atribución correspondiente (p. ej. `AboutSlint` en un diálogo
 - [x] Fase 0: esqueleto Slint compilando y ejecutándose.
 - [x] Fase 1: núcleo Rust compartido (backend Tauri y dominio TS portados).
 - [x] Fase 2: shell conectada.
+- [x] W9b (overlays y notificaciones): las confirmaciones comparten un único
+  modal con backdrop y cierre con Escape (`src/app/overlays.rs` y propiedades
+  `overlay-*` de Slint), incluidas las de borrado de repositorio, perfil,
+  subperfil, contextos y feature, sobrescritura de fichero de sesión, commit
+  incompleto y acciones de race; Ajustes también se cierra con Escape. Los
+  errores y el fin de tareas se muestran en toasts in-app persistentes con
+  botón «Descartar» (`src/app/notifications.rs`). Como `notify-rust` 4.19 ya
+  está disponible offline, el ajuste «Notificaciones nativas» envía además una
+  notificación de escritorio; si falla o está desactivado, quedan el toast y el
+  banner existente como fallback.
 
 Plan detallado de tareas pequeñas para lanzar en sesiones nuevas:
 [`docs/plan-migracion-slint.md`](plan-migracion-slint.md).

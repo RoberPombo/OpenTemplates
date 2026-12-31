@@ -110,7 +110,7 @@ vistas complejas (W). La app React/Tauri original (`../OpenConfApp`) no se toca.
 - [x] **W9a — Ajustes de apariencia, tipografía, atajos y palette**:
   settings visuales, command palette, menús contextuales y atajos conectados a
   `core/domain/theme`, `core/domain/palette`.
-- [ ] **W9b — Diálogos y notificaciones**: overlays/modales restantes y
+- [x] **W9b — Diálogos y notificaciones**: overlays/modales restantes y
   notificaciones nativas con fallback al banner.
 - [ ] **W10 — Empaquetado y retirada de Tauri**: builds por plataforma,
   atribución `AboutSlint` (licencia Royalty-free 2.0), migración de datos y

@@ -23,7 +23,9 @@ use crate::core::domain::chat::{
 use crate::core::model::Bootstrap;
 use crate::core::state::AppState;
 use crate::core::terminal::{PtyEvent, PtySession};
-use crate::{AppWindow, ChatBlockItem, ShortcutItem, TerminalLineItem, TerminalSpanItem};
+use crate::{
+    AppWindow, ChatBlockItem, ShortcutItem, TerminalLineItem, TerminalSpanItem, ToastItem,
+};
 
 use super::appearance::apply_appearance;
 use super::changes::{self as changes_ui, ChangesSnapshot, CommitOutcome, DiffView};
@@ -39,6 +41,7 @@ use super::features::{
 };
 use super::lifecycle::{self, LifecycleSnapshot};
 use super::notices::{NoticeEvent, NoticeState};
+use super::notifications::{NotificationQueue, ToastKind, send_native};
 use super::preview as preview_ui;
 use super::profiles::{
     self as profiles_ui, ProfileForm, ProfileSaved, SubprofileForm, SubprofileSaved, profile_items,
@@ -67,6 +70,7 @@ pub struct UiBridge {
     state: Arc<AppState>,
     window: Weak<AppWindow>,
     notices: Arc<Mutex<NoticeState>>,
+    toasts: Arc<Mutex<NotificationQueue>>,
     chat_stream: Arc<Mutex<Option<ChatStreamHandle>>>,
     terminals: Arc<Mutex<terminal_ui::TerminalManager>>,
     preview_probe_generation: Arc<AtomicU64>,
@@ -81,6 +85,7 @@ impl UiBridge {
             state: Arc::clone(runtime.state()),
             window: window.as_weak(),
             notices: Arc::new(Mutex::new(NoticeState::default())),
+            toasts: Arc::new(Mutex::new(NotificationQueue::default())),
             chat_stream: Arc::new(Mutex::new(None)),
             terminals: Arc::new(Mutex::new(terminal_ui::TerminalManager::new())),
             preview_probe_generation: Arc::new(AtomicU64::new(0)),
@@ -113,11 +118,26 @@ impl UiBridge {
         render_notice(&app, &state);
     }
 
+    /// Descarta un toast in-app por su id. Solo para el hilo de UI.
+    pub fn dismiss_toast(&self, id: i32) {
+        let Some(app) = self.window.upgrade() else {
+            return;
+        };
+        if id <= 0 {
+            return;
+        }
+        let mut queue = lock_toasts(&self.toasts);
+        queue.dismiss(id as u64);
+        render_toasts(&app, &queue);
+    }
+
     /// Crea un workspace adhoc en Tokio (fuera del hilo de Slint), refresca la
     /// lista desde el bootstrap y selecciona el nuevo.
     pub fn create_workspace(&self, name: String, folder: String) {
         let state = Arc::clone(&self.state);
         let notices = Arc::clone(&self.notices);
+        let toasts = Arc::clone(&self.toasts);
+        let notify_state = Arc::clone(&self.state);
         self.spawn(
             async move {
                 tokio::task::spawn_blocking(move || create_adhoc_workspace(&state, &name, &folder))
@@ -128,6 +148,14 @@ impl UiBridge {
                 apply_created_workspace_to_window(app, &created, &notices);
                 app.set_new_name("".into());
                 app.set_new_folder("".into());
+                push_toast(
+                    app,
+                    &toasts,
+                    state_notifications_enabled(&notify_state),
+                    ToastKind::Success,
+                    "Workspace",
+                    "Workspace creado correctamente.",
+                );
             },
         );
     }
@@ -136,6 +164,8 @@ impl UiBridge {
     pub fn create_repo_workspace(&self, name: String, repo_id: String, mode: String) {
         let state = Arc::clone(&self.state);
         let notices = Arc::clone(&self.notices);
+        let toasts = Arc::clone(&self.toasts);
+        let notify_state = Arc::clone(&self.state);
         self.spawn(
             async move {
                 tokio::task::spawn_blocking(move || {
@@ -148,6 +178,14 @@ impl UiBridge {
                 apply_created_workspace_to_window(app, &created, &notices);
                 app.set_new_name("".into());
                 app.set_new_folder("".into());
+                push_toast(
+                    app,
+                    &toasts,
+                    state_notifications_enabled(&notify_state),
+                    ToastKind::Success,
+                    "Workspace",
+                    "Workspace creado correctamente.",
+                );
             },
         );
     }
@@ -156,6 +194,8 @@ impl UiBridge {
     pub fn add_repo(&self, path: String) {
         let state = Arc::clone(&self.state);
         let notices = Arc::clone(&self.notices);
+        let toasts = Arc::clone(&self.toasts);
+        let notify_state = Arc::clone(&self.state);
         self.spawn(
             async move {
                 tokio::task::spawn_blocking(move || add_repo(&state, &path))
@@ -165,6 +205,14 @@ impl UiBridge {
             move |app, bootstrap| {
                 apply_bootstrap_to_window(app, &bootstrap, &notices);
                 app.set_repo_path("".into());
+                push_toast(
+                    app,
+                    &toasts,
+                    state_notifications_enabled(&notify_state),
+                    ToastKind::Success,
+                    "Repositorio",
+                    "Repositorio añadido.",
+                );
             },
         );
     }
@@ -173,6 +221,8 @@ impl UiBridge {
     pub fn remove_repo(&self, id: String) {
         let state = Arc::clone(&self.state);
         let notices = Arc::clone(&self.notices);
+        let toasts = Arc::clone(&self.toasts);
+        let notify_state = Arc::clone(&self.state);
         self.spawn(
             async move {
                 tokio::task::spawn_blocking(move || remove_repo(&state, &id))
@@ -181,6 +231,14 @@ impl UiBridge {
             },
             move |app, bootstrap| {
                 apply_bootstrap_to_window(app, &bootstrap, &notices);
+                push_toast(
+                    app,
+                    &toasts,
+                    state_notifications_enabled(&notify_state),
+                    ToastKind::Success,
+                    "Repositorio",
+                    "Repositorio quitado.",
+                );
             },
         );
     }
@@ -189,6 +247,8 @@ impl UiBridge {
     pub fn update_repo_profile(&self, id: String, profile_id: Option<String>) {
         let state = Arc::clone(&self.state);
         let notices = Arc::clone(&self.notices);
+        let toasts = Arc::clone(&self.toasts);
+        let notify_state = Arc::clone(&self.state);
         self.spawn(
             async move {
                 tokio::task::spawn_blocking(move || {
@@ -200,6 +260,14 @@ impl UiBridge {
             move |app, bootstrap| {
                 apply_bootstrap_to_window(app, &bootstrap, &notices);
                 app.set_repo_profile("".into());
+                push_toast(
+                    app,
+                    &toasts,
+                    state_notifications_enabled(&notify_state),
+                    ToastKind::Success,
+                    "Repositorio",
+                    "Perfil del repositorio actualizado.",
+                );
             },
         );
     }
@@ -211,6 +279,8 @@ impl UiBridge {
         }
         let state = Arc::clone(&self.state);
         let notices = Arc::clone(&self.notices);
+        let toasts = Arc::clone(&self.toasts);
+        let notify_state = Arc::clone(&self.state);
         let id_for_async = id.clone();
         self.spawn(
             async move {
@@ -224,8 +294,16 @@ impl UiBridge {
                 if selected_workspace_id(app).as_deref() == Some(id.as_str()) {
                     app.set_workspace_log(log.into());
                 }
-                if let Err(error) = result {
-                    show_action_error(app, &notices, error);
+                match result {
+                    Ok(()) => push_toast(
+                        app,
+                        &toasts,
+                        state_notifications_enabled(&notify_state),
+                        ToastKind::Success,
+                        "Workspace",
+                        "Workspace arrancado.",
+                    ),
+                    Err(error) => show_action_error(app, &notices, &toasts, &notify_state, error),
                 }
             },
         );
@@ -235,6 +313,8 @@ impl UiBridge {
     pub fn stop_workspace(&self, id: String) {
         let state = Arc::clone(&self.state);
         let notices = Arc::clone(&self.notices);
+        let toasts = Arc::clone(&self.toasts);
+        let notify_state = Arc::clone(&self.state);
         let id_for_async = id.clone();
         self.spawn(
             async move {
@@ -248,8 +328,16 @@ impl UiBridge {
                 if selected_workspace_id(app).as_deref() == Some(id.as_str()) {
                     app.set_workspace_log(log.into());
                 }
-                if let Err(error) = result {
-                    show_action_error(app, &notices, error);
+                match result {
+                    Ok(_) => push_toast(
+                        app,
+                        &toasts,
+                        state_notifications_enabled(&notify_state),
+                        ToastKind::Success,
+                        "Workspace",
+                        "Workspace parado.",
+                    ),
+                    Err(error) => show_action_error(app, &notices, &toasts, &notify_state, error),
                 }
             },
         );
@@ -277,18 +365,28 @@ impl UiBridge {
     /// banner común.
     pub fn import_session_file(&self, path: String) {
         let state = Arc::clone(&self.state);
+        let toasts = Arc::clone(&self.toasts);
+        let notify_state = Arc::clone(&self.state);
         self.spawn(
             async move {
                 tokio::task::spawn_blocking(move || read_session_path(&state, &path))
                     .await
                     .map_err(|err| format!("No se pudo importar el fichero de sesión: {err}"))?
             },
-            |app, imported| {
+            move |app, imported| {
                 let result = format!("Fichero importado desde {}", imported.path);
                 app.set_session_file_path(imported.path.into());
                 app.set_session_file_contents(imported.contents.into());
                 app.set_session_file_overwrite_pending(false);
-                app.set_session_file_result(result.into());
+                app.set_session_file_result(result.clone().into());
+                push_toast(
+                    app,
+                    &toasts,
+                    state_notifications_enabled(&notify_state),
+                    ToastKind::Success,
+                    "Archivo de sesión",
+                    &result,
+                );
             },
         );
     }
@@ -303,6 +401,8 @@ impl UiBridge {
         overwrite: bool,
     ) {
         let state = Arc::clone(&self.state);
+        let toasts = Arc::clone(&self.toasts);
+        let notify_state = Arc::clone(&self.state);
         self.spawn(
             async move {
                 tokio::task::spawn_blocking(move || {
@@ -311,11 +411,20 @@ impl UiBridge {
                 .await
                 .map_err(|err| format!("No se pudo exportar el fichero de sesión: {err}"))?
             },
-            |app, outcome| match outcome {
+            move |app, outcome| match outcome {
                 ExportOutcome::Saved(path) => {
-                    app.set_session_file_path(path.clone().into());
+                    let result = format!("Fichero exportado en {path}");
+                    app.set_session_file_path(path.into());
                     app.set_session_file_overwrite_pending(false);
-                    app.set_session_file_result(format!("Fichero exportado en {path}").into());
+                    app.set_session_file_result(result.clone().into());
+                    push_toast(
+                        app,
+                        &toasts,
+                        state_notifications_enabled(&notify_state),
+                        ToastKind::Success,
+                        "Archivo de sesión",
+                        &result,
+                    );
                 }
                 ExportOutcome::Exists(path) => {
                     app.set_session_file_path(path.clone().into());
@@ -435,6 +544,8 @@ impl UiBridge {
         diff_staged: bool,
     ) {
         let state = Arc::clone(&self.state);
+        let toasts = Arc::clone(&self.toasts);
+        let notify_state = Arc::clone(&self.state);
         self.spawn(
             async move {
                 tokio::task::spawn_blocking(move || {
@@ -472,8 +583,15 @@ impl UiBridge {
                     app.set_changes_commit_warning("".into());
                     app.set_changes_commit_message("".into());
                     let short: String = oid.chars().take(7).collect();
-                    app.set_changes_result(
-                        format!("Commit {short} creado: {}", message.trim()).into(),
+                    let result = format!("Commit {short} creado: {}", message.trim());
+                    app.set_changes_result(result.clone().into());
+                    push_toast(
+                        app,
+                        &toasts,
+                        state_notifications_enabled(&notify_state),
+                        ToastKind::Success,
+                        "Commit",
+                        &result,
                     );
                 }
             },
@@ -678,6 +796,8 @@ impl UiBridge {
     pub fn delete_contexts(&self, hashes: Vec<String>) {
         let state = Arc::clone(&self.state);
         let notices = Arc::clone(&self.notices);
+        let toasts = Arc::clone(&self.toasts);
+        let notify_state = Arc::clone(&self.state);
         self.spawn(
             async move {
                 let outcome = core_lifecycle::delete_contexts(&state, hashes).await?;
@@ -699,8 +819,16 @@ impl UiBridge {
             move |app, (contexts, snapshot, summary)| {
                 apply_lifecycle_to_window(app, &snapshot, &notices);
                 apply_contexts_to_window(app, &contexts);
-                app.set_contexts_result(summary.into());
+                app.set_contexts_result(summary.clone().into());
                 app.set_context_cleanup_confirm(false);
+                push_toast(
+                    app,
+                    &toasts,
+                    state_notifications_enabled(&notify_state),
+                    ToastKind::Success,
+                    "Contextos",
+                    &summary,
+                );
             },
         );
     }
@@ -830,14 +958,29 @@ impl UiBridge {
     /// Provisiona los worktrees de la feature seleccionada.
     pub fn provision_feature(&self, id: String) {
         let state = Arc::clone(&self.state);
+        let toasts = Arc::clone(&self.toasts);
+        let notify_state = Arc::clone(&self.state);
         self.spawn(
             async move {
                 tokio::task::spawn_blocking(move || features_ui::provision(&state, &id))
                     .await
                     .map_err(|err| format!("No se pudo provisionar la feature: {err}"))?
             },
-            |app, result| {
+            move |app, result| {
                 apply_features_snapshot(app, &result.snapshot);
+                let kind = if result.blocked {
+                    ToastKind::Error
+                } else {
+                    ToastKind::Success
+                };
+                push_toast(
+                    app,
+                    &toasts,
+                    state_notifications_enabled(&notify_state),
+                    kind,
+                    "Feature",
+                    &result.summary,
+                );
                 set_feature_result(app, result.summary, result.blocked);
             },
         );
@@ -868,9 +1011,11 @@ impl UiBridge {
     /// Borra la feature tras la confirmación (con `force_dirty` si procede).
     pub fn delete_feature(&self, id: String, force_dirty: bool) {
         let state = Arc::clone(&self.state);
+        let toasts = Arc::clone(&self.toasts);
+        let notify_state = Arc::clone(&self.state);
         self.spawn(
             async move { features_ui::delete_feature(&state, &id, force_dirty).await },
-            |app, result| {
+            move |app, result| {
                 apply_features_snapshot(app, &result.snapshot);
                 app.set_feature_delete_preview_visible(false);
                 app.set_feature_force_dirty(false);
@@ -878,7 +1023,20 @@ impl UiBridge {
                 app.set_feature_delete_entries(ModelRc::from(Rc::new(VecModel::from(
                     Vec::<crate::FeatureDeleteEntryItem>::new(),
                 ))));
-                set_feature_result(app, result.message, !result.deleted);
+                let kind = if result.deleted {
+                    ToastKind::Success
+                } else {
+                    ToastKind::Error
+                };
+                set_feature_result(app, result.message.clone(), !result.deleted);
+                push_toast(
+                    app,
+                    &toasts,
+                    state_notifications_enabled(&notify_state),
+                    kind,
+                    "Feature",
+                    &result.message,
+                );
             },
         );
     }
@@ -897,6 +1055,8 @@ impl UiBridge {
         let handle = self.handle.clone();
         let window = self.window.clone();
         let notices = Arc::clone(&self.notices);
+        let toasts = Arc::clone(&self.toasts);
+        let notify_state = Arc::clone(&self.state);
         let chat_stream = Arc::clone(&self.chat_stream);
         let workspace_for_stream = workspace_id.clone();
         self.spawn(
@@ -914,8 +1074,10 @@ impl UiBridge {
                     ensure_chat_stream(
                         handle,
                         state_for_stream,
+                        notify_state,
                         window,
                         notices,
+                        toasts,
                         chat_stream,
                         workspace_for_stream.clone(),
                         session_id,
@@ -933,6 +1095,8 @@ impl UiBridge {
         let handle = self.handle.clone();
         let window = self.window.clone();
         let notices = Arc::clone(&self.notices);
+        let toasts = Arc::clone(&self.toasts);
+        let notify_state = Arc::clone(&self.state);
         let chat_stream = Arc::clone(&self.chat_stream);
         let workspace_for_stream = workspace_id.clone();
         self.spawn(
@@ -949,8 +1113,10 @@ impl UiBridge {
                         ensure_chat_stream(
                             handle,
                             state_for_stream,
+                            notify_state,
                             window,
                             notices,
+                            toasts,
                             chat_stream,
                             workspace_for_stream.clone(),
                             session_id,
@@ -968,6 +1134,8 @@ impl UiBridge {
         let handle = self.handle.clone();
         let window = self.window.clone();
         let notices = Arc::clone(&self.notices);
+        let toasts = Arc::clone(&self.toasts);
+        let notify_state = Arc::clone(&self.state);
         let chat_stream = Arc::clone(&self.chat_stream);
         let workspace_for_stream = workspace_id.clone();
         let session_for_stream = session_id.clone();
@@ -986,8 +1154,10 @@ impl UiBridge {
                     ensure_chat_stream(
                         handle,
                         state_for_stream,
+                        notify_state,
                         window,
                         notices,
+                        toasts,
                         chat_stream,
                         workspace_for_stream,
                         session_for_stream,
@@ -1092,6 +1262,8 @@ impl UiBridge {
     pub fn save_settings(&self, form: SettingsForm) {
         let state = Arc::clone(&self.state);
         let notices = Arc::clone(&self.notices);
+        let toasts = Arc::clone(&self.toasts);
+        let notify_state = Arc::clone(&self.state);
         self.spawn(
             async move {
                 tokio::task::spawn_blocking(move || save_settings(&state, &form))
@@ -1102,6 +1274,14 @@ impl UiBridge {
                 apply_settings_form(app, &saved.form);
                 apply_bootstrap_to_window(app, &saved.bootstrap, &notices);
                 app.set_settings_visible(false);
+                push_toast(
+                    app,
+                    &toasts,
+                    state_notifications_enabled(&notify_state),
+                    ToastKind::Success,
+                    "Ajustes",
+                    "Ajustes guardados.",
+                );
             },
         );
     }
@@ -1111,13 +1291,25 @@ impl UiBridge {
     pub fn save_profile(&self, form: ProfileForm) {
         let state = Arc::clone(&self.state);
         let notices = Arc::clone(&self.notices);
+        let toasts = Arc::clone(&self.toasts);
+        let notify_state = Arc::clone(&self.state);
         self.spawn(
             async move {
                 tokio::task::spawn_blocking(move || profiles_ui::save_profile(&state, &form))
                     .await
                     .map_err(|err| format!("No se pudo guardar el perfil: {err}"))?
             },
-            move |app, saved| apply_saved_profile(app, &saved, &notices),
+            move |app, saved| {
+                apply_saved_profile(app, &saved, &notices);
+                push_toast(
+                    app,
+                    &toasts,
+                    state_notifications_enabled(&notify_state),
+                    ToastKind::Success,
+                    "Perfil",
+                    "Perfil guardado.",
+                );
+            },
         );
     }
 
@@ -1125,6 +1317,8 @@ impl UiBridge {
     pub fn duplicate_profile(&self, source_id: String, form: ProfileForm) {
         let state = Arc::clone(&self.state);
         let notices = Arc::clone(&self.notices);
+        let toasts = Arc::clone(&self.toasts);
+        let notify_state = Arc::clone(&self.state);
         self.spawn(
             async move {
                 tokio::task::spawn_blocking(move || {
@@ -1133,7 +1327,17 @@ impl UiBridge {
                 .await
                 .map_err(|err| format!("No se pudo duplicar el perfil: {err}"))?
             },
-            move |app, saved| apply_saved_profile(app, &saved, &notices),
+            move |app, saved| {
+                apply_saved_profile(app, &saved, &notices);
+                push_toast(
+                    app,
+                    &toasts,
+                    state_notifications_enabled(&notify_state),
+                    ToastKind::Success,
+                    "Perfil",
+                    "Perfil duplicado.",
+                );
+            },
         );
     }
 
@@ -1141,6 +1345,8 @@ impl UiBridge {
     pub fn delete_profile(&self, id: String) {
         let state = Arc::clone(&self.state);
         let notices = Arc::clone(&self.notices);
+        let toasts = Arc::clone(&self.toasts);
+        let notify_state = Arc::clone(&self.state);
         self.spawn(
             async move {
                 tokio::task::spawn_blocking(move || profiles_ui::delete_profile(&state, &id))
@@ -1150,6 +1356,14 @@ impl UiBridge {
             move |app, bootstrap| {
                 apply_bootstrap_to_window(app, &bootstrap, &notices);
                 sync_profile_form(app);
+                push_toast(
+                    app,
+                    &toasts,
+                    state_notifications_enabled(&notify_state),
+                    ToastKind::Success,
+                    "Perfil",
+                    "Perfil borrado.",
+                );
             },
         );
     }
@@ -1158,13 +1372,25 @@ impl UiBridge {
     pub fn save_subprofile(&self, form: SubprofileForm) {
         let state = Arc::clone(&self.state);
         let notices = Arc::clone(&self.notices);
+        let toasts = Arc::clone(&self.toasts);
+        let notify_state = Arc::clone(&self.state);
         self.spawn(
             async move {
                 tokio::task::spawn_blocking(move || profiles_ui::save_subprofile(&state, &form))
                     .await
                     .map_err(|err| format!("No se pudo guardar el subperfil: {err}"))?
             },
-            move |app, saved| apply_saved_subprofile(app, &saved, &notices),
+            move |app, saved| {
+                apply_saved_subprofile(app, &saved, &notices);
+                push_toast(
+                    app,
+                    &toasts,
+                    state_notifications_enabled(&notify_state),
+                    ToastKind::Success,
+                    "Subperfil",
+                    "Subperfil guardado.",
+                );
+            },
         );
     }
 
@@ -1172,6 +1398,8 @@ impl UiBridge {
     pub fn delete_subprofile(&self, id: String) {
         let state = Arc::clone(&self.state);
         let notices = Arc::clone(&self.notices);
+        let toasts = Arc::clone(&self.toasts);
+        let notify_state = Arc::clone(&self.state);
         self.spawn(
             async move {
                 tokio::task::spawn_blocking(move || profiles_ui::delete_subprofile(&state, &id))
@@ -1181,6 +1409,14 @@ impl UiBridge {
             move |app, bootstrap| {
                 apply_bootstrap_to_window(app, &bootstrap, &notices);
                 sync_subprofile_form(app);
+                push_toast(
+                    app,
+                    &toasts,
+                    state_notifications_enabled(&notify_state),
+                    ToastKind::Success,
+                    "Subperfil",
+                    "Subperfil borrado.",
+                );
             },
         );
     }
@@ -1420,6 +1656,8 @@ impl UiBridge {
     ) {
         let state = Arc::clone(&self.state);
         let notices = Arc::clone(&self.notices);
+        let toasts = Arc::clone(&self.toasts);
+        let notify_state = Arc::clone(&self.state);
         self.spawn(
             async move {
                 tokio::task::spawn_blocking(move || {
@@ -1429,9 +1667,19 @@ impl UiBridge {
                 .map_err(|err| format!("No se pudo guardar AGENTS.md: {err}"))?
             },
             move |app, ()| {
-                let mut state = lock_notices(&notices);
-                state.apply(NoticeEvent::Dismiss);
-                render_notice(app, &state);
+                {
+                    let mut state = lock_notices(&notices);
+                    state.apply(NoticeEvent::Dismiss);
+                    render_notice(app, &state);
+                }
+                push_toast(
+                    app,
+                    &toasts,
+                    state_notifications_enabled(&notify_state),
+                    ToastKind::Success,
+                    "AGENTS.md",
+                    "AGENTS.md guardado.",
+                );
             },
         );
     }
@@ -1776,6 +2024,8 @@ impl UiBridge {
     {
         let weak = self.window.clone();
         let notices = Arc::clone(&self.notices);
+        let toasts = Arc::clone(&self.toasts);
+        let state = Arc::clone(&self.state);
         self.handle.spawn(async move {
             let outcome = action.await;
             let _ = slint::invoke_from_event_loop(move || {
@@ -1785,9 +2035,18 @@ impl UiBridge {
                 match outcome {
                     Ok(value) => on_ok(&app, value),
                     Err(error) => {
-                        let mut state = lock_notices(&notices);
-                        state.apply(NoticeEvent::ActionFailed(error));
-                        render_notice(&app, &state);
+                        let mut notice_state = lock_notices(&notices);
+                        notice_state.apply(NoticeEvent::ActionFailed(error.clone()));
+                        render_notice(&app, &notice_state);
+                        drop(notice_state);
+                        push_toast(
+                            &app,
+                            &toasts,
+                            state_notifications_enabled(&state),
+                            ToastKind::Error,
+                            "Error",
+                            &error,
+                        );
                     }
                 }
             });
@@ -1984,8 +2243,10 @@ fn stop_chat_stream_handle(chat_stream: &Mutex<Option<ChatStreamHandle>>) {
 fn ensure_chat_stream(
     handle: tokio::runtime::Handle,
     state: Arc<AppState>,
+    notify_state: Arc<AppState>,
     window: Weak<AppWindow>,
     notices: Arc<Mutex<NoticeState>>,
+    toasts: Arc<Mutex<NotificationQueue>>,
     chat_stream: Arc<Mutex<Option<ChatStreamHandle>>>,
     workspace_id: String,
     session_id: String,
@@ -2015,8 +2276,10 @@ fn ensure_chat_stream(
         run_chat_stream(
             id,
             state,
+            notify_state,
             window,
             notices,
+            toasts,
             chat_stream,
             workspace_id,
             session_id,
@@ -2072,6 +2335,8 @@ fn send_chat_snapshot(
 fn send_chat_banner(
     window: Weak<AppWindow>,
     notices: Arc<Mutex<NoticeState>>,
+    toasts: Arc<Mutex<NotificationQueue>>,
+    notify_state: Arc<AppState>,
     workspace_id: &str,
     message: String,
 ) {
@@ -2083,7 +2348,40 @@ fn send_chat_banner(
         if selected_workspace_id(&app).as_deref() != Some(workspace_id.as_str()) {
             return;
         }
-        show_action_error(&app, &notices, message);
+        show_action_error(&app, &notices, &toasts, &notify_state, message);
+    });
+}
+
+fn send_chat_notice(
+    window: Weak<AppWindow>,
+    toasts: Arc<Mutex<NotificationQueue>>,
+    notify_state: Arc<AppState>,
+    workspace_id: &str,
+    kind: ToastKind,
+    title: &str,
+    message: String,
+) {
+    let workspace_id = workspace_id.to_string();
+    let title = title.to_string();
+    let _ = slint::invoke_from_event_loop(move || {
+        let Some(app) = window.upgrade() else {
+            return;
+        };
+        let workspace_name = app
+            .get_workspaces()
+            .iter()
+            .find(|item| item.id.as_str() == workspace_id.as_str())
+            .map(|item| item.name.to_string())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| workspace_id.chars().take(6).collect());
+        push_toast(
+            &app,
+            &toasts,
+            state_notifications_enabled(&notify_state),
+            kind,
+            &format!("{title} · {workspace_name}"),
+            &message,
+        );
     });
 }
 
@@ -2091,8 +2389,10 @@ fn send_chat_banner(
 async fn run_chat_stream(
     id: u64,
     state: Arc<AppState>,
+    notify_state: Arc<AppState>,
     window: Weak<AppWindow>,
     notices: Arc<Mutex<NoticeState>>,
+    toasts: Arc<Mutex<NotificationQueue>>,
     chat_stream: Arc<Mutex<Option<ChatStreamHandle>>>,
     workspace_id: String,
     session_id: String,
@@ -2108,7 +2408,14 @@ async fn run_chat_stream(
             Ok(Some(stream)) => stream,
             Ok(None) => break,
             Err(error) => {
-                send_chat_banner(window.clone(), notices.clone(), &workspace_id, error);
+                send_chat_banner(
+                    window.clone(),
+                    notices.clone(),
+                    toasts.clone(),
+                    notify_state.clone(),
+                    &workspace_id,
+                    error,
+                );
                 break;
             }
         };
@@ -2124,7 +2431,14 @@ async fn run_chat_stream(
                     Ok(Some(event)) => event,
                     Ok(None) => break,
                     Err(error) => {
-                        send_chat_banner(window.clone(), notices.clone(), &workspace_id, error);
+                        send_chat_banner(
+                            window.clone(),
+                            notices.clone(),
+                            toasts.clone(),
+                            notify_state.clone(),
+                            &workspace_id,
+                            error,
+                        );
                         break 'connection;
                     }
                 },
@@ -2137,7 +2451,14 @@ async fn run_chat_stream(
                 if let Some(error) = stream_state.error.clone() {
                     if last_banner_error.as_deref() != Some(error.as_str()) {
                         last_banner_error = Some(error.clone());
-                        send_chat_banner(window.clone(), notices.clone(), &workspace_id, error);
+                        send_chat_banner(
+                            window.clone(),
+                            notices.clone(),
+                            toasts.clone(),
+                            notify_state.clone(),
+                            &workspace_id,
+                            error,
+                        );
                     }
                 } else {
                     last_banner_error = None;
@@ -2150,6 +2471,39 @@ async fn run_chat_stream(
                     blocks,
                     stream_state.busy,
                 );
+            }
+            match event.kind.as_str() {
+                "session.idle" | "session.execution.succeeded" => send_chat_notice(
+                    window.clone(),
+                    toasts.clone(),
+                    notify_state.clone(),
+                    &workspace_id,
+                    ToastKind::Success,
+                    "Chat",
+                    "Turno terminado.".into(),
+                ),
+                "session.execution.failed" => send_chat_notice(
+                    window.clone(),
+                    toasts.clone(),
+                    notify_state.clone(),
+                    &workspace_id,
+                    ToastKind::Error,
+                    "Chat",
+                    stream_state
+                        .error
+                        .clone()
+                        .unwrap_or_else(|| "El turno falló.".into()),
+                ),
+                "session.execution.interrupted" => send_chat_notice(
+                    window.clone(),
+                    toasts.clone(),
+                    notify_state.clone(),
+                    &workspace_id,
+                    ToastKind::Info,
+                    "Chat",
+                    "Turno interrumpido.".into(),
+                ),
+                _ => {}
             }
             let needs_details = matches!(
                 event.kind.as_str(),
@@ -2169,7 +2523,14 @@ async fn run_chat_stream(
                         send_chat_snapshot(window.clone(), &workspace_id, snapshot);
                     }
                     Err(error) => {
-                        send_chat_banner(window.clone(), notices.clone(), &workspace_id, error);
+                        send_chat_banner(
+                            window.clone(),
+                            notices.clone(),
+                            toasts.clone(),
+                            notify_state.clone(),
+                            &workspace_id,
+                            error,
+                        );
                     }
                 }
             } else if event_touches_session_list(&event.kind) {
@@ -2345,6 +2706,7 @@ fn apply_settings_form(app: &AppWindow, form: &SettingsForm) {
     app.set_settings_ui_weight(form.ui_weight.clone().into());
     app.set_settings_terminal_size(form.terminal_size.clone().into());
     app.set_settings_code_size(form.code_size.clone().into());
+    app.set_settings_notifications(form.notifications);
 }
 
 /// Id de la feature seleccionada o en edición en la ventana.
@@ -2578,10 +2940,25 @@ fn sync_subprofile_form(app: &AppWindow) {
     apply_subprofile_form(app, &form);
 }
 
-fn show_action_error(app: &AppWindow, notices: &Mutex<NoticeState>, message: String) {
+fn show_action_error(
+    app: &AppWindow,
+    notices: &Mutex<NoticeState>,
+    toasts: &Mutex<NotificationQueue>,
+    notify_state: &AppState,
+    message: String,
+) {
     let mut state = lock_notices(notices);
-    state.apply(NoticeEvent::ActionFailed(message));
+    state.apply(NoticeEvent::ActionFailed(message.clone()));
     render_notice(app, &state);
+    drop(state);
+    push_toast(
+        app,
+        toasts,
+        state_notifications_enabled(notify_state),
+        ToastKind::Error,
+        "Error",
+        &message,
+    );
 }
 
 fn render_notice(app: &AppWindow, state: &NoticeState) {
@@ -2594,4 +2971,59 @@ fn lock_notices(notices: &Mutex<NoticeState>) -> MutexGuard<'_, NoticeState> {
     notices
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn lock_toasts(toasts: &Mutex<NotificationQueue>) -> MutexGuard<'_, NotificationQueue> {
+    toasts
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn state_notifications_enabled(state: &AppState) -> bool {
+    state
+        .settings
+        .lock()
+        .map(|settings| settings.notifications)
+        .unwrap_or(false)
+}
+
+/// Encola un toast persistente, lo pinta y, si la preferencia está activa,
+/// intenta además una notificación nativa sin bloquear el hilo de UI.
+fn push_toast(
+    app: &AppWindow,
+    toasts: &Mutex<NotificationQueue>,
+    native_enabled: bool,
+    kind: ToastKind,
+    title: &str,
+    message: &str,
+) {
+    let toast = {
+        let mut queue = lock_toasts(toasts);
+        let toast = queue.push(kind, title, message);
+        render_toasts(app, &queue);
+        toast
+    };
+    if native_enabled {
+        let title = toast.title.clone();
+        let message = toast.message.clone();
+        std::thread::spawn(move || {
+            if let Err(error) = send_native(&title, &message) {
+                eprintln!("[opentemplates] notificación nativa no disponible: {error}");
+            }
+        });
+    }
+}
+
+fn render_toasts(app: &AppWindow, queue: &NotificationQueue) {
+    let items: Vec<ToastItem> = queue
+        .toasts()
+        .iter()
+        .map(|toast| ToastItem {
+            id: toast.id as i32,
+            kind: toast.kind.as_str().into(),
+            title: toast.title.as_str().into(),
+            message: toast.message.as_str().into(),
+        })
+        .collect();
+    app.set_toasts(ModelRc::from(Rc::new(VecModel::from(items))));
 }

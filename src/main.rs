@@ -6,6 +6,7 @@ use opentemplates_ui::app::bridge::{
 };
 use opentemplates_ui::app::delegations::DelegationForm;
 use opentemplates_ui::app::features::FeatureForm;
+use opentemplates_ui::app::overlays::{self, OverlayContext};
 use opentemplates_ui::app::palette::{self as palette_ui, PaletteState};
 use opentemplates_ui::app::preview as preview_ui;
 use opentemplates_ui::app::profiles::{ProfileForm, SubprofileForm};
@@ -269,6 +270,129 @@ fn main() -> Result<(), slint::PlatformError> {
             app.set_notice_visible(false);
             app.set_notice_text("".into());
             app.set_notice_is_error(false);
+        }
+    });
+
+    let dismiss_toast_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_dismiss_toast(move |id| {
+        if let Some(bridge) = &dismiss_toast_bridge {
+            bridge.dismiss_toast(id);
+        } else if let Some(app) = weak.upgrade() {
+            app.set_toasts(ModelRc::from(Rc::new(VecModel::from(
+                Vec::<opentemplates_ui::ToastItem>::new(),
+            ))));
+        }
+    });
+
+    let weak = app.as_weak();
+    app.on_request_overlay(move |action| {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let action = action.as_str();
+        let context = match action {
+            overlays::DELETE_CONTEXTS => OverlayContext {
+                count: app.get_context_candidates().row_count(),
+                ..OverlayContext::default()
+            },
+            overlays::REMOVE_REPO => OverlayContext {
+                name: selected_repo_name(&app),
+                ..OverlayContext::default()
+            },
+            overlays::DELETE_PROFILE => OverlayContext {
+                name: app.get_profile_name().to_string(),
+                ..OverlayContext::default()
+            },
+            overlays::DELETE_SUBPROFILE => OverlayContext {
+                name: app.get_subprofile_name().to_string(),
+                ..OverlayContext::default()
+            },
+            overlays::OVERWRITE_SESSION_FILE => OverlayContext {
+                path: app.get_session_file_path().to_string(),
+                ..OverlayContext::default()
+            },
+            overlays::COMMIT_CHANGES => OverlayContext {
+                warning: app.get_changes_commit_warning().to_string(),
+                ..OverlayContext::default()
+            },
+            overlays::DELETE_FEATURE => OverlayContext {
+                name: app.get_feature_name().to_string(),
+                warning: app.get_feature_delete_warning().to_string(),
+                ..OverlayContext::default()
+            },
+            overlays::RACE_ACTION => OverlayContext {
+                custom_title: app.get_race_confirm_title().to_string(),
+                custom_message: app.get_race_confirm_text().to_string(),
+                danger: app.get_race_confirm_action() == "discard",
+                ..OverlayContext::default()
+            },
+            _ => OverlayContext::default(),
+        };
+        let Some(spec) = overlays::overlay_for(action, &context) else {
+            return;
+        };
+        app.set_overlay_action(spec.action.into());
+        app.set_overlay_title(spec.title.into());
+        app.set_overlay_message(spec.message.into());
+        app.set_overlay_confirm_label(spec.confirm_label.into());
+        app.set_overlay_cancel_label(spec.cancel_label.into());
+        app.set_overlay_danger(spec.danger);
+        app.set_overlay_shows_feature_detail(spec.shows_feature_detail);
+        app.set_overlay_visible(true);
+    });
+
+    let weak = app.as_weak();
+    app.on_overlay_cancel(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let action = app.get_overlay_action().to_string();
+        app.set_overlay_visible(false);
+        app.set_overlay_action("".into());
+        match action.as_str() {
+            overlays::OVERWRITE_SESSION_FILE => app.invoke_cancel_overwrite_session_file(),
+            overlays::COMMIT_CHANGES => app.invoke_cancel_commit_confirm(),
+            overlays::DELETE_FEATURE => app.invoke_cancel_feature_delete(),
+            overlays::RACE_ACTION => app.invoke_cancel_race_action(),
+            overlays::DELETE_CONTEXTS => app.set_context_cleanup_confirm(false),
+            _ => {}
+        }
+    });
+
+    let weak = app.as_weak();
+    app.on_overlay_confirm(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let action = app.get_overlay_action().to_string();
+        app.set_overlay_visible(false);
+        app.set_overlay_action("".into());
+        match action.as_str() {
+            overlays::DELETE_CONTEXTS => {
+                app.set_context_cleanup_confirm(false);
+                app.invoke_delete_contexts();
+            }
+            overlays::OVERWRITE_SESSION_FILE => {
+                app.set_session_file_overwrite_pending(false);
+                app.invoke_confirm_overwrite_session_file();
+            }
+            overlays::COMMIT_CHANGES => {
+                app.set_changes_commit_confirm(false);
+                app.invoke_confirm_commit_changes();
+            }
+            overlays::DELETE_FEATURE => {
+                app.set_feature_delete_preview_visible(false);
+                app.invoke_confirm_feature_delete();
+            }
+            overlays::RACE_ACTION => {
+                app.set_race_confirm_visible(false);
+                app.invoke_confirm_race_action();
+            }
+            overlays::REMOVE_REPO => app.invoke_remove_repo(),
+            overlays::DELETE_PROFILE => app.invoke_delete_profile(),
+            overlays::DELETE_SUBPROFILE => app.invoke_delete_subprofile(),
+            _ => {}
         }
     });
 
@@ -1987,6 +2111,12 @@ fn main() -> Result<(), slint::PlatformError> {
             return false;
         };
         let key = palette_ui::key_from_event_text(text.as_str());
+        if app.get_overlay_visible() {
+            if key == "Escape" {
+                app.invoke_overlay_cancel();
+            }
+            return true;
+        }
         if app.get_palette_visible() {
             if (control || meta) && key.eq_ignore_ascii_case("k") {
                 close_palette(&app, &key_palette_state);
@@ -2006,6 +2136,10 @@ fn main() -> Result<(), slint::PlatformError> {
                 return true;
             }
             return false;
+        }
+        if key == "Escape" && app.get_settings_visible() {
+            app.invoke_close_settings();
+            return true;
         }
 
         let event = palette_ui::shortcut_event(text.as_str(), control, meta, shift, alt);
@@ -2068,6 +2202,7 @@ fn settings_form_from_window(app: &AppWindow) -> SettingsForm {
         ui_weight: app.get_settings_ui_weight().to_string(),
         terminal_size: app.get_settings_terminal_size().to_string(),
         code_size: app.get_settings_code_size().to_string(),
+        notifications: app.get_settings_notifications(),
     }
 }
 
@@ -2249,7 +2384,10 @@ fn dispatch_palette_delegate(app: &AppWindow, id: &str) -> bool {
             true
         }
         "panel.close" => {
-            if app.get_palette_visible() {
+            if app.get_overlay_visible() {
+                app.invoke_overlay_cancel();
+                true
+            } else if app.get_palette_visible() {
                 app.invoke_close_palette();
                 true
             } else if app.get_settings_visible() {
@@ -2365,6 +2503,21 @@ fn selected_subprofile_id(app: &AppWindow) -> Option<String> {
         .row_data(index as usize)
         .map(|subprofile| subprofile.id.to_string())
         .filter(|id| !id.is_empty())
+}
+
+fn selected_repo_name(app: &AppWindow) -> String {
+    let Some(id) = selected_repo_id(app) else {
+        return String::new();
+    };
+    let repos = app.get_repos();
+    for index in 0..repos.row_count() {
+        if let Some(repo) = repos.row_data(index)
+            && repo.id.as_str() == id.as_str()
+        {
+            return repo.name.to_string();
+        }
+    }
+    String::new()
 }
 
 fn selected_repo_id(app: &AppWindow) -> Option<String> {

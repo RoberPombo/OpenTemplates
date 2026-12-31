@@ -11,6 +11,8 @@ pub mod delegations;
 pub mod features;
 pub mod lifecycle;
 pub mod notices;
+pub mod notifications;
+pub mod overlays;
 pub mod palette;
 pub mod preview;
 pub mod profiles;

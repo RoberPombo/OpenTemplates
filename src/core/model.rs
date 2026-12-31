@@ -382,6 +382,9 @@ pub struct AppSettings {
     /// Overrides de atajos persistidos como JSON.
     #[serde(default)]
     pub shortcuts: Option<String>,
+    /// Activa avisos nativos del escritorio al terminar tareas o fallar.
+    #[serde(default)]
+    pub notifications: bool,
 }
 
 fn default_suspend_inactive() -> bool {
@@ -404,6 +407,7 @@ impl Default for AppSettings {
             accent: None,
             typography: None,
             shortcuts: None,
+            notifications: false,
         }
     }
 }
