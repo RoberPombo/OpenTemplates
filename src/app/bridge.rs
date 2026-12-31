@@ -9,14 +9,15 @@ use std::future::Future;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use slint::{ComponentHandle, ModelRc, VecModel, Weak};
+use slint::{ComponentHandle, Model as _, ModelRc, VecModel, Weak};
 
 use crate::AppWindow;
-use crate::core::commands::library;
+use crate::core::commands::lifecycle as core_lifecycle;
 use crate::core::model::Bootstrap;
 use crate::core::state::AppState;
 
 use super::create::{CreatedWorkspace, create_adhoc_workspace, create_repo_workspace};
+use super::lifecycle::{self, LifecycleSnapshot};
 use super::notices::{NoticeEvent, NoticeState};
 use super::repos::{add_repo, remove_repo, update_repo_profile};
 use super::runtime::AppRuntime;
@@ -41,6 +42,9 @@ impl UiBridge {
             notices: Arc::new(Mutex::new(NoticeState::default())),
         };
         bridge.apply_bootstrap(runtime.bootstrap());
+        if let Some(id) = selected_workspace_id(window) {
+            bridge.load_log(id);
+        }
         bridge
     }
 
@@ -154,19 +158,100 @@ impl UiBridge {
         );
     }
 
-    /// Relanza el bootstrap en Tokio (fuera del hilo de Slint) y actualiza la
-    /// lista de workspaces y los avisos cuando termina.
+    /// Arranca el workspace seleccionado y refresca lista, estado y log.
+    pub fn start_workspace(&self, id: String) {
+        if let Some(app) = self.window.upgrade() {
+            mark_workspace_starting(&app, &id);
+        }
+        let state = Arc::clone(&self.state);
+        let notices = Arc::clone(&self.notices);
+        let id_for_async = id.clone();
+        self.spawn(
+            async move {
+                let result = core_lifecycle::start_workspace(&state, id_for_async.clone()).await;
+                let snapshot = lifecycle::refresh_snapshot(&state)?;
+                let log = lifecycle::log_lines(&state, &id_for_async);
+                Ok((result.map(|_| ()), snapshot, log))
+            },
+            move |app, (result, snapshot, log)| {
+                apply_lifecycle_to_window(app, &snapshot, &notices);
+                if selected_workspace_id(app).as_deref() == Some(id.as_str()) {
+                    app.set_workspace_log(log.into());
+                }
+                if let Err(error) = result {
+                    show_action_error(app, &notices, error);
+                }
+            },
+        );
+    }
+
+    /// Para el workspace seleccionado y refresca lista, estado y log.
+    pub fn stop_workspace(&self, id: String) {
+        let state = Arc::clone(&self.state);
+        let notices = Arc::clone(&self.notices);
+        let id_for_async = id.clone();
+        self.spawn(
+            async move {
+                let result = core_lifecycle::stop_workspace(&state, id_for_async.clone()).await;
+                let snapshot = lifecycle::refresh_snapshot(&state)?;
+                let log = lifecycle::log_lines(&state, &id_for_async);
+                Ok((result, snapshot, log))
+            },
+            move |app, (result, snapshot, log)| {
+                apply_lifecycle_to_window(app, &snapshot, &notices);
+                if selected_workspace_id(app).as_deref() == Some(id.as_str()) {
+                    app.set_workspace_log(log.into());
+                }
+                if let Err(error) = result {
+                    show_action_error(app, &notices, error);
+                }
+            },
+        );
+    }
+
+    /// Carga el log del workspace indicado si sigue seleccionado al terminar.
+    pub fn load_log(&self, id: String) {
+        let state = Arc::clone(&self.state);
+        let id_for_async = id.clone();
+        self.spawn(
+            async move {
+                let log = lifecycle::log_lines(&state, &id_for_async);
+                Ok((id_for_async, log))
+            },
+            move |app, (id, log)| {
+                if selected_workspace_id(app).as_deref() == Some(id.as_str()) {
+                    app.set_workspace_log(log.into());
+                }
+            },
+        );
+    }
+
+    /// Relanza el bootstrap y el estado de ciclo de vida en Tokio (fuera del
+    /// hilo de Slint) y actualiza lista, estado, log y avisos.
     pub fn refresh(&self) {
         let state = Arc::clone(&self.state);
         let notices = Arc::clone(&self.notices);
+        let selected = self
+            .window
+            .upgrade()
+            .and_then(|app| selected_workspace_id(&app));
+        let selected_for_async = selected.clone();
         self.spawn(
             async move {
-                tokio::task::spawn_blocking(move || library::bootstrap(&state))
-                    .await
-                    .map_err(|err| format!("No se pudo actualizar el estado: {err}"))
+                let snapshot = lifecycle::refresh_snapshot(&state)?;
+                let log = selected_for_async.map(|id| {
+                    let log = lifecycle::log_lines(&state, &id);
+                    (id, log)
+                });
+                Ok((snapshot, log))
             },
-            move |app, bootstrap| {
-                apply_bootstrap_to_window(app, &bootstrap, &notices);
+            move |app, (snapshot, log)| {
+                apply_lifecycle_to_window(app, &snapshot, &notices);
+                if let Some((id, log)) = log
+                    && selected_workspace_id(app).as_deref() == Some(id.as_str())
+                {
+                    app.set_workspace_log(log.into());
+                }
             },
         );
     }
@@ -223,6 +308,66 @@ fn apply_bootstrap_to_window(app: &AppWindow, bootstrap: &Bootstrap, notices: &M
     );
 }
 
+fn apply_lifecycle_to_window(
+    app: &AppWindow,
+    snapshot: &LifecycleSnapshot,
+    notices: &Mutex<NoticeState>,
+) {
+    let items = snapshot.workspace_items();
+    let selected = resolve_selection(app.get_selected_index(), items.len());
+    let repos = repo_items(&snapshot.bootstrap);
+    let selected_repo = resolve_selection(app.get_selected_repo_index(), repos.len());
+    apply_state_to_window(
+        app,
+        &snapshot.bootstrap,
+        items,
+        selected,
+        repos,
+        selected_repo,
+        notices,
+    );
+}
+
+/// Id del workspace seleccionado en la lista de Slint.
+pub fn selected_workspace_id(app: &AppWindow) -> Option<String> {
+    let index = app.get_selected_index();
+    if index < 0 {
+        return None;
+    }
+    app.get_workspaces()
+        .row_data(index as usize)
+        .map(|workspace| workspace.id.to_string())
+        .filter(|id| !id.is_empty())
+}
+
+/// Marca el workspace como «arrancando» mientras la acción está en curso.
+fn mark_workspace_starting(app: &AppWindow, id: &str) {
+    let model = app.get_workspaces();
+    let count = model.row_count();
+    let mut items = Vec::with_capacity(count);
+    let mut changed = false;
+    for index in 0..count {
+        let Some(mut item) = model.row_data(index) else {
+            continue;
+        };
+        if item.id == id && item.state != "arrancando" {
+            item.state = "arrancando".into();
+            item.active = false;
+            let detail = item.detail.to_string();
+            let mut segments: Vec<String> = detail.split(" · ").map(str::to_string).collect();
+            if let Some(last) = segments.last_mut() {
+                *last = "arrancando".to_string();
+            }
+            item.detail = segments.join(" · ").into();
+            changed = true;
+        }
+        items.push(item);
+    }
+    if changed {
+        app.set_workspaces(ModelRc::from(Rc::new(VecModel::from(items))));
+    }
+}
+
 fn apply_created_workspace_to_window(
     app: &AppWindow,
     created: &CreatedWorkspace,
@@ -263,6 +408,12 @@ fn apply_state_to_window(
         error: bootstrap.error.clone(),
         notices: bootstrap.notices.clone(),
     });
+    render_notice(app, &state);
+}
+
+fn show_action_error(app: &AppWindow, notices: &Mutex<NoticeState>, message: String) {
+    let mut state = lock_notices(notices);
+    state.apply(NoticeEvent::ActionFailed(message));
     render_notice(app, &state);
 }
 

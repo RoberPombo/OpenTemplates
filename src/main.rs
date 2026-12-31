@@ -1,5 +1,5 @@
 use opentemplates_ui::AppWindow;
-use opentemplates_ui::app::bridge::{UiBridge, show_error_banner};
+use opentemplates_ui::app::bridge::{UiBridge, selected_workspace_id, show_error_banner};
 use opentemplates_ui::app::runtime::AppRuntime;
 #[cfg(test)]
 use opentemplates_ui::app::view::{resolve_selection, workspace_items};
@@ -25,10 +25,77 @@ fn main() -> Result<(), slint::PlatformError> {
         show_error_banner(&app, error);
     }
 
+    let select_bridge = bridge.clone();
     let weak = app.as_weak();
     app.on_select_workspace(move |index| {
         if let Some(app) = weak.upgrade() {
             app.set_selected_index(index);
+            app.set_workspace_log("".into());
+            if let Some(bridge) = &select_bridge
+                && let Some(id) = selected_workspace_id(&app)
+            {
+                bridge.load_log(id);
+            }
+        }
+    });
+
+    let start_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_start_workspace(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_workspace_id(&app) else {
+            show_error_banner(&app, "Selecciona un workspace");
+            return;
+        };
+        if let Some(bridge) = &start_bridge {
+            bridge.start_workspace(id);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo arrancar el workspace: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let stop_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_stop_workspace(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_workspace_id(&app) else {
+            show_error_banner(&app, "Selecciona un workspace");
+            return;
+        };
+        if let Some(bridge) = &stop_bridge {
+            bridge.stop_workspace(id);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo parar el workspace: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let log_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_refresh_workspace_log(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let Some(id) = selected_workspace_id(&app) else {
+            show_error_banner(&app, "Selecciona un workspace");
+            return;
+        };
+        if let Some(bridge) = &log_bridge {
+            bridge.load_log(id);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo leer el log: la aplicación no está disponible",
+            );
         }
     });
 

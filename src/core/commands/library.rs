@@ -13,9 +13,14 @@ use std::path::Path;
 pub fn bootstrap(state: &AppState) -> Bootstrap {
     let mut running = Vec::new();
     if let Ok(mut servers) = state.servers.lock() {
+        // Solo se descartan procesos activos que murieron; los contextos en
+        // arranque o suspendidos conservan sus dueños para poder reanudarse.
         let dead: Vec<String> = servers
             .iter_mut()
-            .filter_map(|(id, handle)| (!server::is_alive(handle)).then(|| id.clone()))
+            .filter_map(|(id, handle)| {
+                (handle.state == server::ContextProcessState::Active && !server::is_alive(handle))
+                    .then(|| id.clone())
+            })
             .collect();
         for id in dead {
             servers.remove(&id);

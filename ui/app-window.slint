@@ -6,9 +6,11 @@
 import { VerticalBox } from "std-widgets.slint";
 
 export struct WorkspaceItem {
+    id: string,
     name: string,
     detail: string,
     active: bool,
+    state: string,
 }
 
 export struct RepoItem {
@@ -141,6 +143,7 @@ export component AppWindow inherits Window {
     in-out property <string> new-mode: "adhoc";
     in-out property <string> repo-path: "";
     in-out property <string> repo-profile: "";
+    in-out property <string> workspace-log: "";
     in property <bool> notice-visible: false;
     in property <string> notice-text: "";
     in property <bool> notice-is-error: false;
@@ -155,10 +158,13 @@ export component AppWindow inherits Window {
     callback open-settings();
     callback dismiss-notice();
     callback refresh();
+    callback start-workspace();
+    callback stop-workspace();
+    callback refresh-workspace-log();
 
     property <WorkspaceItem> selected: root.selected-index >= 0 && root.selected-index < root.workspaces.length
         ? root.workspaces[root.selected-index]
-        : { name: "", detail: "", active: false };
+        : { id: "", name: "", detail: "", active: false, state: "parado" };
 
     property <RepoItem> selected-repo: root.selected-repo-index >= 0 && root.selected-repo-index < root.repos.length
         ? root.repos[root.selected-repo-index]
@@ -583,6 +589,57 @@ export component AppWindow inherits Window {
                                 text: root.selected.detail;
                                 color: #8b97a6;
                                 font-size: 13px;
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                height: 34px;
+                                Text {
+                                    text: "Estado: " + root.selected.state;
+                                    color: root.selected.state == "activo" ? #3ddc97
+                                        : root.selected.state == "arrancando" ? #f5c26b
+                                        : root.selected.state == "suspendido" ? #9fb3c8
+                                        : #74808e;
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                }
+                                PrimaryButton {
+                                    width: 92px;
+                                    label: "Iniciar";
+                                    enabled: root.selected.state == "parado" || root.selected.state == "suspendido";
+                                    clicked => { root.start-workspace(); }
+                                }
+                                GhostButton {
+                                    width: 92px;
+                                    label: "Parar";
+                                    enabled: root.selected.state != "parado";
+                                    clicked => { root.stop-workspace(); }
+                                }
+                                GhostButton {
+                                    width: 120px;
+                                    label: "Actualizar log";
+                                    clicked => { root.refresh-workspace-log(); }
+                                }
+                            }
+                            Rectangle {
+                                height: 96px;
+                                border-radius: 8px;
+                                background: #0f141a;
+                                border-width: 1px;
+                                border-color: #232b35;
+                                clip: true;
+
+                                Text {
+                                    x: 10px;
+                                    y: 8px;
+                                    width: parent.width - 20px;
+                                    text: root.workspace-log == "" ? "Sin log disponible." : root.workspace-log;
+                                    color: #9fb3c8;
+                                    font-size: 11px;
+                                    wrap: word-wrap;
+                                    overflow: elide;
+                                }
                             }
                             Text {
                                 text: "Aquí irá la vista del workspace (sesiones, diffs, preview…).";

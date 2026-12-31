@@ -43,7 +43,7 @@ vistas complejas (W). La app React/Tauri original (`../OpenConfApp`) no se toca.
     `update_repo_profile`; tests de casos de error.
   - Crear workspace `principal`/`worktree` desde un repo y elegir perfil del repo.
 
-- [ ] **T5 — Arrancar/parar workspace y log**
+- [x] **T5 — Arrancar/parar workspace y log**
   - Conectar `start_workspace`, `stop_workspace`, `workspace_status` y
     `workspace_log`; indicador de arrancando/activo/suspendido.
   - Tests de mapeo de estado y del refresco de la lista.
