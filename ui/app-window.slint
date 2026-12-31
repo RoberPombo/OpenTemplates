@@ -3,7 +3,7 @@
 // El objetivo inicial es reproducir el layout (sidebar + main) y los widgets base,
 // no la estética exacta del frontend React.
 
-import { VerticalBox } from "std-widgets.slint";
+import { ScrollView, VerticalBox } from "std-widgets.slint";
 
 // Tokens actuales del tema oscuro con acento verde.
 global Theme {
@@ -232,6 +232,12 @@ export component AppWindow inherits Window {
     in-out property <string> repo-path: "";
     in-out property <string> repo-profile: "";
     in-out property <string> workspace-log: "";
+    in-out property <string> active-tab: "workspace";
+    in-out property <string> session-file-path: "";
+    in-out property <string> session-file-contents: "";
+    in-out property <string> session-file-format: "json";
+    in-out property <string> session-file-result: "";
+    in-out property <bool> session-file-overwrite-pending: false;
     in-out property <bool> settings-visible: false;
     in-out property <string> settings-tab: "global";
     in-out property <string> settings-worktrees-root: "";
@@ -279,6 +285,10 @@ export component AppWindow inherits Window {
     callback open-contexts();
     callback load-contexts();
     callback delete-contexts();
+    callback import-session-file();
+    callback export-session-file();
+    callback confirm-overwrite-session-file();
+    callback cancel-overwrite-session-file();
     callback dismiss-notice();
     callback refresh();
     callback start-workspace();
@@ -292,6 +302,17 @@ export component AppWindow inherits Window {
     property <RepoItem> selected-repo: root.selected-repo-index >= 0 && root.selected-repo-index < root.repos.length
         ? root.repos[root.selected-repo-index]
         : { id: "", name: "", detail: "", profile: "" };
+
+    property <string> placeholder-title: root.active-tab == "chat"
+        ? "Chat aún no conectado"
+        : root.active-tab == "cambios"
+            ? "Cambios aún no conectados"
+            : "Preview aún no conectado";
+    property <string> placeholder-detail: root.active-tab == "chat"
+        ? "La lista de sesiones y el chat llegarán en una tarea posterior (W3)."
+        : root.active-tab == "cambios"
+            ? "El estado de git y los diffs llegarán en una tarea posterior (W2)."
+            : "La vista previa y su proxy llegarán en una tarea posterior (W8).";
 
     HorizontalLayout {
         spacing: 0px;
@@ -503,7 +524,9 @@ export component AppWindow inherits Window {
                 }
 
                 // Contenido
-                VerticalLayout {
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
                     padding: 24px;
                     spacing: 14px;
 
@@ -1132,9 +1155,45 @@ export component AppWindow inherits Window {
                         }
                     }
 
+                    // Pestañas del layout principal del workspace.
+                    if !root.settings-visible : HorizontalLayout {
+                        height: 30px;
+                        spacing: 6px;
+                        ModeButton {
+                            width: 98px;
+                            label: "Workspace";
+                            active: root.active-tab == "workspace";
+                            clicked => { root.active-tab = "workspace"; }
+                        }
+                        ModeButton {
+                            width: 88px;
+                            label: "Archivos";
+                            active: root.active-tab == "archivos";
+                            clicked => { root.active-tab = "archivos"; }
+                        }
+                        ModeButton {
+                            width: 78px;
+                            label: "Chat";
+                            active: root.active-tab == "chat";
+                            clicked => { root.active-tab = "chat"; }
+                        }
+                        ModeButton {
+                            width: 90px;
+                            label: "Cambios";
+                            active: root.active-tab == "cambios";
+                            clicked => { root.active-tab = "cambios"; }
+                        }
+                        ModeButton {
+                            width: 90px;
+                            label: "Preview";
+                            active: root.active-tab == "preview";
+                            clicked => { root.active-tab = "preview"; }
+                        }
+                    }
+
                     // Alta de workspace: adhoc por carpeta o desde el repo seleccionado.
                     Rectangle {
-                        visible: !root.settings-visible;
+                        visible: !root.settings-visible && root.active-tab == "workspace";
                         border-radius: 12px;
                         background: #11161c;
                         border-width: 1px;
@@ -1214,7 +1273,7 @@ export component AppWindow inherits Window {
 
                     // Repositorios registrados.
                     Rectangle {
-                        visible: !root.settings-visible;
+                        visible: !root.settings-visible && root.active-tab == "workspace";
                         border-radius: 12px;
                         background: #11161c;
                         border-width: 1px;
@@ -1322,7 +1381,33 @@ export component AppWindow inherits Window {
                         }
                     }
 
-                    if !root.settings-visible && root.selected-index >= 0 : Rectangle {
+                    if !root.settings-visible && root.active-tab == "workspace" && root.selected-index < 0 : Rectangle {
+                        border-radius: 12px;
+                        background: Theme.panel;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        VerticalLayout {
+                            padding: 28px;
+                            spacing: 8px;
+                            alignment: center;
+                            Text {
+                                text: "Sin workspace seleccionado";
+                                color: Theme.text-strong;
+                                font-size: 16px;
+                                font-weight: 600;
+                                horizontal-alignment: center;
+                            }
+                            Text {
+                                text: "Elige un workspace en la barra lateral o crea uno nuevo para ver su estado, su log y sus archivos de sesión.";
+                                color: Theme.placeholder;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                                horizontal-alignment: center;
+                            }
+                        }
+                    }
+
+                    if !root.settings-visible && root.active-tab == "workspace" && root.selected-index >= 0 : Rectangle {
                         border-radius: 12px;
                         background: #11161c;
                         border-width: 1px;
@@ -1395,10 +1480,179 @@ export component AppWindow inherits Window {
                                     overflow: elide;
                                 }
                             }
+                        }
+                    }
+
+                    // Panel de import/export de ficheros de sesión.
+                    if !root.settings-visible && root.active-tab == "archivos" : Rectangle {
+                        border-radius: 12px;
+                        background: Theme.panel;
+                        border-width: 1px;
+                        border-color: Theme.border;
+
+                        VerticalLayout {
+                            padding: 18px;
+                            spacing: 10px;
+                            alignment: start;
+
                             Text {
-                                text: "Aquí irá la vista del workspace (sesiones, diffs, preview…).";
-                                color: #74808e;
+                                text: "Archivos de sesión";
+                                color: Theme.text-strong;
+                                font-size: 16px;
+                                font-weight: 600;
+                            }
+                            Text {
+                                text: "Slint no tiene diálogo nativo de archivos: escribe una ruta absoluta a mano. Importar solo acepta .json; exportar acepta .json o .md.";
+                                color: Theme.placeholder;
+                                font-size: 11px;
+                                wrap: word-wrap;
+                            }
+                            Text {
+                                text: "Ruta del archivo";
+                                color: Theme.text-muted;
                                 font-size: 12px;
+                            }
+                            TextField {
+                                text <=> root.session-file-path;
+                                placeholder: "/ruta/absoluta/sesion.json";
+                                accepted => { root.export-session-file(); }
+                            }
+                            HorizontalLayout {
+                                height: 28px;
+                                spacing: 8px;
+                                Text {
+                                    text: "Formato al exportar:";
+                                    color: Theme.text-muted;
+                                    font-size: 12px;
+                                    vertical-alignment: center;
+                                }
+                                ModeButton {
+                                    width: 74px;
+                                    label: "JSON";
+                                    active: root.session-file-format == "json";
+                                    clicked => { root.session-file-format = "json"; }
+                                }
+                                ModeButton {
+                                    width: 94px;
+                                    label: "Markdown";
+                                    active: root.session-file-format == "markdown";
+                                    clicked => { root.session-file-format = "markdown"; }
+                                }
+                                Text {
+                                    text: root.session-file-overwrite-pending
+                                        ? "Confirmación de sobrescritura pendiente."
+                                        : "Cada operación usa un ticket de un solo uso.";
+                                    color: Theme.placeholder;
+                                    font-size: 11px;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
+                            }
+                            Text {
+                                text: "Contenido";
+                                color: Theme.text-muted;
+                                font-size: 12px;
+                            }
+                            TextArea {
+                                height: 190px;
+                                text <=> root.session-file-contents;
+                                placeholder: "Contenido del fichero a exportar o del fichero .json importado";
+                            }
+                            HorizontalLayout {
+                                height: 34px;
+                                spacing: 8px;
+                                GhostButton {
+                                    width: 150px;
+                                    label: "Importar (.json)";
+                                    enabled: root.session-file-path != "";
+                                    clicked => {
+                                        root.session-file-overwrite-pending = false;
+                                        root.import-session-file();
+                                    }
+                                }
+                                PrimaryButton {
+                                    width: 150px;
+                                    label: "Exportar archivo";
+                                    enabled: root.session-file-path != "" && root.session-file-contents != "";
+                                    clicked => { root.export-session-file(); }
+                                }
+                            }
+                            if root.session-file-overwrite-pending : Rectangle {
+                                border-radius: 8px;
+                                background: #2a1719;
+                                border-width: 1px;
+                                border-color: #5a2a2e;
+                                VerticalLayout {
+                                    padding: 10px;
+                                    spacing: 8px;
+                                    alignment: start;
+                                    Text {
+                                        text: "El archivo ya existe. ¿Quieres sobrescribirlo? Se pedirá un ticket nuevo y se reemplazará su contenido.";
+                                        color: #ff9b9b;
+                                        font-size: 12px;
+                                        wrap: word-wrap;
+                                    }
+                                    HorizontalLayout {
+                                        height: 30px;
+                                        spacing: 8px;
+                                        alignment: end;
+                                        GhostButton {
+                                            width: 96px;
+                                            height: 28px;
+                                            label: "Cancelar";
+                                            clicked => { root.cancel-overwrite-session-file(); }
+                                        }
+                                        PrimaryButton {
+                                            width: 140px;
+                                            height: 28px;
+                                            label: "Sobrescribir";
+                                            clicked => { root.confirm-overwrite-session-file(); }
+                                        }
+                                    }
+                                }
+                            }
+                            if root.session-file-result != "" : Rectangle {
+                                border-radius: 8px;
+                                background: #0f141a;
+                                border-width: 1px;
+                                border-color: #232b35;
+                                VerticalLayout {
+                                    padding: 10px;
+                                    Text {
+                                        text: root.session-file-result;
+                                        color: #9fe6c1;
+                                        font-size: 12px;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Pestañas pendientes de conectar (Chat, Cambios, Preview).
+                    if !root.settings-visible && root.active-tab != "workspace" && root.active-tab != "archivos" : Rectangle {
+                        border-radius: 12px;
+                        background: Theme.panel;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        VerticalLayout {
+                            padding: 28px;
+                            spacing: 8px;
+                            alignment: center;
+                            Text {
+                                text: root.placeholder-title;
+                                color: Theme.text-strong;
+                                font-size: 16px;
+                                font-weight: 600;
+                                horizontal-alignment: center;
+                            }
+                            Text {
+                                text: root.placeholder-detail;
+                                color: Theme.placeholder;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                                horizontal-alignment: center;
                             }
                         }
                     }
@@ -1407,6 +1661,7 @@ export component AppWindow inherits Window {
                         vertical-stretch: 1;
                         background: transparent;
                     }
+                }
                 }
             }
         }

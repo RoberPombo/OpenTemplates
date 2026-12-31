@@ -482,6 +482,69 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
+    let import_session_file_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_import_session_file(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let path = app.get_session_file_path().trim().to_string();
+        if let Some(bridge) = &import_session_file_bridge {
+            bridge.import_session_file(path);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo importar el fichero de sesión: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let export_session_file_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_export_session_file(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let path = app.get_session_file_path().trim().to_string();
+        let contents = app.get_session_file_contents().to_string();
+        let format = app.get_session_file_format().to_string();
+        if let Some(bridge) = &export_session_file_bridge {
+            bridge.export_session_file(path, contents, format, false);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo exportar el fichero de sesión: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let overwrite_session_file_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_confirm_overwrite_session_file(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let path = app.get_session_file_path().trim().to_string();
+        let contents = app.get_session_file_contents().to_string();
+        let format = app.get_session_file_format().to_string();
+        if let Some(bridge) = &overwrite_session_file_bridge {
+            bridge.export_session_file(path, contents, format, true);
+        } else {
+            show_error_banner(
+                &app,
+                "No se pudo sobrescribir el fichero de sesión: la aplicación no está disponible",
+            );
+        }
+    });
+
+    let weak = app.as_weak();
+    app.on_cancel_overwrite_session_file(move || {
+        if let Some(app) = weak.upgrade() {
+            app.set_session_file_overwrite_pending(false);
+            app.set_session_file_result("".into());
+        }
+    });
+
     let load_contexts_bridge = bridge.clone();
     let weak = app.as_weak();
     app.on_load_contexts(move || {

@@ -28,6 +28,7 @@ use super::profiles::{
 };
 use super::repos::{add_repo, remove_repo, update_repo_profile};
 use super::runtime::AppRuntime;
+use super::session_files::{ExportOutcome, read_session_path, write_session_path};
 use super::settings::{SettingsForm, load_settings, save_settings};
 use super::view::{repo_items, resolve_selection, workspace_items};
 
@@ -231,6 +232,60 @@ impl UiBridge {
             move |app, (id, log)| {
                 if selected_workspace_id(app).as_deref() == Some(id.as_str()) {
                     app.set_workspace_log(log.into());
+                }
+            },
+        );
+    }
+
+    /// Importa un fichero de sesión desde una ruta absoluta: pide ticket de
+    /// lectura, lee el contenido y lo muestra en el panel. Los errores van al
+    /// banner común.
+    pub fn import_session_file(&self, path: String) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || read_session_path(&state, &path))
+                    .await
+                    .map_err(|err| format!("No se pudo importar el fichero de sesión: {err}"))?
+            },
+            |app, imported| {
+                let result = format!("Fichero importado desde {}", imported.path);
+                app.set_session_file_path(imported.path.into());
+                app.set_session_file_contents(imported.contents.into());
+                app.set_session_file_overwrite_pending(false);
+                app.set_session_file_result(result.into());
+            },
+        );
+    }
+
+    /// Exporta el contenido del panel a una ruta absoluta. Con `overwrite`
+    /// falso, si el fichero existe se muestra la confirmación sin modificarlo.
+    pub fn export_session_file(
+        &self,
+        path: String,
+        contents: String,
+        format: String,
+        overwrite: bool,
+    ) {
+        let state = Arc::clone(&self.state);
+        self.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    write_session_path(&state, &path, &contents, overwrite, &format)
+                })
+                .await
+                .map_err(|err| format!("No se pudo exportar el fichero de sesión: {err}"))?
+            },
+            |app, outcome| match outcome {
+                ExportOutcome::Saved(path) => {
+                    app.set_session_file_path(path.clone().into());
+                    app.set_session_file_overwrite_pending(false);
+                    app.set_session_file_result(format!("Fichero exportado en {path}").into());
+                }
+                ExportOutcome::Exists(path) => {
+                    app.set_session_file_path(path.clone().into());
+                    app.set_session_file_overwrite_pending(true);
+                    app.set_session_file_result(format!("Ya existe un archivo en {path}").into());
                 }
             },
         );

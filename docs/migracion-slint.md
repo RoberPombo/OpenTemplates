@@ -48,6 +48,11 @@ manteniendo la atribución correspondiente (p. ej. `AboutSlint` en un diálogo
      portados los antiguos comandos Tauri en `src/core/commands/` como casos de
      uso sin `tauri` (reciben `&AppState`; el diálogo nativo de ficheros de
      sesión queda para la UI, que pasa la ruta elegida a `begin_session_file`).
+     En Slint (W1) no hay diálogo nativo: el panel de archivos usa un campo de
+     ruta absoluta que pasa por `begin_session_file`, con tickets de un solo
+     uso, confirmación de sobrescritura y validación `.json`/`.md`; añadir un
+     diálogo del sistema requeriría una dependencia nueva (p. ej. `rfd` o el
+     portal XDG).
 1. **Núcleo Rust compartido**: extraer de `src-tauri` un crate de lógica pura
    (config, perfiles, catálogos, procesos, git/gh, workspace server, preview
    proxy) y dejar los comandos Tauri como adaptadores finos. Portar los casos

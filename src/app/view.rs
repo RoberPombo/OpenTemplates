@@ -181,6 +181,50 @@ pub fn repo_items(bootstrap: &Bootstrap) -> Vec<RepoItem> {
         .collect()
 }
 
+/// Pestañas del layout principal del workspace. Las claves coinciden con la
+/// propiedad `active-tab` de Slint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorkspaceTab {
+    Workspace,
+    Files,
+    Chat,
+    Changes,
+    Preview,
+}
+
+impl WorkspaceTab {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Workspace => "workspace",
+            Self::Files => "archivos",
+            Self::Chat => "chat",
+            Self::Changes => "cambios",
+            Self::Preview => "preview",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Self {
+        match key.trim() {
+            "archivos" => Self::Files,
+            "chat" => Self::Chat,
+            "cambios" => Self::Changes,
+            "preview" => Self::Preview,
+            _ => Self::Workspace,
+        }
+    }
+
+    /// Texto de estado vacío para las pestañas aún no conectadas; `None` para
+    /// las que ya tienen contenido real.
+    pub fn placeholder(self) -> Option<&'static str> {
+        match self {
+            Self::Workspace | Self::Files => None,
+            Self::Chat => Some("La lista de sesiones y el chat llegarán en W3."),
+            Self::Changes => Some("El estado de git y los diffs llegarán en W2."),
+            Self::Preview => Some("La vista previa y su proxy llegarán en W8."),
+        }
+    }
+}
+
 /// Mantiene el índice seleccionado si sigue siendo válido; si no, elige el
 /// primero disponible (o ninguno si la lista está vacía).
 pub fn resolve_selection(current: i32, len: usize) -> i32 {
@@ -275,5 +319,29 @@ mod tests {
         assert_eq!(items[3].detail, "ad-hoc · parado");
         assert_eq!(items[4].state, "activo");
         assert!(items[4].active);
+    }
+
+    #[test]
+    fn mapea_claves_de_pestana_y_deja_marcador_solo_en_las_pendientes() {
+        let tabs = [
+            (WorkspaceTab::Workspace, "workspace"),
+            (WorkspaceTab::Files, "archivos"),
+            (WorkspaceTab::Chat, "chat"),
+            (WorkspaceTab::Changes, "cambios"),
+            (WorkspaceTab::Preview, "preview"),
+        ];
+        for (tab, key) in tabs {
+            assert_eq!(tab.key(), key);
+            assert_eq!(WorkspaceTab::from_key(key), tab);
+        }
+        assert_eq!(
+            WorkspaceTab::from_key("desconocida"),
+            WorkspaceTab::Workspace
+        );
+        assert_eq!(WorkspaceTab::Workspace.placeholder(), None);
+        assert_eq!(WorkspaceTab::Files.placeholder(), None);
+        assert!(WorkspaceTab::Chat.placeholder().unwrap().contains("W3"));
+        assert!(WorkspaceTab::Changes.placeholder().unwrap().contains("W2"));
+        assert!(WorkspaceTab::Preview.placeholder().unwrap().contains("W8"));
     }
 }

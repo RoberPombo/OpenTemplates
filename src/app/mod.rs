@@ -8,5 +8,6 @@ pub mod notices;
 pub mod profiles;
 pub mod repos;
 pub mod runtime;
+pub mod session_files;
 pub mod settings;
 pub mod view;

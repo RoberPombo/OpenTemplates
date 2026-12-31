@@ -89,9 +89,10 @@ vistas complejas (W). La app React/Tauri original (`../OpenConfApp`) no se toca.
 
 ## Fase 3 — Workspace, features y piezas complejas (W)
 
-- [ ] **W1 — Vista de workspace y archivos**: layout principal con pestañas,
+- [x] **W1 — Vista de workspace y archivos**: layout principal con pestañas,
   inspector de ficheros de sesión (`session_files`, permisos de exhibición) y
-  estados vacíos.
+  estados vacíos. Sin diálogo nativo del sistema: campo de ruta absoluta,
+  tickets de un solo uso, confirmación de sobrescritura y `.json`/`.md`.
 - [ ] **W2 — Cambios/git**: `git_status`, `git_diff`, stage/unstage/commit,
   commits, push, merge de worktree y panel de pull request/gh.
 - [ ] **W3 — Sesiones y chat básico**: listar/crear sesiones, enviar mensaje,
