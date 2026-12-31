@@ -95,8 +95,27 @@ manteniendo la atribución correspondiente (p. ej. `AboutSlint` en un diálogo
   JSON/Markdown, objetivo persistente, parar turno y panel de sesiones; solo
   `panel.toggle` queda deshabilitado con motivo (no hay inspector lateral en
   Slint) y el bucle automático de objetivos no está cableado.
-  **La retirada de Tauri/`../OpenConfApp` no se hace en esta sesión**; queda
-  pendiente junto con la verificación manual y los artefactos de empaquetado.
+- [x] Fase P (P1–P5), pendientes previos a la retirada de Tauri:
+  - P1: `LICENSE` MIT en la raíz, iconos en `packaging/icons/` y
+    `packaging/opentemplates.desktop` validado con `desktop-file-validate`.
+  - P2: `packaging/build-deb.sh` reproducible/offline (`.deb` con binario,
+    `.desktop`, iconos, copyright MIT y `Depends` calculado) y
+    `.github/workflows/ci.yml` (tests/build release offline con `--locked` y
+    `.deb` como artefacto, sin releases).
+  - P3: diálogo nativo de ficheros de sesión con `rfd` 0.18 (`xdg-portal` +
+    `wayland`, sin GTK), tickets de un solo uso, confirmación de sobrescritura
+    y fallback manual.
+  - P4: handlers de paleta conectados (crear/borrar workspace, exportar sesión
+    JSON/Markdown, objetivo, parar turno, panel de sesiones); `panel.toggle`
+    deshabilitado con motivo.
+  - P5: creada la checklist de verificación manual
+    [`docs/verificacion-manual.md`](verificacion-manual.md) y actualizados
+    paridad/empaquetado; **su ejecución real con GUI, `opencode`/`git`/`gh` y
+    el `.deb` instalado sigue pendiente**. La retirada de
+    Tauri/`../OpenConfApp` también queda pendiente; sigue sin tocarse.
+
+  Verificado en P5 con `cargo test --offline` (992 de librería + 4 de binario,
+  3 ignorados) y `cargo build --offline`.
 
 Plan detallado de tareas pequeñas para lanzar en sesiones nuevas:
 [`docs/plan-migracion-slint.md`](plan-migracion-slint.md).

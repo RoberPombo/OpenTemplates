@@ -182,10 +182,16 @@ conocidas de `docs/paridad-slint.md` y el empaquetado mínimo.
   - Tests de disponibilidad/despacho, restricciones dinámicas, atajos,
     overlays, exportación/objetivos y clientes HTTP; paridad actualizada.
 
-- [ ] **P5 — Verificación manual y paridad final**
-  - Crear `docs/verificacion-manual.md` con checklist de prueba real
-    (arranque, workspaces, repos, perfiles, ajustes, contextos, git/PR, chat,
-    features, coordinador/delegación/race, terminal, preview, atajos, paleta,
-    notificaciones, migración de datos sobre copia).
-  - Actualizar `docs/paridad-slint.md` y `docs/empaquetado-slint.md` con lo
-    cerrado en P1–P4 y lo que siga pendiente (retirada de Tauri incluida).
+- [x] **P5 — Verificación manual y paridad final**
+  - Creada `docs/verificacion-manual.md` con checklist ordenada de prueba real
+    (arranque/data dir y migración sobre copia, workspaces/repos/perfiles/
+    subperfiles, ajustes y apariencia, contextos, archivos de sesión con
+    diálogo nativo, git/PR, sesiones/chat/streaming/markdown,
+    features/pasos/coordinador/delegaciones/race, terminal, preview/media,
+    atajos/paleta/handlers, overlays/notificaciones nativas y `.deb`
+    instalado), con pasos, resultado esperado y casilla por bloque.
+  - Actualizados `docs/paridad-slint.md`, `docs/empaquetado-slint.md` y
+    `docs/migracion-slint.md` con lo cerrado en P1–P4 y lo que sigue
+    pendiente (AppImage/macOS/Windows, release/updater, ejecución real de la
+    checklist, retirada de Tauri). La pasada manual completa queda pendiente de
+    ejecutar; `../OpenConfApp` permanece intacto.

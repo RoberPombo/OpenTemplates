@@ -27,8 +27,21 @@ este repositorio, y qué metadatos faltan antes de publicar artefactos.
     paquete y crea el `.deb` con `dpkg-deb` en `target/dist/` (fuera de git).
   - `.github/workflows/ci.yml` ejecuta tests y build release offline en Ubuntu
     y sube el `.deb` como artefacto (sin publicar releases).
+- **Diálogo nativo de ficheros (P3)**:
+  - `rfd` 0.18 se compila con `default-features = false` y features
+    `xdg-portal` + `wayland` (sin GTK); no requiere bibliotecas extra en
+    `ldd` ni en el `Depends` del `.deb`.
+  - En tiempo de ejecución, el diálogo nativo de importar/exportar necesita
+    una sesión D-Bus con portal de escritorio (`xdg-desktop-portal` y su
+    backend). El paquete no lo declara como dependencia obligatoria porque la
+    app mantiene el campo de ruta absoluta como fallback si el diálogo no está
+    disponible o falla.
+  - P4 (handlers de paleta) reutiliza el mismo diálogo y tickets de
+    `session_files` para exportar la sesión JSON/Markdown, sin cambios en el
+    empaquetado.
 - **Pendiente**: AppDir de AppImage, `Info.plist`/bundle de macOS, instalador
-  de Windows, workflow de release/updater y pruebas en máquinas limpias.
+  de Windows, workflow de release/updater y pruebas del `.deb` en máquinas
+  limpias (checklist en [`docs/verificacion-manual.md`](verificacion-manual.md)).
 - El diálogo «Acerca de» (`Acerca de OpenTemplates` en el encabezado de Ajustes
   y en la paleta con `Ctrl+K`) muestra la versión de la app y `AboutSlint`
   junto al texto de atribución, cubriendo la condición de la licencia Slint
@@ -48,7 +61,7 @@ cargo build --release --offline
 
 Resultado verificado el 2026-12-31:
 
-- `cargo test --offline`: 980 tests de librería + 3 de binario en verde
+- `cargo test --offline`: 992 tests de librería + 4 de binario en verde
   (3 ignorados en librería).
 - `cargo build --offline`: OK.
 - `cargo build --release --offline`: OK; binario
@@ -190,6 +203,14 @@ Notas para el `.deb`:
   `com.alukard.opentemplates` y migra el legado de `com.alukard.openconf` al
   arrancar (`src/core/boot.rs`). El paquete no incluye ni sobrescribe datos de
   usuario y no tiene scripts de maintainer.
+- `Depends` no incluye `xdg-desktop-portal` ni `zenity`: el diálogo nativo de
+  `rfd` (P3/P4) los usa si están disponibles y, si no, la UI permite escribir
+  la ruta absoluta en el campo manual. Si se quiere el diálogo nativo
+  garantizado en un escritorio mínimo, instalarlo aparte.
+- La instalación y el arranque del `.deb` en una máquina/VM limpia (Wayland y
+  X11) están en el bloque 13 de
+  [`docs/verificacion-manual.md`](verificacion-manual.md); la pasada manual
+  completa sigue pendiente.
 - El empaquetado con `cargo-deb` (metadatos `[package.metadata.deb]`) sería una
   alternativa, pero no está configurado ni verificado offline.
 
@@ -275,8 +296,12 @@ No hay build ni verificación de Windows en esta sesión.
    artefacto: ~~hecho en P2~~ (`.github/workflows/ci.yml`). Queda pendiente el
    workflow de release/publicación y la decisión sobre updater (el actual de
    `../OpenConfApp` usa Tauri y no aplica a este binario).
-6. Prueba en una máquina/VM limpia de Linux (X11 y Wayland), macOS y Windows;
+6. ~~Checklist de verificación manual con GUI y `.deb` instalado.~~ Documentada
+   en P5 en [`docs/verificacion-manual.md`](verificacion-manual.md); **su
+   ejecución real sigue pendiente**.
+7. Prueba en una máquina/VM limpia de Linux (X11 y Wayland), macOS y Windows;
    también quedan pendientes AppImage, bundle macOS e instalador Windows.
 
-Los puntos 5 (release/updater) y 6 siguen pendientes; `../OpenConfApp`
-permanece intacto.
+Los puntos 5 (release/updater), 6 (ejecutar la checklist manual) y 7
+(artefactos por plataforma y máquinas limpias) siguen pendientes;
+`../OpenConfApp` permanece intacto.

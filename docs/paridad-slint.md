@@ -1,12 +1,12 @@
 # Paridad de la UI Slint respecto a la app original
 
-Instantánea de lo migrado a Rust + Slint (tareas T1–T8, D1–D9c y W1–W10) y de
-lo que queda pendiente respecto a `../OpenConfApp` (React + Tauri).
+Instantánea de lo migrado a Rust + Slint (tareas T1–T8, D1–D9c, W1–W10 y
+P1–P5) y de lo que queda pendiente respecto a `../OpenConfApp` (React + Tauri).
 
 **Decisión explícita:** la retirada de Tauri / `../OpenConfApp` **no se hace en
-esta sesión**. La app original sigue intacta y funcionando en paralelo; este
-documento solo verifica el estado de paridad y deja documentado lo que falta
-antes de retirarla.
+esta sesión ni en la fase P**. La app original sigue intacta y funcionando en
+paralelo; este documento verifica el estado de paridad y deja documentado lo
+que falta antes de retirarla.
 
 ## Lo migrado
 
@@ -48,25 +48,41 @@ antes de retirarla.
 | Overlays, confirmaciones y notificaciones nativas | Hecho | Modal único con Escape; toast in-app persistente + notificación de escritorio con fallback (`notify-rust` 4.19) |
 | Diálogo «Acerca de» y atribución Slint | Hecho (W10) | `AboutSlint` + versión de app `0.2.4`, licencia MIT y texto de licencia Slint 1.19.1 (Royalty-free 2.0 / GPL-3.0); accesible desde el encabezado de Ajustes y desde la paleta («Acerca de OpenTemplates») |
 
+### Empaquetado y documentación (P1–P5)
+
+| Área | Estado | Notas |
+| --- | --- | --- |
+| `LICENSE` MIT en la raíz | Hecho (P1) | Mismo texto que la app original |
+| Iconos propios (PNG 32/128/256/512, `.ico`, `.icns`) | Hecho (P1) | `packaging/icons/`, copiados de `../OpenConfApp` sin tocar el original |
+| Fichero `.desktop` | Hecho (P1) | `packaging/opentemplates.desktop`, validado con `desktop-file-validate` |
+| Paquete `.deb` Linux reproducible | Hecho (P2) | `packaging/build-deb.sh` genera `target/dist/opentemplates_0.2.4_<arch>.deb` offline con binario, `.desktop`, iconos, copyright MIT y `Depends` calculado por `ldd` + `dpkg-query`; verificado en local con `--info`/`--contents` |
+| CI Linux | Hecho (P2) | `.github/workflows/ci.yml`: tests y build release offline con `--locked`, empaquetado `.deb` y subida como artefacto; sin releases ni firma |
+| Verificación manual | Checklist lista, ejecución pendiente (P5) | [`docs/verificacion-manual.md`](verificacion-manual.md) cubre arranque/migración, workspaces, repos, perfiles, ajustes, contextos, archivos de sesión, git/PR, chat/streaming, features/coordinador/delegaciones/race, terminal, preview/media, atajos/paleta/handlers, overlays/notificaciones y `.deb` instalado; **no se ha ejecutado la pasada real completa** |
+| Paridad y empaquetado documentados | Hecho (P5) | Este documento, [`docs/empaquetado-slint.md`](empaquetado-slint.md) y [`docs/migracion-slint.md`](migracion-slint.md) actualizados con P1–P4 cerrados y lo pendiente |
+
 ## Lo pendiente y diferencias conocidas
 
-1. **Retirada de Tauri / `../OpenConfApp`: NO realizada en esta sesión.** No
-   se borra ni modifica el proyecto original, ni se migran sus workflows,
-   releases, updater ni configuración de empaquetado.
-2. **Empaquetado real por plataforma:** faltan iconos, `.desktop`, `LICENSE`
-   en la raíz, configuración de `.deb`/AppImage/`.app`/instalador Windows,
-   dependencias de sistema del paquete y CI de release. Detalle y propuesta en
-   [`docs/empaquetado-slint.md`](empaquetado-slint.md).
-3. **Verificación manual end-to-end pendiente:** los tests automáticos
-   (`cargo test --offline`: 992 + 4 en verde, 3 ignorados) y los builds
-   (`cargo build --offline` y `--release --offline`) pasan, pero no se ha
-   repetido en esta sesión el checklist manual con GUI, Wayland/X11 y
-   `opencode`/GitHub reales.
+1. **Retirada de Tauri / `../OpenConfApp`: NO realizada.** No se borra ni
+   modifica el proyecto original, ni se migran sus workflows, releases,
+   updater ni configuración de empaquetado. Queda fuera de la fase P.
+2. **Empaquetado más allá del `.deb` de Linux:** P1–P2 cerraron `LICENSE`,
+   iconos, `.desktop`, `.deb` y CI de Linux; siguen pendientes el AppImage, el
+   bundle `.app` de macOS, el instalador de Windows, la firma/notarización, el
+   workflow de release/publicación y la decisión sobre updater. Tampoco se ha
+   probado todavía la instalación del `.deb` en una máquina/VM limpia (bloque
+   13 de la checklist). Detalle en [`docs/empaquetado-slint.md`](empaquetado-slint.md).
+3. **Verificación manual end-to-end pendiente de ejecutar:** P5 creó la
+   checklist práctica en [`docs/verificacion-manual.md`](verificacion-manual.md),
+   pero no se ha repetido en esta sesión la pasada real con GUI (Wayland/X11),
+   `opencode`, `git`/`gh` y el `.deb` instalado. Los tests automáticos
+   (`cargo test --offline`: 992 de librería + 4 de binario en verde, 3
+   ignorados) y los builds (`cargo build --offline` y `--release --offline`)
+   pasan.
 4. **Diálogo nativo de ficheros con dependencia del escritorio:** P3 integró
    `rfd` (`xdg-portal` + `wayland`) y el fallback al campo de ruta manual; en
-   Linux el diálogo requiere sesión D-Bus/portal o `zenity`. Si no está
-   disponible, la importación/exportación sigue funcionando escribiendo la ruta
-   absoluta en el campo.
+   Linux el diálogo requiere sesión D-Bus/portal (o backend equivalente). Si
+   no está disponible, la importación/exportación sigue funcionando escribiendo
+   la ruta absoluta en el campo.
 5. **Preview sin motor web incrustado:** Slint no tiene webview; el preview
    usa proxy loopback + selector y apertura en navegador externo. La fase 2
    (screenshot/consola/HMR) no estaba autorizada en el plan original.
@@ -75,29 +91,31 @@ antes de retirarla.
    incluidos crear y eliminar workspace (con confirmación y doble confirmación
    en worktree sucio), exportar sesión JSON/Markdown (`rfd` + tickets de
    `session_files`), objetivo persistente de sesión, parar turno, panel de
-   sesiones. Única excepción: `panel.toggle`
-   queda deshabilitado con motivo explícito porque la UI Slint usa pestañas
-   fijas y no tiene inspector lateral plegable. El objetivo se puede definir,
-   editar, guardar y quitar por sesión, pero el bucle automático de evaluación
-   de turnos de la app original no está cableado en Slint (sí la lógica pura en
-   `core/domain/chat/goals`). El resto de handlers del catálogo mantiene su
-   motivo visible cuando no aplica.
+   sesiones. Única excepción: `panel.toggle` queda deshabilitado con motivo
+   explícito porque la UI Slint usa pestañas fijas y no tiene inspector lateral
+   plegable. El objetivo se puede definir, editar, guardar y quitar por sesión,
+   pero el bucle automático de evaluación de turnos de la app original no está
+   cableado en Slint (sí la lógica pura en `core/domain/chat/goals`). El resto
+   de handlers del catálogo mantiene su motivo visible cuando no aplica.
 7. **Diferencias de producto heredadas del plan original:** updater y releases
-   propias, OAuth de MCP remotos, logs en UI y empaquetar `opencode` como
-   sidecar no forman parte de esta migración.
+   propias (pendientes también en el empaquetado nuevo), OAuth de MCP remotos,
+   logs en UI y empaquetar `opencode` como sidecar no forman parte de esta
+   migración.
 8. **Migración de datos real:** `migrate_legacy_data_dir` está implementada y
-   cubierta con tests temporales, pero en esta sesión no se ha ejecutado contra
-   el directorio real de un usuario ni se ha borrado ningún dato legado.
+   cubierta con tests temporales; P5 documenta el procedimiento sobre copia de
+   perfil, pero en esta sesión no se ha ejecutado contra el directorio real de
+   un usuario ni se ha borrado ningún dato legado.
 
 ## Criterio para retirar Tauri más adelante
 
 Antes de retirar `../OpenConfApp` hará falta, como mínimo:
 
-- completar los metadatos de empaquetado y generar artefactos instalables por
-  plataforma;
-- ejecutar la verificación manual de paridad con `opencode` real (workspaces,
-  features, chat, terminal, preview, git/PR, contextos, notificaciones);
-- decidir el mecanismo de actualización y el pipeline de release;
-- comprobar la migración de datos sobre una copia de un perfil real.
+- ejecutar la pasada real de [`docs/verificacion-manual.md`](verificacion-manual.md)
+  con GUI (Wayland/X11), `opencode`, `git`/`gh` y el `.deb` instalado en un
+  entorno limpio, y corregir las incidencias encontradas;
+- decidir el mecanismo de actualización y el pipeline de release, y completar
+  AppImage/macOS/Windows si se publican esas plataformas;
+- comprobar la migración de datos sobre una copia de un perfil real (bloque 1
+  de la checklist), sin tocar los datos originales.
 
 Hasta entonces ambas apps coexisten y `../OpenConfApp` no se toca.
