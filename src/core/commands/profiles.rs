@@ -82,14 +82,8 @@ pub(crate) fn persist_profile(
     if manifest.model.is_none() {
         manifest.model = manifest.models.first().cloned();
     }
-    manifest.provider_discovery = manifest
-        .provider_discovery
-        .into_iter()
-        .filter_map(|(provider, format)| {
-            let provider = provider.trim().to_string();
-            (!provider.is_empty()).then_some((provider, format))
-        })
-        .collect();
+    manifest.provider_discovery =
+        crate::core::domain::profiles::clean_provider_discovery(&manifest.provider_discovery);
     let root = state.profiles_root();
     manifest.created_at = existing
         .as_ref()

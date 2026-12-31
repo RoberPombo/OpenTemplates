@@ -74,18 +74,12 @@ pub struct PluginInstallResult {
     pub message: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginCatalogInstallOutcome {
     pub results: Vec<PluginInstallResult>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notice: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct CatalogFile {
-    version: u32,
-    plugins: Vec<PluginCatalogEntry>,
 }
 
 fn default_sources() -> Vec<PluginCatalogSource> {
@@ -97,7 +91,7 @@ fn default_sources() -> Vec<PluginCatalogSource> {
     }]
 }
 
-fn normalize_entry_id(raw: &str) -> Result<String, String> {
+pub fn normalize_entry_id(raw: &str) -> Result<String, String> {
     let value = raw.trim();
     if value.is_empty() || value.len() > MAX_ENTRY_ID {
         return Err(format!(
@@ -117,7 +111,7 @@ fn normalize_entry_id(raw: &str) -> Result<String, String> {
 
 /// El package spec se escribe en la config; no pasa por un shell. Se rechazan
 /// espacios, control y un guion inicial para no convertirse en un flag.
-fn normalize_package_spec(raw: &str) -> Result<String, String> {
+pub fn normalize_package_spec(raw: &str) -> Result<String, String> {
     let value = raw.trim();
     if value.is_empty() || value.len() > MAX_PACKAGE_SPEC {
         return Err(format!(
@@ -172,22 +166,62 @@ fn validate_entry(entry: &PluginCatalogEntry) -> Result<(), String> {
     Ok(())
 }
 
-/// Parsea y valida el JSON de una fuente. `source_id` se rellena al escanear.
-fn parse_catalog(raw: &str) -> Result<Vec<PluginCatalogEntry>, String> {
-    let file: CatalogFile = serde_json::from_str(raw)
-        .map_err(|error| format!("El catálogo de plugins no es JSON válido: {error}"))?;
-    if file.version != 1 {
-        return Err("El catálogo debe declarar version: 1.".into());
+/// Normaliza los campos de una entrada parseada como hace el dominio TS.
+fn normalize_parsed_entry(mut entry: PluginCatalogEntry) -> Result<PluginCatalogEntry, String> {
+    entry.id = entry.id.trim().to_string();
+    entry.name = entry.name.trim().to_string();
+    entry.package_spec = entry.package_spec.trim().to_string();
+    entry.description = entry
+        .description
+        .trim()
+        .chars()
+        .take(MAX_DESCRIPTION)
+        .collect();
+    entry.homepage = match entry
+        .homepage
+        .as_deref()
+        .map(str::trim)
+        .filter(|url| !url.is_empty())
+    {
+        Some(url) => Some(normalize_url(url)?),
+        None => None,
+    };
+    let mut categories = Vec::new();
+    for category in entry.categories {
+        let category = category.trim().to_string();
+        if !categories.contains(&category) {
+            categories.push(category);
+        }
     }
-    if file.plugins.len() > MAX_ENTRIES {
+    entry.categories = categories;
+    Ok(entry)
+}
+
+/// Parsea y valida un catálogo ya convertido a `serde_json::Value`.
+pub fn parse_catalog_value(raw: &Value) -> Result<Vec<PluginCatalogEntry>, String> {
+    let Some(object) = raw.as_object() else {
+        return Err("El catálogo debe ser un objeto JSON.".into());
+    };
+    match object.get("version") {
+        Some(Value::Number(number)) if number.as_u64() == Some(1) => {}
+        _ => return Err("El catálogo debe declarar version: 1.".into()),
+    }
+    let Some(items) = object.get("plugins").and_then(Value::as_array) else {
+        return Err("El catálogo debe tener una lista «plugins».".into());
+    };
+    if items.len() > MAX_ENTRIES {
         return Err(format!(
             "El catálogo admite como máximo {MAX_ENTRIES} plugins."
         ));
     }
+    let mut entries = Vec::with_capacity(items.len());
     let mut ids = HashSet::new();
     let mut packages = HashSet::new();
-    for entry in &file.plugins {
-        validate_entry(entry)?;
+    for item in items {
+        let entry: PluginCatalogEntry = serde_json::from_value(item.clone())
+            .map_err(|error| format!("Cada plugin del catálogo debe ser válido: {error}"))?;
+        let entry = normalize_parsed_entry(entry)?;
+        validate_entry(&entry)?;
         if !ids.insert(entry.id.clone()) {
             return Err(format!("Hay dos plugins con el id «{}».", entry.id));
         }
@@ -197,8 +231,16 @@ fn parse_catalog(raw: &str) -> Result<Vec<PluginCatalogEntry>, String> {
                 entry.package_spec
             ));
         }
+        entries.push(entry);
     }
-    Ok(file.plugins)
+    Ok(entries)
+}
+
+/// Parsea y valida el JSON de una fuente. `source_id` se rellena al escanear.
+fn parse_catalog(raw: &str) -> Result<Vec<PluginCatalogEntry>, String> {
+    let value: Value = serde_json::from_str(raw)
+        .map_err(|error| format!("El catálogo de plugins no es JSON válido: {error}"))?;
+    parse_catalog_value(&value)
 }
 
 /// Package de una entrada de config: string o `{ "package": ... }`.

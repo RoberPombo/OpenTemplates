@@ -157,7 +157,7 @@ fn allowed_repo_segment(value: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
 }
 
-fn normalize_repo(raw: &str) -> Result<String, String> {
+pub fn normalize_repo(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim().trim_end_matches('/');
     let value = trimmed.strip_suffix(".git").unwrap_or(trimmed);
     if value.is_empty() {
@@ -207,7 +207,7 @@ fn repo_url(repo: &str) -> Result<String, String> {
     }
 }
 
-fn normalize_subpath(raw: Option<&str>) -> Result<Option<String>, String> {
+pub fn normalize_subpath(raw: Option<&str>) -> Result<Option<String>, String> {
     let Some(raw) = raw else {
         return Ok(None);
     };
@@ -221,10 +221,11 @@ fn normalize_subpath(raw: Option<&str>) -> Result<Option<String>, String> {
     if value.chars().any(|c| c.is_control()) {
         return Err("La subcarpeta lleva caracteres de control.".into());
     }
-    for component in Path::new(value).components() {
-        if !matches!(component, Component::Normal(_)) {
-            return Err("La subcarpeta no puede contener «..» ni componentes especiales.".into());
-        }
+    if value
+        .split('/')
+        .any(|part| part.is_empty() || part == "." || part == "..")
+    {
+        return Err("La subcarpeta no puede contener «..» ni componentes especiales.".into());
     }
     Ok(Some(value.to_string()))
 }

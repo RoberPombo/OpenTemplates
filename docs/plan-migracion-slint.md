@@ -80,7 +80,7 @@ vistas complejas (W). La app React/Tauri original (`../OpenConfApp`) no se toca.
   con tests portados.
 - [x] **D7b — Chat (resto)**: `chat/{summary,usage,transfer,logs,notifications,mcp}.ts`
   con tests portados.
-- [ ] **D8 — Catálogos y perfiles (lógica UI)**: `profiles/{codeMode,providerDiscovery}.ts`,
+- [x] **D8 — Catálogos y perfiles (lógica UI)**: `profiles/{codeMode,providerDiscovery}.ts`,
   `catalog/*.ts` y use cases de catálogos que aún no estén en Rust.
 - [ ] **D9 — Resto dominio**: `palette/*`, `race/*`, `preview/element.ts`,
   `delegation/delegation.ts`, `terminal/terminals.ts`, `contexts/gc.ts`.

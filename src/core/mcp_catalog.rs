@@ -52,7 +52,7 @@ pub enum McpCatalogAuth {
         prefix: Option<String>,
         #[serde(default)]
         optional: bool,
-        #[serde(default)]
+        #[serde(default, rename = "helpUrl", alias = "help_url")]
         help_url: Option<String>,
     },
 }
@@ -93,18 +93,12 @@ pub struct McpInstallResult {
     pub message: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct McpCatalogInstallOutcome {
     pub results: Vec<McpInstallResult>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notice: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct CatalogFile {
-    version: u32,
-    mcps: Vec<McpCatalogEntry>,
 }
 
 fn default_sources() -> Vec<McpCatalogSource> {
@@ -117,7 +111,7 @@ fn default_sources() -> Vec<McpCatalogSource> {
 }
 
 /// Nombre de servidor que opencode acepta en `mcp`.
-fn normalize_server_name(raw: &str) -> Result<String, String> {
+pub fn normalize_server_name(raw: &str) -> Result<String, String> {
     let value = raw.trim();
     if value.is_empty() || value.len() > MAX_SERVER_NAME {
         return Err(format!(
@@ -159,7 +153,7 @@ fn validate_auth(auth: &McpCatalogAuth) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_config(config: &Value) -> Result<(), String> {
+pub fn validate_config(config: &Value) -> Result<(), String> {
     let Some(object) = config.as_object() else {
         return Err("La config del MCP debe ser un objeto.".into());
     };
@@ -230,26 +224,85 @@ fn validate_entry(entry: &McpCatalogEntry) -> Result<(), String> {
     validate_config(&entry.config)
 }
 
-/// Parsea y valida el JSON de una fuente. `source_id` se rellena al escanear.
-fn parse_catalog(raw: &str) -> Result<Vec<McpCatalogEntry>, String> {
-    let file: CatalogFile = serde_json::from_str(raw)
-        .map_err(|error| format!("El catálogo de MCPs no es JSON válido: {error}"))?;
-    if file.version != 1 {
-        return Err("El catálogo debe declarar version: 1.".into());
+/// Normaliza los campos de una entrada parseada como hace el dominio TS:
+/// recorta espacios, trunca la descripción y deduplica categorías.
+fn normalize_parsed_entry(mut entry: McpCatalogEntry) -> Result<McpCatalogEntry, String> {
+    entry.id = entry.id.trim().to_string();
+    entry.name = entry.name.trim().to_string();
+    entry.description = entry
+        .description
+        .trim()
+        .chars()
+        .take(MAX_DESCRIPTION)
+        .collect();
+    entry.homepage = match entry
+        .homepage
+        .as_deref()
+        .map(str::trim)
+        .filter(|url| !url.is_empty())
+    {
+        Some(url) => Some(normalize_url(url)?),
+        None => None,
+    };
+    let mut categories = Vec::new();
+    for category in entry.categories {
+        let category = category.trim().to_string();
+        if !categories.contains(&category) {
+            categories.push(category);
+        }
     }
-    if file.mcps.len() > MAX_ENTRIES {
+    entry.categories = categories;
+    if let McpCatalogAuth::Token {
+        header, help_url, ..
+    } = &mut entry.auth
+    {
+        *header = header.trim().to_string();
+        *help_url = help_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|url| !url.is_empty())
+            .map(str::to_string);
+    }
+    Ok(entry)
+}
+
+/// Parsea y valida un catálogo ya convertido a `serde_json::Value`.
+pub fn parse_catalog_value(raw: &Value) -> Result<Vec<McpCatalogEntry>, String> {
+    let Some(object) = raw.as_object() else {
+        return Err("El catálogo debe ser un objeto JSON.".into());
+    };
+    match object.get("version") {
+        Some(Value::Number(number)) if number.as_u64() == Some(1) => {}
+        _ => return Err("El catálogo debe declarar version: 1.".into()),
+    }
+    let Some(items) = object.get("mcps").and_then(Value::as_array) else {
+        return Err("El catálogo debe tener una lista «mcps».".into());
+    };
+    if items.len() > MAX_ENTRIES {
         return Err(format!(
             "El catálogo admite como máximo {MAX_ENTRIES} MCPs."
         ));
     }
+    let mut entries = Vec::with_capacity(items.len());
     let mut seen = HashSet::new();
-    for entry in &file.mcps {
-        validate_entry(entry)?;
+    for item in items {
+        let entry: McpCatalogEntry = serde_json::from_value(item.clone())
+            .map_err(|error| format!("Cada MCP del catálogo debe ser válido: {error}"))?;
+        let entry = normalize_parsed_entry(entry)?;
+        validate_entry(&entry)?;
         if !seen.insert(entry.id.clone()) {
             return Err(format!("Hay dos MCPs con el id «{}».", entry.id));
         }
+        entries.push(entry);
     }
-    Ok(file.mcps)
+    Ok(entries)
+}
+
+/// Parsea y valida el JSON de una fuente. `source_id` se rellena al escanear.
+fn parse_catalog(raw: &str) -> Result<Vec<McpCatalogEntry>, String> {
+    let value: Value = serde_json::from_str(raw)
+        .map_err(|error| format!("El catálogo de MCPs no es JSON válido: {error}"))?;
+    parse_catalog_value(&value)
 }
 
 fn decorate(
