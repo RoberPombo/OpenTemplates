@@ -282,6 +282,60 @@ const DEFINITIONS: &[Definition] = &[
         handler: true,
     },
     Definition {
+        id: "panel.workspace",
+        label: "Vista del workspace",
+        description: "Ir a la pestaña principal del workspace y sus repositorios.",
+        group: PaletteGroup::Paneles,
+        keywords: &["workspace", "inicio", "repositorios", "vista", "principal"],
+        requires: Requirement::Workspace,
+        handler: true,
+    },
+    Definition {
+        id: "panel.files",
+        label: "Archivos de sesión",
+        description: "Importar o exportar archivos de sesión (.json / .md).",
+        group: PaletteGroup::Paneles,
+        keywords: &["archivos", "ficheros", "sesión", "importar", "exportar"],
+        requires: Requirement::Workspace,
+        handler: true,
+    },
+    Definition {
+        id: "panel.chat",
+        label: "Chat del workspace",
+        description: "Abrir las sesiones y la conversación del workspace.",
+        group: PaletteGroup::Paneles,
+        keywords: &["chat", "conversación", "sesiones", "mensajes", "vista"],
+        requires: Requirement::Workspace,
+        handler: true,
+    },
+    Definition {
+        id: "panel.features",
+        label: "Features del workspace",
+        description: "Abrir el listado y editor de features.",
+        group: PaletteGroup::Paneles,
+        keywords: &["features", "vista", "editor", "artefactos"],
+        requires: Requirement::Workspace,
+        handler: true,
+    },
+    Definition {
+        id: "panel.delegations",
+        label: "Delegaciones",
+        description: "Abrir el panel de delegaciones y subagentes del workspace.",
+        group: PaletteGroup::Paneles,
+        keywords: &["delegaciones", "subagentes", "agentes", "vista"],
+        requires: Requirement::Workspace,
+        handler: true,
+    },
+    Definition {
+        id: "panel.race",
+        label: "Arena multi-run",
+        description: "Abrir el panel de carreras de modelos.",
+        group: PaletteGroup::Arena,
+        keywords: &["race", "arena", "vista", "panel"],
+        requires: Requirement::Workspace,
+        handler: true,
+    },
+    Definition {
         id: "panel.close",
         label: "Cerrar panel o dock activo",
         description: "Cerrar el terminal, las sesiones o el inspector, en ese orden.",
@@ -623,6 +677,12 @@ mod tests {
         "panel.diff",
         "panel.terminal",
         "panel.preview",
+        "panel.workspace",
+        "panel.files",
+        "panel.chat",
+        "panel.features",
+        "panel.delegations",
+        "panel.race",
         "panel.close",
         "race.launch",
     ];
@@ -871,6 +931,26 @@ mod tests {
         let commands = build_palette_commands(&context());
         let results = filter_palette_commands(&commands, "nueva");
         assert_eq!(results[0].id, "session.new");
+    }
+
+    #[test]
+    fn incluye_acciones_para_todas_las_vistas_existentes() {
+        let commands = build_palette_commands(&context());
+        for id in [
+            "panel.workspace",
+            "panel.files",
+            "panel.terminal",
+            "panel.chat",
+            "panel.diff",
+            "panel.features",
+            "panel.delegations",
+            "panel.race",
+            "panel.preview",
+        ] {
+            assert!(find(&commands, id).enabled, "{id}");
+        }
+        assert_eq!(filter_palette_commands(&commands, "archivos")[0].id, "panel.files");
+        assert_eq!(filter_palette_commands(&commands, "features")[0].id, "panel.features");
     }
 
     #[test]

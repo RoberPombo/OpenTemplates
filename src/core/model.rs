@@ -370,6 +370,18 @@ pub struct AppSettings {
     /// Minutos sin actividad antes de suspender un contexto.
     #[serde(default = "default_context_idle_minutes")]
     pub context_idle_minutes: u32,
+    /// Tema visual elegido (`dark`, `light`, `pitch`); `None` usa el oscuro.
+    #[serde(default)]
+    pub theme: Option<String>,
+    /// Acento visual elegido (`verde`, `azul`, `violeta`).
+    #[serde(default)]
+    pub accent: Option<String>,
+    /// Tipografía persistida como JSON (`uiFont`, `uiScale`, etc.).
+    #[serde(default)]
+    pub typography: Option<String>,
+    /// Overrides de atajos persistidos como JSON.
+    #[serde(default)]
+    pub shortcuts: Option<String>,
 }
 
 fn default_suspend_inactive() -> bool {
@@ -388,6 +400,10 @@ impl Default for AppSettings {
             default_profile_id: None,
             suspend_inactive_contexts: default_suspend_inactive(),
             context_idle_minutes: default_context_idle_minutes(),
+            theme: None,
+            accent: None,
+            typography: None,
+            shortcuts: None,
         }
     }
 }
@@ -1167,6 +1183,10 @@ mod tests {
         let legacy: AppSettings =
             serde_json::from_value(json!({ "defaultTemplateId": "p1" })).unwrap();
         assert_eq!(legacy.default_profile_id.as_deref(), Some("p1"));
+        assert!(legacy.theme.is_none());
+        assert!(legacy.accent.is_none());
+        assert!(legacy.typography.is_none());
+        assert!(legacy.shortcuts.is_none());
     }
 
     #[test]

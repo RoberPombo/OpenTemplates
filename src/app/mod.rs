@@ -1,5 +1,6 @@
 //! Pegamento de la UI Slint: runtime Tokio y estado compartido de la app.
 
+pub mod appearance;
 pub mod bridge;
 pub mod changes;
 pub mod chat;
@@ -10,6 +11,7 @@ pub mod delegations;
 pub mod features;
 pub mod lifecycle;
 pub mod notices;
+pub mod palette;
 pub mod preview;
 pub mod profiles;
 pub mod race;

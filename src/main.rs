@@ -1,20 +1,28 @@
 use opentemplates_ui::AppWindow;
+use opentemplates_ui::app::appearance::apply_appearance;
 use opentemplates_ui::app::bridge::{
     UiBridge, apply_profile_form, apply_subprofile_form, selected_feature_id,
     selected_workspace_id, show_error_banner,
 };
 use opentemplates_ui::app::delegations::DelegationForm;
 use opentemplates_ui::app::features::FeatureForm;
+use opentemplates_ui::app::palette::{self as palette_ui, PaletteState};
 use opentemplates_ui::app::preview as preview_ui;
 use opentemplates_ui::app::profiles::{ProfileForm, SubprofileForm};
 use opentemplates_ui::app::race::RaceForm;
 use opentemplates_ui::app::runtime::AppRuntime;
+use opentemplates_ui::app::settings::{SettingsForm, preview_settings};
 use opentemplates_ui::app::terminal as terminal_ui;
 #[cfg(test)]
 use opentemplates_ui::app::view::{resolve_selection, workspace_items};
+use opentemplates_ui::core::domain::palette::{PaletteAction, ShortcutContext};
+use opentemplates_ui::core::model::AppSettings;
 #[cfg(test)]
 use opentemplates_ui::core::model::{Bootstrap, Workspace, WorkspaceMode};
+use opentemplates_ui::core::state::AppState;
+use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 use slint::{ComponentHandle, Model as _, ModelRc, VecModel};
 
 fn main() -> Result<(), slint::PlatformError> {
@@ -31,15 +39,22 @@ fn main() -> Result<(), slint::PlatformError> {
 
     let app = AppWindow::new()?;
     let bridge = runtime.as_ref().map(|runtime| UiBridge::new(runtime, &app));
+    let app_state = runtime.as_ref().map(|runtime| Arc::clone(runtime.state()));
+    let palette_state = Rc::new(RefCell::new(PaletteState::default()));
+    let recent_ids = Rc::new(RefCell::new(Vec::<String>::new()));
     if let Some(error) = startup_error {
         show_error_banner(&app, error);
     }
 
     let select_bridge = bridge.clone();
+    let select_recent = Rc::clone(&recent_ids);
     let weak = app.as_weak();
     app.on_select_workspace(move |index| {
         if let Some(app) = weak.upgrade() {
             app.set_selected_index(index);
+            if let Some(id) = selected_workspace_id(&app) {
+                remember_recent(&select_recent, &id);
+            }
             app.set_workspace_log("".into());
             app.set_chat_selected_session("".into());
             app.set_chat_status("".into());
@@ -280,9 +295,13 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
+    let close_state = app_state.clone();
     let weak = app.as_weak();
     app.on_close_settings(move || {
         if let Some(app) = weak.upgrade() {
+            if let Some(state) = &close_state {
+                apply_appearance(&app, &current_settings(state));
+            }
             app.set_settings_visible(false);
         }
     });
@@ -293,10 +312,9 @@ fn main() -> Result<(), slint::PlatformError> {
         let Some(app) = weak.upgrade() else {
             return;
         };
-        let worktrees_root = app.get_settings_worktrees_root().to_string();
-        let idle_minutes = app.get_settings_idle_minutes().to_string();
+        let form = settings_form_from_window(&app);
         if let Some(bridge) = &save_settings_bridge {
-            bridge.save_settings(worktrees_root, idle_minutes);
+            bridge.save_settings(form);
         } else {
             show_error_banner(
                 &app,
@@ -1880,6 +1898,144 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
+    let preview_state = app_state.clone();
+    let weak = app.as_weak();
+    app.on_preview_appearance(move || {
+        if let Some(app) = weak.upgrade() {
+            let base = preview_state
+                .as_ref()
+                .map(|state| current_settings(state))
+                .unwrap_or_default();
+            let form = settings_form_from_window(&app);
+            let preview = preview_settings(&base, &form);
+            apply_appearance(&app, &preview);
+        }
+    });
+
+    let open_palette_state = Rc::clone(&palette_state);
+    let open_palette_app_state = app_state.clone();
+    let open_palette_recent = Rc::clone(&recent_ids);
+    let weak = app.as_weak();
+    app.on_open_palette(move || {
+        if let Some(app) = weak.upgrade() {
+            open_palette(
+                &app,
+                &open_palette_state,
+                open_palette_app_state.as_ref(),
+                &open_palette_recent,
+            );
+        }
+    });
+
+    let close_palette_state = Rc::clone(&palette_state);
+    let weak = app.as_weak();
+    app.on_close_palette(move || {
+        if let Some(app) = weak.upgrade() {
+            close_palette(&app, &close_palette_state);
+        }
+    });
+
+    let search_palette_state = Rc::clone(&palette_state);
+    let search_app_state = app_state.clone();
+    let search_recent = Rc::clone(&recent_ids);
+    let weak = app.as_weak();
+    app.on_palette_search(move |query| {
+        if let Some(app) = weak.upgrade() {
+            update_palette_query(
+                &app,
+                &search_palette_state,
+                search_app_state.as_ref(),
+                &search_recent,
+                query.as_str(),
+            );
+        }
+    });
+
+    let activate_palette_state = Rc::clone(&palette_state);
+    let activate_recent = Rc::clone(&recent_ids);
+    let weak = app.as_weak();
+    app.on_palette_activate(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let action = activate_palette_state.borrow().activate_selected();
+        if let Some(action) = action {
+            close_palette(&app, &activate_palette_state);
+            dispatch_palette_action(&app, action, &activate_recent);
+        }
+    });
+
+    let select_palette_state = Rc::clone(&palette_state);
+    let weak = app.as_weak();
+    app.on_palette_select(move |index| {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let mut state = select_palette_state.borrow_mut();
+        if index >= 0 && (index as usize) < state.commands.len() {
+            state.selected = index;
+            app.set_palette_selected_index(index);
+        }
+    });
+
+    let key_palette_state = Rc::clone(&palette_state);
+    let key_recent = Rc::clone(&recent_ids);
+    let key_app_state = app_state.clone();
+    let weak = app.as_weak();
+    app.on_handle_key(move |text, control, meta, shift, alt| {
+        let Some(app) = weak.upgrade() else {
+            return false;
+        };
+        let key = palette_ui::key_from_event_text(text.as_str());
+        if app.get_palette_visible() {
+            if (control || meta) && key.eq_ignore_ascii_case("k") {
+                close_palette(&app, &key_palette_state);
+                return true;
+            }
+            if key == "Escape" {
+                close_palette(&app, &key_palette_state);
+                return true;
+            }
+            if key == "Enter" {
+                app.invoke_palette_activate();
+                return true;
+            }
+            let consumed = key_palette_state.borrow_mut().handle_navigation(&key);
+            if consumed {
+                render_palette(&app, &key_palette_state);
+                return true;
+            }
+            return false;
+        }
+
+        let event = palette_ui::shortcut_event(text.as_str(), control, meta, shift, alt);
+        let settings = key_app_state
+            .as_ref()
+            .map(|state| current_settings(state))
+            .unwrap_or_default();
+        let overrides = palette_ui::shortcuts_from_settings(&settings);
+        let Some(action_id) =
+            palette_ui::shortcut_action(&event, &ShortcutContext::default(), &overrides)
+        else {
+            return false;
+        };
+        if action_id == "palette.open" {
+            open_palette(
+                &app,
+                &key_palette_state,
+                key_app_state.as_ref(),
+                &key_recent,
+            );
+            return true;
+        }
+        let recent = key_recent.borrow().clone();
+        let context = palette_ui::context_from_window(&app, &settings, recent);
+        let Some(action) = palette_ui::action_for_shortcut(&context, &action_id) else {
+            return false;
+        };
+        dispatch_palette_action(&app, action, &key_recent)
+    });
+
     let result = app.run();
     if let Some(bridge) = &bridge {
         bridge.shutdown_terminals();
@@ -1889,6 +2045,228 @@ fn main() -> Result<(), slint::PlatformError> {
     drop(app);
     drop(runtime);
     result
+}
+
+fn current_settings(state: &AppState) -> AppSettings {
+    state
+        .settings
+        .lock()
+        .map(|settings| settings.clone())
+        .unwrap_or_default()
+}
+
+fn settings_form_from_window(app: &AppWindow) -> SettingsForm {
+    SettingsForm {
+        worktrees_root: app.get_settings_worktrees_root().to_string(),
+        idle_minutes: app.get_settings_idle_minutes().to_string(),
+        theme: app.get_settings_theme().to_string(),
+        accent: app.get_settings_accent().to_string(),
+        ui_font: app.get_settings_ui_font().to_string(),
+        code_font: app.get_settings_code_font().to_string(),
+        ui_scale: app.get_settings_ui_scale().to_string(),
+        chat_scale: app.get_settings_chat_scale().to_string(),
+        ui_weight: app.get_settings_ui_weight().to_string(),
+        terminal_size: app.get_settings_terminal_size().to_string(),
+        code_size: app.get_settings_code_size().to_string(),
+    }
+}
+
+fn remember_recent(recent: &Rc<RefCell<Vec<String>>>, workspace_id: &str) {
+    let mut ids = recent.borrow_mut();
+    ids.retain(|id| id != workspace_id);
+    ids.insert(0, workspace_id.to_string());
+    ids.truncate(12);
+}
+
+fn palette_context_for_window(
+    app: &AppWindow,
+    app_state: Option<&Arc<AppState>>,
+    recent: &Rc<RefCell<Vec<String>>>,
+) -> opentemplates_ui::core::domain::palette::PaletteContext {
+    let settings = app_state
+        .map(|state| current_settings(state))
+        .unwrap_or_default();
+    let recent_ids = recent.borrow().clone();
+    palette_ui::context_from_window(app, &settings, recent_ids)
+}
+
+fn render_palette(app: &AppWindow, state: &Rc<RefCell<PaletteState>>) {
+    let state = state.borrow();
+    let items = palette_ui::palette_items(&state.commands, palette_ui::platform_name());
+    app.set_palette_items(ModelRc::from(Rc::new(VecModel::from(items))));
+    app.set_palette_selected_index(state.selected);
+}
+
+fn open_palette(
+    app: &AppWindow,
+    state: &Rc<RefCell<PaletteState>>,
+    app_state: Option<&Arc<AppState>>,
+    recent: &Rc<RefCell<Vec<String>>>,
+) {
+    let context = palette_context_for_window(app, app_state, recent);
+    {
+        let mut state = state.borrow_mut();
+        state.clear();
+        state.refresh(context);
+    }
+    app.set_palette_query("".into());
+    render_palette(app, state);
+    app.set_palette_visible(true);
+}
+
+fn close_palette(app: &AppWindow, state: &Rc<RefCell<PaletteState>>) {
+    app.set_palette_visible(false);
+    state.borrow_mut().clear();
+}
+
+fn update_palette_query(
+    app: &AppWindow,
+    state: &Rc<RefCell<PaletteState>>,
+    app_state: Option<&Arc<AppState>>,
+    recent: &Rc<RefCell<Vec<String>>>,
+    query: &str,
+) {
+    let context = palette_context_for_window(app, app_state, recent);
+    {
+        let mut state = state.borrow_mut();
+        state.set_context(context);
+        state.set_query(query);
+    }
+    render_palette(app, state);
+}
+
+fn select_workspace_by_id(
+    app: &AppWindow,
+    workspace_id: &str,
+    recent: &Rc<RefCell<Vec<String>>>,
+) -> bool {
+    let workspaces = app.get_workspaces();
+    for index in 0..workspaces.row_count() {
+        if let Some(item) = workspaces.row_data(index) {
+            if item.id.as_str() == workspace_id {
+                remember_recent(recent, workspace_id);
+                app.invoke_select_workspace(index as i32);
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn dispatch_palette_action(
+    app: &AppWindow,
+    action: PaletteAction,
+    recent: &Rc<RefCell<Vec<String>>>,
+) -> bool {
+    match action {
+        PaletteAction::Create => {
+            app.set_settings_visible(false);
+            app.set_active_tab("workspace".into());
+            true
+        }
+        PaletteAction::Select { workspace_id } => {
+            select_workspace_by_id(app, &workspace_id, recent)
+        }
+        PaletteAction::Cycle { workspace_id, .. } => workspace_id
+            .map(|id| select_workspace_by_id(app, &id, recent))
+            .unwrap_or(false),
+        PaletteAction::OpenPalette => {
+            app.invoke_open_palette();
+            true
+        }
+        PaletteAction::Delegate { id } => dispatch_palette_delegate(app, &id),
+        PaletteAction::Unknown { .. } => false,
+    }
+}
+
+fn dispatch_palette_delegate(app: &AppWindow, id: &str) -> bool {
+    match id {
+        "workspace.settings" => {
+            app.invoke_open_settings();
+            true
+        }
+        "workspace.stop" => {
+            app.invoke_stop_workspace();
+            true
+        }
+        "session.new" => {
+            app.set_settings_visible(false);
+            app.set_active_tab("chat".into());
+            app.invoke_new_chat_session();
+            true
+        }
+        "panel.workspace" => {
+            app.set_settings_visible(false);
+            app.set_active_tab("workspace".into());
+            true
+        }
+        "panel.files" => {
+            app.set_settings_visible(false);
+            app.set_active_tab("archivos".into());
+            true
+        }
+        "panel.chat" => {
+            app.set_settings_visible(false);
+            app.set_active_tab("chat".into());
+            app.invoke_open_chat();
+            true
+        }
+        "panel.diff" => {
+            app.set_settings_visible(false);
+            app.set_active_tab("cambios".into());
+            app.set_changes_diff_staged(false);
+            app.invoke_open_changes();
+            true
+        }
+        "panel.features" => {
+            app.set_settings_visible(false);
+            app.set_active_tab("features".into());
+            app.invoke_refresh_features();
+            true
+        }
+        "panel.delegations" => {
+            app.set_settings_visible(false);
+            app.set_active_tab("delegaciones".into());
+            app.invoke_refresh_delegations();
+            true
+        }
+        "panel.race" | "race.launch" => {
+            app.set_settings_visible(false);
+            app.set_active_tab("race".into());
+            app.invoke_refresh_races();
+            true
+        }
+        "panel.terminal" => {
+            app.set_settings_visible(false);
+            app.set_active_tab("terminal".into());
+            app.invoke_open_terminal();
+            true
+        }
+        "panel.preview" => {
+            app.set_settings_visible(false);
+            app.set_active_tab("preview".into());
+            app.invoke_probe_preview();
+            true
+        }
+        "panel.close" => {
+            if app.get_palette_visible() {
+                app.invoke_close_palette();
+                true
+            } else if app.get_settings_visible() {
+                app.invoke_close_settings();
+                true
+            } else if app.get_feature_delete_preview_visible() {
+                app.set_feature_delete_preview_visible(false);
+                true
+            } else if app.get_race_confirm_visible() {
+                app.set_race_confirm_visible(false);
+                true
+            } else {
+                false
+            }
+        }
+        _ => false,
+    }
 }
 
 fn reset_feature_editor(app: &AppWindow) {

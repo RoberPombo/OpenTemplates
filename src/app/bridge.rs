@@ -23,8 +23,9 @@ use crate::core::domain::chat::{
 use crate::core::model::Bootstrap;
 use crate::core::state::AppState;
 use crate::core::terminal::{PtyEvent, PtySession};
-use crate::{AppWindow, ChatBlockItem, TerminalLineItem, TerminalSpanItem};
+use crate::{AppWindow, ChatBlockItem, ShortcutItem, TerminalLineItem, TerminalSpanItem};
 
+use super::appearance::apply_appearance;
 use super::changes::{self as changes_ui, ChangesSnapshot, CommitOutcome, DiffView};
 use super::chat::{self as chat_ui, ChatBlockData, ChatSnapshot};
 use super::contexts::{
@@ -1088,11 +1089,7 @@ impl UiBridge {
 
     /// Valida y guarda los ajustes globales, refresca el estado y actualiza el
     /// formulario con los valores efectivos.
-    pub fn save_settings(&self, worktrees_root: String, idle_minutes: String) {
-        let form = SettingsForm {
-            worktrees_root,
-            idle_minutes,
-        };
+    pub fn save_settings(&self, form: SettingsForm) {
         let state = Arc::clone(&self.state);
         let notices = Arc::clone(&self.notices);
         self.spawn(
@@ -1876,6 +1873,8 @@ fn clear_terminal_view(app: &AppWindow) {
 }
 
 fn apply_bootstrap_to_window(app: &AppWindow, bootstrap: &Bootstrap, notices: &Mutex<NoticeState>) {
+    apply_appearance(app, &bootstrap.settings);
+    apply_shortcuts_to_window(app, &bootstrap.settings);
     let items = workspace_items(bootstrap);
     let selected = resolve_selection(app.get_selected_index(), items.len());
     let repos = repo_items(bootstrap);
@@ -1889,6 +1888,19 @@ fn apply_bootstrap_to_window(app: &AppWindow, bootstrap: &Bootstrap, notices: &M
         selected_repo,
         notices,
     );
+}
+
+fn apply_shortcuts_to_window(app: &AppWindow, settings: &crate::core::model::AppSettings) {
+    let overrides = super::palette::shortcuts_from_settings(settings);
+    let items: Vec<ShortcutItem> =
+        super::palette::shortcut_labels(&overrides, super::palette::platform_name())
+            .into_iter()
+            .map(|(label, shortcut)| ShortcutItem {
+                label: label.into(),
+                shortcut: shortcut.into(),
+            })
+            .collect();
+    app.set_settings_shortcuts(ModelRc::from(Rc::new(VecModel::from(items))));
 }
 
 fn apply_changes_snapshot(app: &AppWindow, snapshot: &ChangesSnapshot) {
@@ -2324,6 +2336,15 @@ fn apply_state_to_window(
 fn apply_settings_form(app: &AppWindow, form: &SettingsForm) {
     app.set_settings_worktrees_root(form.worktrees_root.clone().into());
     app.set_settings_idle_minutes(form.idle_minutes.clone().into());
+    app.set_settings_theme(form.theme.clone().into());
+    app.set_settings_accent(form.accent.clone().into());
+    app.set_settings_ui_font(form.ui_font.clone().into());
+    app.set_settings_code_font(form.code_font.clone().into());
+    app.set_settings_ui_scale(form.ui_scale.clone().into());
+    app.set_settings_chat_scale(form.chat_scale.clone().into());
+    app.set_settings_ui_weight(form.ui_weight.clone().into());
+    app.set_settings_terminal_size(form.terminal_size.clone().into());
+    app.set_settings_code_size(form.code_size.clone().into());
 }
 
 /// Id de la feature seleccionada o en edición en la ventana.
