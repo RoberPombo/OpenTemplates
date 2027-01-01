@@ -3,10 +3,11 @@
 Instantánea de lo migrado a Rust + Slint (tareas T1–T8, D1–D9c, W1–W10 y
 P1–P7) y de lo que queda pendiente respecto a `../OpenConfApp` (React + Tauri).
 
-**Decisión explícita:** la retirada de Tauri / `../OpenConfApp` **no se hace en
-esta sesión ni en la fase P**. La app original sigue intacta y funcionando en
-paralelo; este documento verifica el estado de paridad y deja documentado lo
-que falta antes de retirarla.
+**Estado del repositorio:** la migración Rust + Slint sustituye al código
+React + Tauri en `RoberPombo/OpenTemplates` (ramas `main` y `develop`, con
+`main` como rama por defecto). La app original queda solo como referencia
+local en `../OpenConfApp`; no se mantiene retrocompatibilidad ni migración de
+datos/updater de la app antigua.
 
 ## Lo migrado
 
@@ -65,9 +66,9 @@ que falta antes de retirarla.
 
 ## Lo pendiente y diferencias conocidas
 
-1. **Retirada de Tauri / `../OpenConfApp`: NO realizada.** No se borra ni
-   modifica el proyecto original, ni se migran sus workflows, releases,
-   updater ni configuración de empaquetado. Queda fuera de la fase P.
+1. **Retirada de Tauri / `../OpenConfApp`: hecha en el repositorio.** El
+   repositorio remoto ya contiene solo la app Rust + Slint; el proyecto local
+   original no se modifica y no se migran sus datos, workflows ni updater.
 2. **Empaquetado y publicación:** P1–P2 cerraron `LICENSE`, iconos,
    `.desktop`, `.deb` y CI de Linux; P6 añadió scripts y compatibilidad para
    macOS (`.dmg`) y Windows (instalador NSIS `.exe`); P7 añadió el workflow de
