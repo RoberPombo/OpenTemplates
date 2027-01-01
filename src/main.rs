@@ -498,6 +498,39 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
+    let check_updates_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_check_updates(move || {
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        if let Some(bridge) = &check_updates_bridge {
+            app.set_about_update_status("Buscando actualizaciones…".into());
+            bridge.check_updates(true);
+        } else {
+            app.set_about_update_status(
+                "No se pudo comprobar: la aplicación no está disponible".into(),
+            );
+        }
+    });
+
+    let install_update_bridge = bridge.clone();
+    app.on_update_install(move || {
+        if let Some(bridge) = &install_update_bridge {
+            bridge.install_update();
+        }
+    });
+
+    let dismiss_update_bridge = bridge.clone();
+    let weak = app.as_weak();
+    app.on_update_dismiss(move || {
+        if let Some(bridge) = &dismiss_update_bridge {
+            bridge.dismiss_update();
+        } else if let Some(app) = weak.upgrade() {
+            app.set_update_visible(false);
+        }
+    });
+
     let weak = app.as_weak();
     app.on_select_profile(move |index| {
         let Some(app) = weak.upgrade() else {
@@ -2217,6 +2250,12 @@ fn main() -> Result<(), slint::PlatformError> {
             return false;
         };
         let key = palette_ui::key_from_event_text(text.as_str());
+        if app.get_update_visible() {
+            if key == "Escape" {
+                app.invoke_update_dismiss();
+            }
+            return true;
+        }
         if app.get_about_visible() {
             if key == "Escape" {
                 app.invoke_close_about();
@@ -2282,6 +2321,9 @@ fn main() -> Result<(), slint::PlatformError> {
         dispatch_palette_action(&app, action, &key_recent, key_bridge.as_ref())
     });
 
+    if let Some(bridge) = &bridge {
+        bridge.check_updates(false);
+    }
     let result = app.run();
     if let Some(bridge) = &bridge {
         bridge.shutdown_terminals();
@@ -2559,7 +2601,10 @@ fn dispatch_palette_delegate(app: &AppWindow, id: &str, bridge: Option<&UiBridge
             true
         }
         "panel.close" => {
-            if app.get_about_visible() {
+            if app.get_update_visible() {
+                app.invoke_update_dismiss();
+                true
+            } else if app.get_about_visible() {
                 app.invoke_close_about();
                 true
             } else if app.get_overlay_visible() {

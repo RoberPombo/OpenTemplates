@@ -58,7 +58,7 @@ Data dir actual: `$XDG_DATA_HOME/com.alukard.opentemplates` o, por defecto,
 | 3.2 | Cambiar tema entre **Oscuro**, **Claro** y **Pitch Black**, y acento entre **Verde**, **Azul** y **Violeta**. | La previsualización se aplica al instante en toda la ventana y persiste tras **Guardar cambios** y reiniciar. | [ ] |
 | 3.3 | Ajustar fuente UI, fuente de código, escalas UI/chat, peso y tamaños de terminal/código. | Los textos y bloques de código cambian de forma coherente, sin cortes graves, y persisten al reiniciar. | [ ] |
 | 3.4 | Alternar **Notificaciones nativas** y guardar. | El valor persiste; desactivado no lanza notificación de escritorio y los toasts in-app siguen funcionando. | [ ] |
-| 3.5 | Pulsar **Acerca de** en Ajustes y abrir la paleta (`Ctrl+K`) → «Acerca de OpenTemplates». | Se muestra versión `0.2.4`, licencia MIT y atribución `AboutSlint` (Slint 1.19.1 Royalty-free 2.0/GPL-3.0); Escape cierra. | [ ] |
+| 3.5 | Pulsar **Acerca de** en Ajustes y abrir la paleta (`Ctrl+K`) → «Acerca de OpenTemplates». | Se muestra versión `0.3.0`, licencia MIT y atribución `AboutSlint` (Slint 1.19.1 Royalty-free 2.0/GPL-3.0); Escape cierra. | [ ] |
 
 ## 4. Contextos y limpieza
 
@@ -170,8 +170,8 @@ operativo.
 
 | # | Pasos | Resultado esperado | Hecho |
 | --- | --- | --- | --- |
-| 13.1 | `packaging/build-deb.sh` y revisar `dpkg-deb --info` / `--contents target/dist/*.deb` y `dpkg -c`. | Genera `opentemplates_0.2.4_<arch>.deb` con binario en `/usr/bin/opentemplates-ui`, `.desktop`, iconos hicolor 32/128/256/512, copyright MIT y `Depends` calculado; sin scripts de maintainer ni datos de usuario. | [ ] |
-| 13.2 | En una máquina/VM/entorno limpio de Linux, instalar con `sudo apt install ./target/dist/opentemplates_0.2.4_<arch>.deb` (o `dpkg -i` resolviendo dependencias). | Instala sin errores de dependencias; `opentemplates-ui --help`/arranque funciona y el menú de aplicaciones muestra OpenTemplates con su icono. | [ ] |
+| 13.1 | `packaging/build-deb.sh` y revisar `dpkg-deb --info` / `--contents target/dist/*.deb` y `dpkg -c`. | Genera `opentemplates_0.3.0_<arch>.deb` con binario en `/usr/bin/opentemplates-ui`, `.desktop`, iconos hicolor 32/128/256/512, copyright MIT y `Depends` calculado; sin scripts de maintainer ni datos de usuario. | [ ] |
+| 13.2 | En una máquina/VM/entorno limpio de Linux, instalar con `sudo apt install ./target/dist/opentemplates_0.3.0_<arch>.deb` (o `dpkg -i` resolviendo dependencias). | Instala sin errores de dependencias; `opentemplates-ui --help`/arranque funciona y el menú de aplicaciones muestra OpenTemplates con su icono. | [ ] |
 | 13.3 | Validar el `.desktop` instalado con `desktop-file-validate /usr/share/applications/opentemplates.desktop`. | Validación limpia; `Exec=opentemplates-ui %U`, `Icon=opentemplates` y `StartupWMClass=OpenTemplates` coinciden con el binario/icono. | [ ] |
 | 13.4 | Lanzar la app instalada en Wayland y en X11, abrir el diálogo nativo de importar/exportar y repetir el arranque/migración de datos del bloque 1 sobre una copia. | La app arranca, detecta `opencode`/`git`, el diálogo nativo funciona con portal (y con fallback si no hay portal) y los datos del usuario se conservan. | [ ] |
 | 13.5 | Desinstalar con `sudo apt remove opentemplates`. | Quita binario, `.desktop` e iconos sin borrar `~/.local/share/com.alukard.opentemplates` ni datos de usuario. | [ ] |
@@ -181,7 +181,7 @@ operativo.
 Rellenar al completar la checklist:
 
 - Fecha:
-- Commit/versión: `0.2.4` (`git rev-parse HEAD`: )
+- Commit/versión: `0.3.0` (`git rev-parse HEAD`: )
 - Entorno: distro / kernel / Wayland o X11 / versión de `opencode` / `gh` / `git`
 - Resultado: bloques 1–13 en verde / incidencias encontradas:
 - Incidencias o diferencias observadas respecto a `docs/paridad-slint.md`:

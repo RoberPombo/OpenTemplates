@@ -24,6 +24,7 @@ use crate::core::domain::chat::{
 use crate::core::model::{Bootstrap, WorkspaceMode};
 use crate::core::state::AppState;
 use crate::core::terminal::{PtyEvent, PtySession};
+use crate::core::updater;
 use crate::{
     AppWindow, ChatBlockItem, ShortcutItem, TerminalLineItem, TerminalSpanItem, ToastItem,
 };
@@ -91,6 +92,7 @@ pub struct UiBridge {
     chat_stream: Arc<Mutex<Option<ChatStreamHandle>>>,
     terminals: Arc<Mutex<terminal_ui::TerminalManager>>,
     preview_probe_generation: Arc<AtomicU64>,
+    pending_update: Arc<Mutex<Option<updater::UpdateInfo>>>,
 }
 
 impl UiBridge {
@@ -106,6 +108,7 @@ impl UiBridge {
             chat_stream: Arc::new(Mutex::new(None)),
             terminals: Arc::new(Mutex::new(terminal_ui::TerminalManager::new())),
             preview_probe_generation: Arc::new(AtomicU64::new(0)),
+            pending_update: Arc::new(Mutex::new(None)),
         };
         bridge.apply_bootstrap(runtime.bootstrap());
         sync_profile_form(window);
@@ -1675,6 +1678,103 @@ impl UiBridge {
                 );
             },
         );
+    }
+
+    /// Comprueba si hay una release más reciente. La comprobación automática
+    /// del arranque ignora los fallos y la ausencia de actualización; la
+    /// manual refleja el resultado en el diálogo «Acerca de».
+    pub fn check_updates(&self, manual: bool) {
+        let pending = Arc::clone(&self.pending_update);
+        let weak = self.window.clone();
+        self.handle.spawn(async move {
+            let outcome = updater::check_for_update().await;
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(app) = weak.upgrade() else {
+                    return;
+                };
+                match outcome {
+                    Ok(Some(info)) => {
+                        *lock_pending_update(&pending) = Some(info.clone());
+                        app.set_update_version(info.version.into());
+                        app.set_update_current_version(info.current_version.into());
+                        app.set_update_notes(info.notes.into());
+                        app.set_update_status("Puedes aplazarlo".into());
+                        app.set_update_busy(false);
+                        app.set_update_installed(false);
+                        app.set_update_error(false);
+                        app.set_update_visible(true);
+                    }
+                    Ok(None) => {
+                        if manual {
+                            app.set_about_update_status(
+                                format!("Estás en la última versión ({}).", updater::current_version())
+                                    .into(),
+                            );
+                        }
+                    }
+                    Err(error) => {
+                        if manual {
+                            app.set_about_update_status(
+                                format!("No se pudo comprobar: {error}").into(),
+                            );
+                        }
+                    }
+                }
+            });
+        });
+    }
+
+    /// Descarga el instalador de la actualización pendiente y lo lanza.
+    pub fn install_update(&self) {
+        let info = match lock_pending_update(&self.pending_update).clone() {
+            Some(info) => info,
+            None => return,
+        };
+        if let Some(app) = self.window.upgrade() {
+            app.set_update_busy(true);
+            app.set_update_error(false);
+            app.set_update_status("Descargando instalador…".into());
+        }
+        let weak = self.window.clone();
+        self.handle.spawn(async move {
+            let outcome = updater::download_and_launch(&info).await;
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(app) = weak.upgrade() else {
+                    return;
+                };
+                app.set_update_busy(false);
+                match outcome {
+                    Ok(_) => {
+                        app.set_update_installed(true);
+                        app.set_update_error(false);
+                        app.set_update_status(
+                            "Instalador lanzado. Sigue las instrucciones y reinicia la aplicación."
+                                .into(),
+                        );
+                    }
+                    Err(error) => {
+                        app.set_update_installed(false);
+                        app.set_update_error(true);
+                        app.set_update_status(error.into());
+                    }
+                }
+            });
+        });
+    }
+
+    /// Cierra el aviso de actualización salvo que haya una descarga en curso.
+    pub fn dismiss_update(&self) {
+        let Some(app) = self.window.upgrade() else {
+            return;
+        };
+        if app.get_update_busy() {
+            return;
+        }
+        app.set_update_visible(false);
+        app.set_update_status("".into());
+        app.set_update_error(false);
+        app.set_update_installed(false);
+        *lock_pending_update(&self.pending_update) = None;
     }
 
     /// Crea o actualiza un perfil, refresca listas y rellena el formulario con
@@ -3444,6 +3544,14 @@ fn lock_notices(notices: &Mutex<NoticeState>) -> MutexGuard<'_, NoticeState> {
 
 fn lock_toasts(toasts: &Mutex<NotificationQueue>) -> MutexGuard<'_, NotificationQueue> {
     toasts
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn lock_pending_update(
+    pending: &Mutex<Option<updater::UpdateInfo>>,
+) -> MutexGuard<'_, Option<updater::UpdateInfo>> {
+    pending
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }

@@ -1,7 +1,7 @@
 # Empaquetado de la UI Slint
 
 Este documento describe cómo compilar y empaquetar la app Rust + Slint
-(`opentemplates-ui`, versión `0.2.4`) por plataforma con lo que existe hoy en
+(`opentemplates-ui`, versión `0.3.0`) por plataforma con lo que existe hoy en
 este repositorio, y qué metadatos faltan antes de publicar artefactos.
 
 ## Estado actual del repositorio
@@ -67,10 +67,18 @@ este repositorio, y qué metadatos faltan antes de publicar artefactos.
     `softprops/action-gh-release@v2`; el resto del workflow usa
     `contents: read`. No firma, no notariza y no toca `../OpenConfApp`.
   - `ci.yml` se mantiene como CI de Linux (tests, build release y `.deb`).
+- **Updater**: `core/updater.rs` consulta
+  `https://api.github.com/repos/RoberPombo/OpenTemplates/releases/latest` al
+  arrancar (silencioso si falla o no hay novedad) y desde el botón **Buscar
+  actualizaciones** del diálogo «Acerca de». Si la release es más nueva y tiene
+  asset para la plataforma/arquitectura (`.deb`, `.dmg` o `_setup.exe`), muestra
+  un modal con las notas y **Actualizar ahora** descarga el asset a
+  `temp/opentemplates-updates` y lo lanza con `xdg-open` (Linux), `open`
+  (macOS) o ejecutando el `.exe` (Windows). No firma ni verifica el binario.
 - **Pendiente**: firma/notarización, prueba de los artefactos en máquinas
   limpias (checklist en [`docs/verificacion-manual.md`](verificacion-manual.md)),
-  ejecución real del workflow en GitHub Actions y decisión sobre updater. En
-  Linux el artefacto es `.deb`; **no se hace AppImage**.
+  ejecución real del workflow en GitHub Actions y prueba del updater contra una
+  release publicada. En Linux el artefacto es `.deb`; **no se hace AppImage**.
 - El diálogo «Acerca de» (`Acerca de OpenTemplates` en el encabezado de Ajustes
   y en la paleta con `Ctrl+K`) muestra la versión de la app y `AboutSlint`
   junto al texto de atribución, cubriendo la condición de la licencia Slint
@@ -176,7 +184,7 @@ packaging/build-deb.sh
 ```
 
 El script añade `~/.cargo/bin` al `PATH`, lee la versión de `Cargo.toml`
-(`0.2.4`), compila `cargo build --release --offline --locked`, prepara el árbol
+(`0.3.0`), compila `cargo build --release --offline --locked`, prepara el árbol
 en `target/dist/opentemplates_<version>_<arch>/` y escribe el paquete en
 `target/dist/opentemplates_<version>_<arch>.deb` (ignorado por git porque todo
 `target/` lo está). `DIST_DIR` permite cambiar el directorio de salida.
@@ -185,7 +193,7 @@ Contenido del paquete (verificado en local con `dpkg-deb --info` y
 `dpkg-deb --contents`):
 
 ```text
-opentemplates_0.2.4_amd64/
+opentemplates_0.3.0_amd64/
 ├── DEBIAN/control
 └── usr/
     ├── bin/opentemplates-ui
@@ -203,7 +211,7 @@ opentemplates_0.2.4_amd64/
 
 ```text
 Package: opentemplates
-Version: 0.2.4
+Version: 0.3.0
 Architecture: amd64
 Maintainer: Roberto Pombo Otero <robertopombootero@gmail.com>
 Section: utils
@@ -366,9 +374,9 @@ limpia. No hay firma de código Authenticode.
    artefacto: ~~hecho en P2~~ (`.github/workflows/ci.yml`). Workflow de
    release multiplataforma con matriz Linux/macOS/Windows y adjunto de
    artefactos en tags `v*`: ~~hecho en P7~~
-   (`.github/workflows/release.yml`). Queda pendiente la decisión sobre
-   updater (el actual de `../OpenConfApp` usa Tauri y no aplica a este
-   binario).
+   (`.github/workflows/release.yml`). El updater está implementado en
+   `core/updater.rs` sin Tauri (comprobación de `releases/latest`, descarga y
+   lanzamiento del instalador de la plataforma).
 6. ~~Checklist de verificación manual con GUI y `.deb` instalado.~~ Documentada
    en P5 en [`docs/verificacion-manual.md`](verificacion-manual.md); **su
    ejecución real sigue pendiente**.
