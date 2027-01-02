@@ -78,8 +78,12 @@ if command -v ldd >/dev/null 2>&1 && command -v dpkg-query >/dev/null 2>&1; then
   )
   for lib in "${LIBS[@]}"; do
     [[ -e "$lib" ]] || continue
-    pkg="$(LC_ALL=C dpkg-query -S "$lib" 2>/dev/null |
-      awk -F': ' '{ name=$1; sub(/:.*/, "", name); if (name ~ /^[a-z0-9][a-z0-9+.-]*$/) { print name; exit } }')"
+    # Con `pipefail`, un `dpkg-query` que no resuelve una ruta (p. ej. el
+    # enlazador dinámico) abortaría el script; se ignora y se sigue con ldd.
+    pkg="$(
+      LC_ALL=C dpkg-query -S "$lib" 2>/dev/null |
+        awk -F': ' '{ name=$1; sub(/:.*/, "", name); if (name ~ /^[a-z0-9][a-z0-9+.-]*$/) { print name; exit } }' || true
+    )"
     [[ -n "$pkg" ]] && DEPS+=("$pkg")
   done
 fi
