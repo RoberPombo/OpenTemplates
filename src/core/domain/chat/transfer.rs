@@ -162,7 +162,7 @@ fn iso_timestamp(ms: i64) -> String {
     Timestamp::from_millisecond(ms)
         .map(|timestamp| {
             timestamp
-                .to_zoned(TimeZone::UTC)
+                .to_zoned_datetime(TimeZone::UTC)
                 .strftime("%Y-%m-%dT%H:%M:%S%.3fZ")
                 .to_string()
         })
@@ -359,7 +359,7 @@ fn local_date_stamp(now_ms: i64) -> String {
     Timestamp::from_millisecond(now_ms)
         .map(|timestamp| {
             timestamp
-                .to_zoned(TimeZone::system())
+                .to_zoned_datetime(TimeZone::system())
                 .strftime("%Y%m%d")
                 .to_string()
         })

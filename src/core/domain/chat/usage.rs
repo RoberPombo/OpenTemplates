@@ -285,7 +285,7 @@ pub fn budget_day(now: f64, timezone: Option<&str>) -> String {
         .filter(|tz| !tz.is_empty())
         .and_then(|tz| TimeZone::get(tz).ok())
         .unwrap_or_else(TimeZone::system);
-    timestamp.to_zoned(tz).strftime("%Y-%m-%d").to_string()
+    timestamp.to_zoned_datetime(tz).strftime("%Y-%m-%d").to_string()
 }
 
 pub struct BudgetAlertInput<'a> {
