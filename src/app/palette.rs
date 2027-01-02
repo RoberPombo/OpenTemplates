@@ -195,11 +195,7 @@ pub fn action_state(context: &PaletteContext) -> PaletteActionState {
 }
 
 pub fn platform_name() -> &'static str {
-    match std::env::consts::OS {
-        "macos" => "macos",
-        "windows" => "windows",
-        other => other,
-    }
+    std::env::consts::OS
 }
 
 pub fn palette_items(commands: &[PaletteCommand], platform: &str) -> Vec<PaletteItem> {

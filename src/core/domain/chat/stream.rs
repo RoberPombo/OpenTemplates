@@ -423,7 +423,7 @@ pub fn apply_chat_event(
 #[derive(Debug, Clone, PartialEq)]
 pub enum ChatStreamAction {
     Event {
-        event: ChatEvent,
+        event: Box<ChatEvent>,
         session_id: Option<String>,
     },
     Reset,
@@ -434,7 +434,7 @@ pub enum ChatStreamAction {
     },
     ModelChosen {
         key: String,
-        model: Option<ModelOption>,
+        model: Option<Box<ModelOption>>,
     },
     Choices {
         model_choice: Option<String>,
@@ -495,7 +495,7 @@ pub fn chat_stream_reducer(state: &ChatStreamState, action: ChatStreamAction) ->
         ChatStreamAction::ModelChosen { key, model } => {
             let mut next = state.clone();
             next.model_choice = key;
-            next.variant = effective_variant(&state.variant, model.as_ref());
+            next.variant = effective_variant(&state.variant, model.as_deref());
             next
         }
         ChatStreamAction::Choices {
@@ -1233,7 +1233,7 @@ mod tests {
             &current,
             ChatStreamAction::ModelChosen {
                 key: claude().key,
-                model: Some(claude()),
+                model: Some(Box::new(claude())),
             },
         );
         assert_eq!(supported.variant, "high");
@@ -1247,7 +1247,7 @@ mod tests {
             &current,
             ChatStreamAction::ModelChosen {
                 key: gpt.key.clone(),
-                model: Some(gpt),
+                model: Some(Box::new(gpt)),
             },
         );
         assert_eq!(unsupported.variant, "");
@@ -1310,10 +1310,10 @@ mod tests {
         current = chat_stream_reducer(
             &current,
             ChatStreamAction::Event {
-                event: ChatEvent::with_data(
+                event: Box::new(ChatEvent::with_data(
                     "session.text.delta",
                     json!({ "sessionID": "s1", "assistantMessageID": "m", "delta": "t" }),
-                ),
+                )),
                 session_id: Some("s1".into()),
             },
         );
@@ -1353,10 +1353,10 @@ mod tests {
         let next = chat_stream_reducer(
             &current,
             ChatStreamAction::Event {
-                event: ChatEvent::with_data(
+                event: Box::new(ChatEvent::with_data(
                     "session.tool.called",
                     json!({ "sessionID": "s1" }),
-                ),
+                )),
                 session_id: Some("s1".into()),
             },
         );

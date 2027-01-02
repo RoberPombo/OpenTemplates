@@ -2,16 +2,15 @@
 
 /// Último segmento de una ruta (nombre de carpeta).
 pub fn folder_name(path: &str) -> String {
-    path.split('/')
-        .filter(|segment| !segment.is_empty())
-        .last()
+    path.split('/').rfind(|segment| !segment.is_empty())
         .unwrap_or(path)
         .to_string()
 }
 
 /// Retira acentos/diacríticos latinos comunes y marcas combinantes.
 pub(crate) fn strip_diacritics(ch: char) -> Option<char> {
-    let mapped = match ch {
+    
+    match ch {
         'á' | 'à' | 'ä' | 'â' | 'ã' | 'å' | 'ā' | 'ă' | 'ą' => Some('a'),
         'Á' | 'À' | 'Ä' | 'Â' | 'Ã' | 'Å' | 'Ā' | 'Ă' | 'Ą' => Some('A'),
         'é' | 'è' | 'ë' | 'ê' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' => Some('e'),
@@ -31,8 +30,7 @@ pub(crate) fn strip_diacritics(ch: char) -> Option<char> {
         'ß' => Some('s'),
         '\u{0300}'..='\u{036f}' => None,
         other => Some(other),
-    };
-    mapped
+    }
 }
 
 /// Identificador estable a partir de un nombre (sin acentos, minúsculas, guiones).

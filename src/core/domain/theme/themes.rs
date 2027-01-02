@@ -275,7 +275,7 @@ pub struct ThemeDef {
     pub tokens: &'static [(ThemeToken, &'static str)],
 }
 
-const DARK_TOKENS: &[(ThemeToken, &'static str)] = &[
+const DARK_TOKENS: &[(ThemeToken, &str)] = &[
     (ThemeToken::Bg, "#0b0e12"),
     (ThemeToken::BgDeep, "#0a0f14"),
     (ThemeToken::Surface, "#11161c"),
@@ -327,7 +327,7 @@ const DARK_TOKENS: &[(ThemeToken, &'static str)] = &[
     (ThemeToken::Overlay, "rgba(3, 6, 9, 0.7)"),
 ];
 
-const LIGHT_TOKENS: &[(ThemeToken, &'static str)] = &[
+const LIGHT_TOKENS: &[(ThemeToken, &str)] = &[
     (ThemeToken::Bg, "#f4f6f9"),
     (ThemeToken::BgDeep, "#edf1f6"),
     (ThemeToken::Surface, "#ffffff"),
@@ -379,7 +379,7 @@ const LIGHT_TOKENS: &[(ThemeToken, &'static str)] = &[
     (ThemeToken::Overlay, "rgba(20, 28, 38, 0.42)"),
 ];
 
-const PITCH_TOKENS: &[(ThemeToken, &'static str)] = &[
+const PITCH_TOKENS: &[(ThemeToken, &str)] = &[
     (ThemeToken::Bg, "#000000"),
     (ThemeToken::BgDeep, "#000000"),
     (ThemeToken::Surface, "#050505"),
@@ -473,11 +473,11 @@ impl AccentDef {
     }
 }
 
-const VERDE_DARK_OVERRIDES: &[(ThemeToken, &'static str)] = &[];
+const VERDE_DARK_OVERRIDES: &[(ThemeToken, &str)] = &[];
 
-const VERDE_LIGHT_OVERRIDES: &[(ThemeToken, &'static str)] = &[];
+const VERDE_LIGHT_OVERRIDES: &[(ThemeToken, &str)] = &[];
 
-const VERDE_PITCH_OVERRIDES: &[(ThemeToken, &'static str)] = &[
+const VERDE_PITCH_OVERRIDES: &[(ThemeToken, &str)] = &[
     (ThemeToken::Accent, "#4ade80"),
     (ThemeToken::AccentStrong, "#86efac"),
     (ThemeToken::AccentDeep, "#22c55e"),
@@ -491,7 +491,7 @@ const VERDE_PITCH_OVERRIDES: &[(ThemeToken, &'static str)] = &[
     (ThemeToken::OnAccentStrong, "#000000"),
 ];
 
-const AZUL_DARK_OVERRIDES: &[(ThemeToken, &'static str)] = &[
+const AZUL_DARK_OVERRIDES: &[(ThemeToken, &str)] = &[
     (ThemeToken::Accent, "#5aa0ff"),
     (ThemeToken::AccentStrong, "#8ec5ff"),
     (ThemeToken::AccentDeep, "#3f82e0"),
@@ -505,7 +505,7 @@ const AZUL_DARK_OVERRIDES: &[(ThemeToken, &'static str)] = &[
     (ThemeToken::OnAccentStrong, "#02101f"),
 ];
 
-const AZUL_LIGHT_OVERRIDES: &[(ThemeToken, &'static str)] = &[
+const AZUL_LIGHT_OVERRIDES: &[(ThemeToken, &str)] = &[
     (ThemeToken::Accent, "#1d5bbf"),
     (ThemeToken::AccentStrong, "#164a9e"),
     (ThemeToken::AccentDeep, "#1a54b0"),
@@ -519,7 +519,7 @@ const AZUL_LIGHT_OVERRIDES: &[(ThemeToken, &'static str)] = &[
     (ThemeToken::OnAccentStrong, "#ffffff"),
 ];
 
-const AZUL_PITCH_OVERRIDES: &[(ThemeToken, &'static str)] = &[
+const AZUL_PITCH_OVERRIDES: &[(ThemeToken, &str)] = &[
     (ThemeToken::Accent, "#3794ff"),
     (ThemeToken::AccentStrong, "#6cb2ff"),
     (ThemeToken::AccentDeep, "#1f74d1"),
@@ -533,7 +533,7 @@ const AZUL_PITCH_OVERRIDES: &[(ThemeToken, &'static str)] = &[
     (ThemeToken::OnAccentStrong, "#000000"),
 ];
 
-const VIOLETA_DARK_OVERRIDES: &[(ThemeToken, &'static str)] = &[
+const VIOLETA_DARK_OVERRIDES: &[(ThemeToken, &str)] = &[
     (ThemeToken::Accent, "#b18cff"),
     (ThemeToken::AccentStrong, "#cdb4ff"),
     (ThemeToken::AccentDeep, "#8e68e0"),
@@ -547,7 +547,7 @@ const VIOLETA_DARK_OVERRIDES: &[(ThemeToken, &'static str)] = &[
     (ThemeToken::OnAccentStrong, "#0d0619"),
 ];
 
-const VIOLETA_LIGHT_OVERRIDES: &[(ThemeToken, &'static str)] = &[
+const VIOLETA_LIGHT_OVERRIDES: &[(ThemeToken, &str)] = &[
     (ThemeToken::Accent, "#6b3fc4"),
     (ThemeToken::AccentStrong, "#5530a3"),
     (ThemeToken::AccentDeep, "#6039b3"),
@@ -561,7 +561,7 @@ const VIOLETA_LIGHT_OVERRIDES: &[(ThemeToken, &'static str)] = &[
     (ThemeToken::OnAccentStrong, "#ffffff"),
 ];
 
-const VIOLETA_PITCH_OVERRIDES: &[(ThemeToken, &'static str)] = &[
+const VIOLETA_PITCH_OVERRIDES: &[(ThemeToken, &str)] = &[
     (ThemeToken::Accent, "#b18cff"),
     (ThemeToken::AccentStrong, "#cdb4ff"),
     (ThemeToken::AccentDeep, "#8e68e0"),

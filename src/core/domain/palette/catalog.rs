@@ -454,11 +454,10 @@ fn ordered_workspaces(context: &PaletteContext) -> Vec<&PaletteWorkspace> {
     let mut ordered = Vec::new();
     let mut seen: HashSet<&str> = HashSet::new();
     for id in &context.recent_workspace_ids {
-        if let Some(workspace) = by_id.get(id.as_str()) {
-            if seen.insert(workspace.id.as_str()) {
+        if let Some(workspace) = by_id.get(id.as_str())
+            && seen.insert(workspace.id.as_str()) {
                 ordered.push(*workspace);
             }
-        }
     }
     for workspace in &context.workspaces {
         if seen.insert(workspace.id.as_str()) {

@@ -193,7 +193,7 @@ pub fn to_session_summaries(raw: &[RawSessionSummary]) -> Vec<SessionSummary> {
 /// Más reciente primero; las sesiones sin fecha quedan al final.
 pub fn sort_sessions_by_recent(sessions: &[SessionSummary]) -> Vec<SessionSummary> {
     let mut sorted = sessions.to_vec();
-    sorted.sort_by(|a, b| b.updated.cmp(&a.updated));
+    sorted.sort_by_key(|session| std::cmp::Reverse(session.updated));
     sorted
 }
 

@@ -44,7 +44,7 @@ pub fn detect_bootstrap_candidates(
     state: &AppState,
     repo_id: String,
 ) -> Result<crate::core::bootstrap_candidates::BootstrapDetection, String> {
-    let repo = repo_of(&state, &repo_id)?;
+    let repo = repo_of(state, &repo_id)?;
     crate::core::bootstrap_candidates::detect(Path::new(&repo.path))
 }
 

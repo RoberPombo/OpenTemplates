@@ -201,12 +201,11 @@ pub fn parse_porcelain_status(raw: &str) -> Vec<GitFileEntry> {
         let path: String = chars.skip(1).collect();
 
         let mut old_path = None;
-        if matches!(index_code, 'R' | 'C') || matches!(worktree_code, 'R' | 'C') {
-            if let Some(previous) = tokens.get(index + 1) {
+        if (matches!(index_code, 'R' | 'C') || matches!(worktree_code, 'R' | 'C'))
+            && let Some(previous) = tokens.get(index + 1) {
                 old_path = Some((*previous).to_string());
                 index += 1;
             }
-        }
 
         let untracked = index_code == '?' && worktree_code == '?';
         files.push(GitFileEntry {
@@ -315,7 +314,7 @@ pub fn parse_ahead_behind(raw: Option<&str>) -> AheadBehind {
             behind: 0,
         };
     }
-    let mut parts = raw.trim().split_whitespace();
+    let mut parts = raw.split_whitespace();
     AheadBehind {
         ahead: parts
             .next()

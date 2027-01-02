@@ -70,7 +70,7 @@ struct ChatStreamHandle {
 }
 
 enum DeleteWorkspaceOutcome {
-    Deleted(LifecycleSnapshot),
+    Deleted(Box<LifecycleSnapshot>),
     Dirty { name: String, branch: String },
 }
 
@@ -439,7 +439,7 @@ impl UiBridge {
                 )
                 .await?;
                 let snapshot = lifecycle::refresh_snapshot(&state)?;
-                Ok(DeleteWorkspaceOutcome::Deleted(snapshot))
+                Ok(DeleteWorkspaceOutcome::Deleted(Box::new(snapshot)))
             },
             move |app, outcome| match outcome {
                 DeleteWorkspaceOutcome::Deleted(snapshot) => {
@@ -696,7 +696,7 @@ impl UiBridge {
                     app.set_session_file_format(format.into());
                     app.set_session_file_result(message.clone().into());
                     push_toast(
-                        &app,
+                        app,
                         &toasts,
                         state_notifications_enabled(&notify_state),
                         ToastKind::Info,
