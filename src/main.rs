@@ -2356,6 +2356,9 @@ fn settings_form_from_window(app: &AppWindow) -> SettingsForm {
         terminal_size: app.get_settings_terminal_size().to_string(),
         code_size: app.get_settings_code_size().to_string(),
         notifications: app.get_settings_notifications(),
+        response_style: app.get_settings_response_style().to_string(),
+        response_style_custom: app.get_settings_response_style_custom().to_string(),
+        reasoning_variant: app.get_settings_reasoning_variant().to_string(),
     }
 }
 

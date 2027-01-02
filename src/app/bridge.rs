@@ -3276,6 +3276,9 @@ fn apply_settings_form(app: &AppWindow, form: &SettingsForm) {
     app.set_settings_terminal_size(form.terminal_size.clone().into());
     app.set_settings_code_size(form.code_size.clone().into());
     app.set_settings_notifications(form.notifications);
+    app.set_settings_response_style(form.response_style.clone().into());
+    app.set_settings_response_style_custom(form.response_style_custom.clone().into());
+    app.set_settings_reasoning_variant(form.reasoning_variant.clone().into());
 }
 
 /// Id de la feature seleccionada o en edición en la ventana.

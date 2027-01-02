@@ -639,6 +639,9 @@ export component AppWindow inherits Window {
     in-out property <string> settings-terminal-size: "12";
     in-out property <string> settings-code-size: "12";
     in-out property <bool> settings-notifications: false;
+    in-out property <string> settings-response-style: "none";
+    in-out property <string> settings-response-style-custom: "";
+    in-out property <string> settings-reasoning-variant: "default";
     in property <[ShortcutItem]> settings-shortcuts;
     in property <[PaletteItem]> palette-items;
     in-out property <bool> palette-visible: false;
@@ -1780,6 +1783,146 @@ export component AppWindow inherits Window {
                                         horizontal-stretch: 1;
                                         overflow: elide;
                                     }
+                                }
+                                Text {
+                                    font-family: Typography.ui-font;
+                                    font-weight: Typography.ui-weight;
+                                    text: "Estilo de respuesta";
+                                    color: Theme.text-muted;
+                                    font-size: Typography.size(12px);
+                                }
+                                HorizontalLayout {
+                                    height: 28px;
+                                    spacing: 6px;
+                                    ModeButton {
+                                        width: 116px;
+                                        label: "Predeterminado";
+                                        active: root.settings-response-style == "none";
+                                        clicked => { root.settings-response-style = "none"; }
+                                    }
+                                    ModeButton {
+                                        width: 90px;
+                                        label: "Conciso";
+                                        active: root.settings-response-style == "concise";
+                                        clicked => { root.settings-response-style = "concise"; }
+                                    }
+                                    ModeButton {
+                                        width: 112px;
+                                        label: "Solo resultado";
+                                        active: root.settings-response-style == "finalOnly";
+                                        clicked => { root.settings-response-style = "finalOnly"; }
+                                    }
+                                    ModeButton {
+                                        width: 96px;
+                                        label: "Detallado";
+                                        active: root.settings-response-style == "detailed";
+                                        clicked => { root.settings-response-style = "detailed"; }
+                                    }
+                                    ModeButton {
+                                        width: 84px;
+                                        label: "Mentor";
+                                        active: root.settings-response-style == "mentor";
+                                        clicked => { root.settings-response-style = "mentor"; }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    height: 28px;
+                                    spacing: 6px;
+                                    ModeButton {
+                                        width: 90px;
+                                        label: "Réplica";
+                                        active: root.settings-response-style == "pushback";
+                                        clicked => { root.settings-response-style = "pushback"; }
+                                    }
+                                    ModeButton {
+                                        width: 104px;
+                                        label: "Sin relleno";
+                                        active: root.settings-response-style == "noFiller";
+                                        clicked => { root.settings-response-style = "noFiller"; }
+                                    }
+                                    ModeButton {
+                                        width: 116px;
+                                        label: "Igualar mi tono";
+                                        active: root.settings-response-style == "matchEnergy";
+                                        clicked => { root.settings-response-style = "matchEnergy"; }
+                                    }
+                                    ModeButton {
+                                        width: 112px;
+                                        label: "Colega cercano";
+                                        active: root.settings-response-style == "warmPeer";
+                                        clicked => { root.settings-response-style = "warmPeer"; }
+                                    }
+                                    ModeButton {
+                                        width: 110px;
+                                        label: "Personalizado";
+                                        active: root.settings-response-style == "custom";
+                                        clicked => { root.settings-response-style = "custom"; }
+                                    }
+                                }
+                                if root.settings-response-style == "custom" : TextField {
+                                    text <=> root.settings-response-style-custom;
+                                    placeholder: "Instrucciones libres para el estilo de respuesta";
+                                }
+                                Text {
+                                    font-family: Typography.ui-font;
+                                    font-weight: Typography.ui-weight;
+                                    text: "Se aplica como instrucción de sesión en opencode (no modifica AGENTS.md).";
+                                    color: Theme.placeholder;
+                                    font-size: Typography.size(11px);
+                                }
+                                Text {
+                                    font-family: Typography.ui-font;
+                                    font-weight: Typography.ui-weight;
+                                    text: "Razonamiento";
+                                    color: Theme.text-muted;
+                                    font-size: Typography.size(12px);
+                                }
+                                HorizontalLayout {
+                                    height: 28px;
+                                    spacing: 6px;
+                                    ModeButton {
+                                        width: 116px;
+                                        label: "Predeterminado";
+                                        active: root.settings-reasoning-variant == "default";
+                                        clicked => { root.settings-reasoning-variant = "default"; }
+                                    }
+                                    ModeButton {
+                                        width: 128px;
+                                        label: "Sin razonamiento";
+                                        active: root.settings-reasoning-variant == "none";
+                                        clicked => { root.settings-reasoning-variant = "none"; }
+                                    }
+                                    ModeButton {
+                                        width: 76px;
+                                        label: "Bajo";
+                                        active: root.settings-reasoning-variant == "low";
+                                        clicked => { root.settings-reasoning-variant = "low"; }
+                                    }
+                                    ModeButton {
+                                        width: 84px;
+                                        label: "Medio";
+                                        active: root.settings-reasoning-variant == "medium";
+                                        clicked => { root.settings-reasoning-variant = "medium"; }
+                                    }
+                                    ModeButton {
+                                        width: 76px;
+                                        label: "Alto";
+                                        active: root.settings-reasoning-variant == "high";
+                                        clicked => { root.settings-reasoning-variant = "high"; }
+                                    }
+                                    ModeButton {
+                                        width: 96px;
+                                        label: "Muy alto";
+                                        active: root.settings-reasoning-variant == "xhigh";
+                                        clicked => { root.settings-reasoning-variant = "xhigh"; }
+                                    }
+                                }
+                                Text {
+                                    font-family: Typography.ui-font;
+                                    font-weight: Typography.ui-weight;
+                                    text: "Variante del modelo; «Sin razonamiento» deja de generar tokens de pensamiento si el proveedor la soporta.";
+                                    color: Theme.placeholder;
+                                    font-size: Typography.size(11px);
                                 }
                                 Text {
                                     font-family: Typography.ui-font;

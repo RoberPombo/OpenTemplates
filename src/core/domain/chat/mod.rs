@@ -16,6 +16,8 @@ pub mod media;
 pub mod messages;
 pub mod notifications;
 pub mod permissions;
+pub mod reasoning_variant;
+pub mod response_style;
 pub mod revert;
 pub mod selection;
 pub mod sessions;
