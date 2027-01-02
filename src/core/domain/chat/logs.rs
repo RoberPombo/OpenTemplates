@@ -79,7 +79,7 @@ pub fn format_session_log_time(at: Option<f64>) -> String {
     let Ok(timestamp) = Timestamp::from_millisecond(at as i64) else {
         return "--:--:--".to_string();
     };
-    let zoned = timestamp.to_zoned(TimeZone::system());
+    let zoned = timestamp.to_zoned_datetime(TimeZone::system());
     format!(
         "{:02}:{:02}:{:02}",
         zoned.hour(),
@@ -189,7 +189,7 @@ mod tests {
     fn formatea_hora_local_y_degrada_sin_tiempo_valido() {
         let at = jiff::civil::DateTime::new(2026, 12, 24, 9, 5, 7, 0)
             .unwrap()
-            .to_zoned(TimeZone::system())
+            .to_zoned_datetime(TimeZone::system())
             .unwrap()
             .timestamp()
             .as_millisecond() as f64;
