@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   checks:
-    name: Tests, build y .deb (Linux)
+    name: Tests, clippy y build (Linux)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -46,12 +46,5 @@ jobs:
       - name: Rust clippy
         run: cargo clippy --all-targets --offline --locked -- -D warnings
 
-      - name: Build release y .deb
-        run: packaging/build-deb.sh
-
-      - name: Upload .deb
-        uses: actions/upload-artifact@v4
-        with:
-          name: opentemplates-linux-deb
-          path: target/dist/*.deb
-          if-no-files-found: error
+      - name: Build release
+        run: cargo build --release --offline --locked

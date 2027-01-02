@@ -26,8 +26,8 @@ este repositorio, y qué metadatos faltan antes de publicar artefactos.
   - `packaging/build-deb.sh` compila release offline, genera el árbol del
     paquete y crea el `.deb` con `dpkg-deb` en `target/dist/` (fuera de git).
   - `.github/workflows/ci.yml` se ejecuta en PRs contra `main`/`develop`:
-    tests, clippy y build release offline en Ubuntu, y sube el `.deb` como
-    artefacto (sin publicar releases).
+    tests, clippy y build release offline en Ubuntu, sin empaquetar ni subir
+    artefactos (el `.deb` se genera en el workflow de release).
 - **Diálogo nativo de ficheros (P3)**:
   - `rfd` 0.18 se compila con `default-features = false` y features
     `xdg-portal` + `wayland` (sin GTK); no requiere bibliotecas extra en
@@ -272,10 +272,10 @@ El workflow de CI se ejecuta en `pull_request` contra `main` y `develop`, en
 2. Instala `build-essential`, `pkg-config`, `libfontconfig1-dev` y
    `libfreetype6-dev`.
 3. Ejecuta `cargo fetch --locked` para rellenar la caché en frío, después
-   `cargo test --offline --locked` y `cargo clippy --all-targets --offline
-   --locked -- -D warnings`.
-4. Ejecuta `packaging/build-deb.sh` y sube `target/dist/*.deb` como artefacto
-   `opentemplates-linux-deb` con `actions/upload-artifact@v4`.
+   `cargo test --offline --locked`, `cargo clippy --all-targets --offline
+   --locked -- -D warnings` y `cargo build --release --offline --locked`.
+   No empaqueta `.deb` ni sube artefactos: eso queda para el workflow de
+   release.
 
 No publica releases, no firma binarios y no toca `../OpenConfApp`.
 
@@ -401,14 +401,14 @@ limpia. No hay firma de código Authenticode.
 4. ~~Dependencias de sistema del `.deb` calculadas desde `ldd`.~~ Hecho en P2:
    `packaging/build-deb.sh` las deriva con `ldd` + `dpkg-query` y añade las de
    EGL/OpenGL/X11/Wayland cargadas en runtime.
-5. Workflow de CI que ejecuta tests/build offline y genera el `.deb` como
-   artefacto: ~~hecho en P2~~ (`.github/workflows/ci.yml`). Release automática
-   con release-please al mergear en `main`
-   (`.github/workflows/release-please.yml`) y workflow multiplataforma que
-   adjunta `.deb`/`.dmg`/`.exe` al draft y lo publica en tags `v*.*.*`
-   (`.github/workflows/release.yml`): ~~hecho en P7~~. El updater está
-   implementado en `core/updater.rs` sin Tauri (comprobación de
-   `releases/latest`, descarga y lanzamiento del instalador de la plataforma).
+5. Workflow de CI que ejecuta tests/clippy/build offline: ~~hecho en P2~~
+   (`.github/workflows/ci.yml`). Release automática con release-please al
+   mergear en `main` (`.github/workflows/release-please.yml`) y workflow
+   multiplataforma que genera `.deb`/`.dmg`/`.exe`, los adjunta al draft y lo
+   publica en tags `v*.*.*` (`.github/workflows/release.yml`): ~~hecho en
+   P7~~. El updater está implementado en `core/updater.rs` sin Tauri
+   (comprobación de `releases/latest`, descarga y lanzamiento del instalador
+   de la plataforma).
 6. ~~Checklist de verificación manual con GUI y `.deb` instalado.~~ Documentada
    en P5 en [`docs/verificacion-manual.md`](verificacion-manual.md); **su
    ejecución real sigue pendiente**.
