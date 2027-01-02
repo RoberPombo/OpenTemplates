@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.2](https://github.com/RoberPombo/OpenTemplates/compare/v0.3.1...v0.3.2) (2027-01-02)
+
+
+### Bug Fixes
+
+* **ci:** no abortar el .deb si dpkg-query no resuelve una librería ([#203](https://github.com/RoberPombo/OpenTemplates/issues/203)) ([190fae2](https://github.com/RoberPombo/OpenTemplates/commit/190fae270f05de67a1c4cf00f44f8333c91a8580))
+
 ## [0.3.1](https://github.com/RoberPombo/OpenTemplates/compare/v0.3.0...v0.3.1) (2027-01-02)
 
 
