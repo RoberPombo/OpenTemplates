@@ -25,8 +25,9 @@ este repositorio, y qué metadatos faltan antes de publicar artefactos.
 - **Empaquetado Linux y CI (P2)**:
   - `packaging/build-deb.sh` compila release offline, genera el árbol del
     paquete y crea el `.deb` con `dpkg-deb` en `target/dist/` (fuera de git).
-  - `.github/workflows/ci.yml` ejecuta tests y build release offline en Ubuntu
-    y sube el `.deb` como artefacto (sin publicar releases).
+  - `.github/workflows/ci.yml` se ejecuta en PRs contra `main`/`develop`:
+    tests, clippy y build release offline en Ubuntu, y sube el `.deb` como
+    artefacto (sin publicar releases).
 - **Diálogo nativo de ficheros (P3)**:
   - `rfd` 0.18 se compila con `default-features = false` y features
     `xdg-portal` + `wayland` (sin GTK); no requiere bibliotecas extra en
@@ -53,20 +54,30 @@ este repositorio, y qué metadatos faltan antes de publicar artefactos.
     `.zip` si falta `hdiutil`); `packaging/build-windows.ps1` + plantilla NSIS
     `packaging/windows/installer.nsi` generan el instalador `.exe` (o `.zip`
     portable de respaldo si falta `makensis`).
-- **Release multiplataforma (P7)**:
-  - `.github/workflows/release.yml` se ejecuta con `workflow_dispatch` o al
-    empujar tags `v*` y usa una matriz Linux/macOS/Windows con
-    `actions/upload-artifact@v4`.
-  - Linux ejecuta `packaging/build-deb.sh` y publica solo el `.deb`; macOS
-    ejecuta `packaging/build-macos.sh` y publica solo el `.dmg`; Windows instala
-    NSIS con Chocolatey y ejecuta `packaging/build-windows.ps1` para publicar
-    solo el instalador NSIS `.exe` (sin `.zip` portable como artefacto final).
+- **Release automática y multiplataforma (P7 + pipeline portado de Tauri)**:
+  - `.github/workflows/release-please.yml` corre al empujar a `main` con
+    `.release-please-config.json` (tipo `rust`) y
+    `.release-please-manifest.json`: mantiene un PR de release que sube la
+    versión en `Cargo.toml`, sincroniza `Cargo.lock`, actualiza el manifiesto y
+    escribe `CHANGELOG.md`. Al mergear ese PR en `main`, release-please crea el
+    tag `vX.Y.Z` y un draft de release; nunca se publica antes de ese merge.
+  - El tag `v*.*.*` dispara `.github/workflows/release.yml`, que usa una
+    matriz Linux/macOS/Windows con `actions/upload-artifact@v4`. Linux ejecuta
+    `packaging/build-deb.sh` y sube solo el `.deb`; macOS ejecuta
+    `packaging/build-macos.sh` y sube solo el `.dmg`; Windows instala NSIS con
+    Chocolatey y ejecuta `packaging/build-windows.ps1` para subir solo el
+    instalador NSIS `.exe` (sin `.zip` portable como artefacto final).
   - Todos los runners rellenan la caché con `cargo fetch --locked` antes de los
-    builds offline. En tags `v*`, un job separado con `contents: write` descarga
-    los artefactos y los adjunta a la GitHub Release con
-    `softprops/action-gh-release@v2`; el resto del workflow usa
+    builds offline. Un job separado con `contents: write` descarga los
+    artefactos, los adjunta al draft con `gh release upload` y publica la
+    release con `gh release edit --draft=false`; el resto del workflow usa
     `contents: read`. No firma, no notariza y no toca `../OpenConfApp`.
-  - `ci.yml` se mantiene como CI de Linux (tests, build release y `.deb`).
+  - `.github/workflows/sync-develop.yml` abre un PR `main -> develop` tras cada
+    push a `main` para devolver los cambios de versión y `CHANGELOG.md`.
+  - `.github/workflows/codeql.yml` analiza Rust (`security-extended`,
+    `build-mode: none`) en push/PR a `main`/`develop` y semanalmente;
+    `.github/workflows/security-audit.yml` ejecuta `cargo audit` cada semana;
+    `.github/dependabot.yml` actualiza dependencias Cargo y acciones de GitHub.
 - **Updater**: `core/updater.rs` consulta
   `https://api.github.com/repos/RoberPombo/OpenTemplates/releases/latest` al
   arrancar (silencioso si falla o no hay novedad) y desde el botón **Buscar
@@ -253,26 +264,39 @@ Notas para el `.deb`:
 
 ### CI (`.github/workflows/ci.yml`)
 
-El workflow de CI (P2) se ejecuta en `ubuntu-latest` para `push` a `main` y
-`pull_request`:
+El workflow de CI se ejecuta en `pull_request` contra `main` y `develop`, en
+`ubuntu-24.04`:
 
-1. Instala Rust estable y cachea Cargo/`target` con `Swatinem/rust-cache@v2`.
-2. Instala `pkg-config`, `libfontconfig1-dev` y `libfreetype6-dev`.
-3. Ejecuta `cargo fetch --locked` para rellenar la caché en frío y después
-   `cargo test --offline --locked` y `cargo build --release --offline --locked`.
+1. Instala Rust estable (con `clippy`) y cachea Cargo/`target` con
+   `Swatinem/rust-cache`.
+2. Instala `build-essential`, `pkg-config`, `libfontconfig1-dev` y
+   `libfreetype6-dev`.
+3. Ejecuta `cargo fetch --locked` para rellenar la caché en frío, después
+   `cargo test --offline --locked` y `cargo clippy --all-targets --offline
+   --locked -- -D warnings`.
 4. Ejecuta `packaging/build-deb.sh` y sube `target/dist/*.deb` como artefacto
    `opentemplates-linux-deb` con `actions/upload-artifact@v4`.
 
 No publica releases, no firma binarios y no toca `../OpenConfApp`.
 
-### Release multiplataforma (`.github/workflows/release.yml`)
+### Release automática y multiplataforma
 
-El workflow de release (P7) se dispara manualmente con `workflow_dispatch` o con
-tags `v*` y construye los tres artefactos en paralelo:
+El flujo replica el pipeline que había con Tauri:
+
+1. Al mergear en `main`, `.github/workflows/release-please.yml` ejecuta
+   release-please con `.release-please-config.json` y
+   `.release-please-manifest.json` (tipo `rust`). Mientras haya cambios
+   pendientes mantiene abierto un PR de release con la subida de versión en
+   `Cargo.toml`, el `Cargo.lock` sincronizado, el manifiesto y `CHANGELOG.md`.
+2. Al mergear ese PR de release en `main`, release-please crea el tag `vX.Y.Z`
+   y un draft de GitHub Release. No se crea ninguna release al mergear features
+   ni al empujar tags a mano.
+3. El tag `v*.*.*` dispara `.github/workflows/release.yml`, que construye los
+   tres artefactos en paralelo:
 
 | Runner | Dependencias preparadas | Script | Artefactos mínimos |
 | --- | --- | --- | --- |
-| `ubuntu-latest` | `build-essential`, `pkg-config`, `libfontconfig1-dev`, `libfreetype6-dev` | `packaging/build-deb.sh` | `target/dist/*.deb` |
+| `ubuntu-24.04` | `build-essential`, `pkg-config`, `libfontconfig1-dev`, `libfreetype6-dev` | `packaging/build-deb.sh` | `target/dist/*.deb` |
 | `macos-latest` | Rust estable (Xcode/CLT del runner) | `packaging/build-macos.sh` | `target/dist/*.dmg` (solo `.dmg`) |
 | `windows-latest` | Rust estable y NSIS vía `choco install nsis` | `packaging/build-windows.ps1` | `target/dist/*_setup.exe` NSIS (solo `.exe`, sin `.zip`) |
 
@@ -280,17 +304,24 @@ Cada runner ejecuta `cargo fetch --locked` para llenar la caché de Cargo antes
 de que los scripts compilen con `--offline --locked`, y sube sus ficheros con
 `actions/upload-artifact@v4` usando nombres de artefacto por plataforma
 (`opentemplates-linux-deb`, `opentemplates-macos`,
-`opentemplates-windows`). Solo se publican los artefactos finales: `.deb` en
+`opentemplates-windows`). Solo se suben los artefactos finales: `.deb` en
 Linux, `.dmg` en macOS y `.exe` NSIS en Windows; los respaldos `.zip` de los
 scripts para ejecuciones locales no se suben (`if-no-files-found: error` hace
 fallar el job si falta el artefacto esperado).
 
-En tags `v*`, el job `release` (con `needs: build`, `permissions: contents:
-write` y solo en ese job; el resto usa `contents: read`) descarga todos los
-artefactos con `actions/download-artifact@v4` y los adjunta a la GitHub Release
-del tag con `softprops/action-gh-release@v2` y notas generadas
-automáticamente. En `workflow_dispatch` solo se suben los artefactos de
-Actions, sin crear release.
+El job `release` (con `needs: build`, `permissions: contents: write` y solo en
+ese job; el resto usa `contents: read`) descarga todos los artefactos con
+`actions/download-artifact@v4`, los adjunta al draft del tag con
+`gh release upload --clobber` y publica la release con
+`gh release edit --draft=false`. Las notas las genera release-please en
+`CHANGELOG.md` y el draft.
+
+`.github/workflows/sync-develop.yml` abre un PR `main -> develop` tras los
+pushes a `main` para devolver la versión y el changelog a desarrollo. CodeQL
+(`.github/workflows/codeql.yml`, solo Rust) y la auditoría semanal de Cargo
+(`.github/workflows/security-audit.yml`, `cargo audit`) cubren la seguridad, y
+`.github/dependabot.yml` mantiene actualizadas las dependencias Cargo y las
+acciones.
 
 El workflow no firma ni notariza binarios, no ejecuta updater y no toca
 `../OpenConfApp`. Tampoco añade AppImage (decisión de la fase 4b). Queda
@@ -371,12 +402,13 @@ limpia. No hay firma de código Authenticode.
    `packaging/build-deb.sh` las deriva con `ldd` + `dpkg-query` y añade las de
    EGL/OpenGL/X11/Wayland cargadas en runtime.
 5. Workflow de CI que ejecuta tests/build offline y genera el `.deb` como
-   artefacto: ~~hecho en P2~~ (`.github/workflows/ci.yml`). Workflow de
-   release multiplataforma con matriz Linux/macOS/Windows y adjunto de
-   artefactos en tags `v*`: ~~hecho en P7~~
-   (`.github/workflows/release.yml`). El updater está implementado en
-   `core/updater.rs` sin Tauri (comprobación de `releases/latest`, descarga y
-   lanzamiento del instalador de la plataforma).
+   artefacto: ~~hecho en P2~~ (`.github/workflows/ci.yml`). Release automática
+   con release-please al mergear en `main`
+   (`.github/workflows/release-please.yml`) y workflow multiplataforma que
+   adjunta `.deb`/`.dmg`/`.exe` al draft y lo publica en tags `v*.*.*`
+   (`.github/workflows/release.yml`): ~~hecho en P7~~. El updater está
+   implementado en `core/updater.rs` sin Tauri (comprobación de
+   `releases/latest`, descarga y lanzamiento del instalador de la plataforma).
 6. ~~Checklist de verificación manual con GUI y `.deb` instalado.~~ Documentada
    en P5 en [`docs/verificacion-manual.md`](verificacion-manual.md); **su
    ejecución real sigue pendiente**.

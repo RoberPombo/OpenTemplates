@@ -1,0 +1,62 @@
+name: Sync Develop After Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: sync-develop
+  cancel-in-progress: false
+
+jobs:
+  sync-develop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Fetch develop
+        run: git fetch origin develop
+
+      - name: Create sync PR (main -> develop)
+        # `GITHUB_TOKEN` cannot open PRs while "Allow GitHub Actions to create
+        # and approve pull requests" is disabled, so the PAT used by
+        # release-please does it. Events from a PAT also trigger the PR checks.
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          if git merge-base --is-ancestor origin/main origin/develop; then
+            echo "develop already contains main; skipping."
+            exit 0
+          fi
+          BODY='Automated PR opened by the release workflow after a push to `main` (typically a new release published by release-please).
+
+          It merges `main` into `develop` so the development branch keeps the released versions of:
+
+          - `Cargo.toml`, `Cargo.lock`, `CHANGELOG.md`
+          - `.release-please-manifest.json`
+
+          **Merge with a regular merge commit (do not squash).** Squashing would discard `main` release history and make the next sync conflict again.
+
+          If this PR shows conflicts (typically the first sync), resolve them keeping `develop` content for app and CI files, and `main` content for the version files listed above.'
+          # El head es `main`: si se reactiva el auto-borrado de ramas head en
+          # los ajustes del repo, GitHub borrará `main` al mergear este PR.
+          if gh pr list --base develop --head main --state open --json number --jq 'length' | grep -q '^0$'; then
+            gh pr create \
+              --base develop \
+              --head main \
+              --title "chore: sync main into develop after release" \
+              --body "$BODY"
+            echo "Sync PR created."
+          else
+            echo "A sync PR from main into develop already exists; skipping."
+          fi
