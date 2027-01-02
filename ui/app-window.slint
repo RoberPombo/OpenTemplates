@@ -76,6 +76,11 @@ export struct ShortcutItem {
     shortcut: string,
 }
 
+export struct FontChoiceItem {
+    id: string,
+    label: string,
+}
+
 export struct ToastItem {
     id: int,
     kind: string,
@@ -463,6 +468,95 @@ component ModeButton inherits Rectangle {
     }
 }
 
+component SelectField inherits Rectangle {
+    in property <[FontChoiceItem]> options;
+    in-out property <string> value;
+    callback selected(string);
+
+    height: 34px;
+    border-radius: 8px;
+    background: Theme.input;
+    border-width: 1px;
+    border-color: select-ta.has-hover ? Theme.border-hover : Theme.border;
+
+    select-ta := TouchArea {
+        clicked => { popup.show(); }
+    }
+
+    for option in root.options : Text {
+        visible: option.id == root.value;
+        x: 10px;
+        width: parent.width - 34px;
+        height: parent.height;
+        text: option.label;
+        color: Theme.text;
+        font-family: Typography.ui-font;
+        font-size: Typography.size(12px);
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    Text {
+        x: parent.width - 26px;
+        width: 16px;
+        height: parent.height;
+        text: "▾";
+        color: Theme.text-muted;
+        font-family: Typography.ui-font;
+        font-size: Typography.size(11px);
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    popup := PopupWindow {
+        x: 0;
+        y: root.height + 4px;
+        width: root.width;
+        height: root.options.length * 32px + 10px;
+        close-policy: close-on-click-outside;
+
+        Rectangle {
+            background: Theme.panel;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: Theme.border;
+            clip: true;
+
+            VerticalLayout {
+                padding: 5px;
+                spacing: 2px;
+
+                for option[idx] in root.options : Rectangle {
+                    height: 30px;
+                    border-radius: 6px;
+                    background: option.id == root.value ? Theme.surface-active : (option-ta.has-hover ? Theme.surface-hover : transparent);
+
+                    Text {
+                        x: 8px;
+                        width: parent.width - 16px;
+                        height: parent.height;
+                        text: option.label;
+                        color: option.id == root.value ? Theme.accent : Theme.text-secondary;
+                        font-family: Typography.ui-font;
+                        font-size: Typography.size(12px);
+                        font-weight: option.id == root.value ? 600 : 400;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+
+                    option-ta := TouchArea {
+                        clicked => {
+                            root.value = option.id;
+                            root.selected(option.id);
+                            popup.close();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 component TextField inherits Rectangle {
     in-out property <string> text;
     in property <string> placeholder;
@@ -545,8 +639,88 @@ component TextArea inherits Rectangle {
 
 component RailButton inherits Rectangle {
     in property <string> glyph;
+    in property <string> tooltip-title;
+    in property <string> tooltip-shortcut;
+    in property <string> tooltip-description;
     in property <bool> active: false;
     callback clicked();
+
+    property <bool> hovered: ta.has-hover;
+
+    changed hovered => {
+        if root.hovered && root.tooltip-title != "" {
+            tooltip_timer.start();
+        } else {
+            tooltip_timer.stop();
+            tooltip_popup.close();
+        }
+    }
+
+    tooltip_timer := Timer {
+        interval: 350ms;
+        running: false;
+        triggered() => {
+            tooltip_timer.stop();
+            if root.hovered && root.tooltip-title != "" {
+                tooltip_popup.show();
+            }
+        }
+    }
+
+    tooltip_popup := PopupWindow {
+        x: -264px;
+        y: -8px;
+        width: 256px;
+        height: 68px;
+        close-policy: no-auto-close;
+
+        Rectangle {
+            background: Theme.panel;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: Theme.border;
+
+            VerticalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                padding-top: 9px;
+                padding-bottom: 9px;
+                spacing: 3px;
+
+                HorizontalLayout {
+                    height: 16px;
+                    spacing: 8px;
+
+                    Text {
+                        text: root.tooltip-title;
+                        color: Theme.text-strong;
+                        font-family: Typography.ui-font;
+                        font-size: Typography.size(12px);
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+
+                    Text {
+                        text: root.tooltip-shortcut;
+                        color: Theme.accent;
+                        font-family: Typography.code-font;
+                        font-size: Typography.size(11px);
+                        vertical-alignment: center;
+                    }
+                }
+
+                Text {
+                    text: root.tooltip-description;
+                    color: Theme.text-muted;
+                    font-family: Typography.ui-font;
+                    font-size: Typography.size(11px);
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
 
     height: 34px;
     border-radius: 8px;
@@ -633,12 +807,20 @@ export component AppWindow inherits Window {
     in-out property <string> settings-accent: "verde";
     in-out property <string> settings-ui-font: "inter";
     in-out property <string> settings-code-font: "system";
+    in property <[FontChoiceItem]> settings-ui-font-options;
+    in property <[FontChoiceItem]> settings-code-font-options;
+    in property <string> shortcut-panel-diff;
+    in property <string> shortcut-panel-terminal;
+    in property <string> shortcut-panel-preview;
     in-out property <string> settings-ui-scale: "100";
     in-out property <string> settings-chat-scale: "100";
     in-out property <string> settings-ui-weight: "normal";
     in-out property <string> settings-terminal-size: "12";
     in-out property <string> settings-code-size: "12";
     in-out property <bool> settings-notifications: false;
+    in-out property <string> settings-response-style: "none";
+    in-out property <string> settings-response-style-custom: "";
+    in-out property <string> settings-reasoning-variant: "default";
     in property <[ShortcutItem]> settings-shortcuts;
     in property <[PaletteItem]> palette-items;
     in-out property <bool> palette-visible: false;
@@ -1636,11 +1818,11 @@ export component AppWindow inherits Window {
                                         font-size: Typography.size(12px);
                                         vertical-alignment: center;
                                     }
-                                    TextField {
+                                    SelectField {
                                         width: 180px;
-                                        text <=> root.settings-ui-font;
-                                        placeholder: "inter";
-                                        edited => { root.preview-appearance(); }
+                                        options: root.settings-ui-font-options;
+                                        value <=> root.settings-ui-font;
+                                        selected => { root.preview-appearance(); }
                                     }
                                     Text {
                                         font-family: Typography.ui-font;
@@ -1651,11 +1833,11 @@ export component AppWindow inherits Window {
                                         font-size: Typography.size(12px);
                                         vertical-alignment: center;
                                     }
-                                    TextField {
+                                    SelectField {
                                         horizontal-stretch: 1;
-                                        text <=> root.settings-code-font;
-                                        placeholder: "system";
-                                        edited => { root.preview-appearance(); }
+                                        options: root.settings-code-font-options;
+                                        value <=> root.settings-code-font;
+                                        selected => { root.preview-appearance(); }
                                     }
                                 }
                                 HorizontalLayout {
@@ -1780,6 +1962,146 @@ export component AppWindow inherits Window {
                                         horizontal-stretch: 1;
                                         overflow: elide;
                                     }
+                                }
+                                Text {
+                                    font-family: Typography.ui-font;
+                                    font-weight: Typography.ui-weight;
+                                    text: "Estilo de respuesta";
+                                    color: Theme.text-muted;
+                                    font-size: Typography.size(12px);
+                                }
+                                HorizontalLayout {
+                                    height: 28px;
+                                    spacing: 6px;
+                                    ModeButton {
+                                        width: 116px;
+                                        label: "Predeterminado";
+                                        active: root.settings-response-style == "none";
+                                        clicked => { root.settings-response-style = "none"; }
+                                    }
+                                    ModeButton {
+                                        width: 90px;
+                                        label: "Conciso";
+                                        active: root.settings-response-style == "concise";
+                                        clicked => { root.settings-response-style = "concise"; }
+                                    }
+                                    ModeButton {
+                                        width: 112px;
+                                        label: "Solo resultado";
+                                        active: root.settings-response-style == "finalOnly";
+                                        clicked => { root.settings-response-style = "finalOnly"; }
+                                    }
+                                    ModeButton {
+                                        width: 96px;
+                                        label: "Detallado";
+                                        active: root.settings-response-style == "detailed";
+                                        clicked => { root.settings-response-style = "detailed"; }
+                                    }
+                                    ModeButton {
+                                        width: 84px;
+                                        label: "Mentor";
+                                        active: root.settings-response-style == "mentor";
+                                        clicked => { root.settings-response-style = "mentor"; }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    height: 28px;
+                                    spacing: 6px;
+                                    ModeButton {
+                                        width: 90px;
+                                        label: "Réplica";
+                                        active: root.settings-response-style == "pushback";
+                                        clicked => { root.settings-response-style = "pushback"; }
+                                    }
+                                    ModeButton {
+                                        width: 104px;
+                                        label: "Sin relleno";
+                                        active: root.settings-response-style == "noFiller";
+                                        clicked => { root.settings-response-style = "noFiller"; }
+                                    }
+                                    ModeButton {
+                                        width: 116px;
+                                        label: "Igualar mi tono";
+                                        active: root.settings-response-style == "matchEnergy";
+                                        clicked => { root.settings-response-style = "matchEnergy"; }
+                                    }
+                                    ModeButton {
+                                        width: 112px;
+                                        label: "Colega cercano";
+                                        active: root.settings-response-style == "warmPeer";
+                                        clicked => { root.settings-response-style = "warmPeer"; }
+                                    }
+                                    ModeButton {
+                                        width: 110px;
+                                        label: "Personalizado";
+                                        active: root.settings-response-style == "custom";
+                                        clicked => { root.settings-response-style = "custom"; }
+                                    }
+                                }
+                                if root.settings-response-style == "custom" : TextField {
+                                    text <=> root.settings-response-style-custom;
+                                    placeholder: "Instrucciones libres para el estilo de respuesta";
+                                }
+                                Text {
+                                    font-family: Typography.ui-font;
+                                    font-weight: Typography.ui-weight;
+                                    text: "Se aplica como instrucción de sesión en opencode (no modifica AGENTS.md).";
+                                    color: Theme.placeholder;
+                                    font-size: Typography.size(11px);
+                                }
+                                Text {
+                                    font-family: Typography.ui-font;
+                                    font-weight: Typography.ui-weight;
+                                    text: "Razonamiento";
+                                    color: Theme.text-muted;
+                                    font-size: Typography.size(12px);
+                                }
+                                HorizontalLayout {
+                                    height: 28px;
+                                    spacing: 6px;
+                                    ModeButton {
+                                        width: 116px;
+                                        label: "Predeterminado";
+                                        active: root.settings-reasoning-variant == "default";
+                                        clicked => { root.settings-reasoning-variant = "default"; }
+                                    }
+                                    ModeButton {
+                                        width: 128px;
+                                        label: "Sin razonamiento";
+                                        active: root.settings-reasoning-variant == "none";
+                                        clicked => { root.settings-reasoning-variant = "none"; }
+                                    }
+                                    ModeButton {
+                                        width: 76px;
+                                        label: "Bajo";
+                                        active: root.settings-reasoning-variant == "low";
+                                        clicked => { root.settings-reasoning-variant = "low"; }
+                                    }
+                                    ModeButton {
+                                        width: 84px;
+                                        label: "Medio";
+                                        active: root.settings-reasoning-variant == "medium";
+                                        clicked => { root.settings-reasoning-variant = "medium"; }
+                                    }
+                                    ModeButton {
+                                        width: 76px;
+                                        label: "Alto";
+                                        active: root.settings-reasoning-variant == "high";
+                                        clicked => { root.settings-reasoning-variant = "high"; }
+                                    }
+                                    ModeButton {
+                                        width: 96px;
+                                        label: "Muy alto";
+                                        active: root.settings-reasoning-variant == "xhigh";
+                                        clicked => { root.settings-reasoning-variant = "xhigh"; }
+                                    }
+                                }
+                                Text {
+                                    font-family: Typography.ui-font;
+                                    font-weight: Typography.ui-weight;
+                                    text: "Variante del modelo; «Sin razonamiento» deja de generar tokens de pensamiento si el proveedor la soporta.";
+                                    color: Theme.placeholder;
+                                    font-size: Typography.size(11px);
                                 }
                                 Text {
                                     font-family: Typography.ui-font;
@@ -5794,6 +6116,8 @@ export component AppWindow inherits Window {
 
                             RailButton {
                                 glyph: "▤";
+                                tooltip-title: "Resumen";
+                                tooltip-description: "Actividad del workspace y recursos";
                                 active: root.dock-open && root.dock-tab == "resumen";
                                 clicked => {
                                     if root.dock-open && root.dock-tab == "resumen" { root.dock-open = false; }
@@ -5802,6 +6126,8 @@ export component AppWindow inherits Window {
                             }
                             RailButton {
                                 glyph: "◫";
+                                tooltip-title: "Contexto";
+                                tooltip-description: "Detalle y log del workspace";
                                 active: root.dock-open && root.dock-tab == "contexto";
                                 clicked => {
                                     if root.dock-open && root.dock-tab == "contexto" { root.dock-open = false; }
@@ -5810,6 +6136,9 @@ export component AppWindow inherits Window {
                             }
                             RailButton {
                                 glyph: "⑂";
+                                tooltip-title: "Cambios";
+                                tooltip-shortcut: root.shortcut-panel-diff;
+                                tooltip-description: "Git, diff y pull request";
                                 active: root.dock-open && root.dock-tab == "cambios";
                                 clicked => {
                                     if root.dock-open && root.dock-tab == "cambios" { root.dock-open = false; }
@@ -5818,6 +6147,8 @@ export component AppWindow inherits Window {
                             }
                             RailButton {
                                 glyph: "▣";
+                                tooltip-title: "Ficheros";
+                                tooltip-description: "Importar y exportar archivos de sesión";
                                 active: root.dock-open && root.dock-tab == "archivos";
                                 clicked => {
                                     if root.dock-open && root.dock-tab == "archivos" { root.dock-open = false; }
@@ -5826,6 +6157,8 @@ export component AppWindow inherits Window {
                             }
                             RailButton {
                                 glyph: "☰";
+                                tooltip-title: "Logs";
+                                tooltip-description: "Salida del workspace";
                                 active: root.dock-open && root.dock-tab == "logs";
                                 clicked => {
                                     if root.dock-open && root.dock-tab == "logs" { root.dock-open = false; }
@@ -5834,6 +6167,8 @@ export component AppWindow inherits Window {
                             }
                             RailButton {
                                 glyph: "▧";
+                                tooltip-title: "Media";
+                                tooltip-description: "Imágenes locales o remotas";
                                 active: root.dock-open && root.dock-tab == "media";
                                 clicked => {
                                     if root.dock-open && root.dock-tab == "media" { root.dock-open = false; }
@@ -5842,6 +6177,9 @@ export component AppWindow inherits Window {
                             }
                             RailButton {
                                 glyph: ">_";
+                                tooltip-title: "Terminal";
+                                tooltip-shortcut: root.shortcut-panel-terminal;
+                                tooltip-description: "Terminal integrada";
                                 active: root.dock-open && root.dock-tab == "terminal";
                                 clicked => {
                                     if root.dock-open && root.dock-tab == "terminal" { root.dock-open = false; }
@@ -5850,6 +6188,9 @@ export component AppWindow inherits Window {
                             }
                             RailButton {
                                 glyph: "◉";
+                                tooltip-title: "Vista previa";
+                                tooltip-shortcut: root.shortcut-panel-preview;
+                                tooltip-description: "Aplicación en marcha";
                                 active: root.dock-open && root.dock-tab == "preview";
                                 clicked => {
                                     if root.dock-open && root.dock-tab == "preview" { root.dock-open = false; }

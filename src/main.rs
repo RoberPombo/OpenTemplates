@@ -20,6 +20,7 @@ use opentemplates_ui::app::terminal as terminal_ui;
 #[cfg(test)]
 use opentemplates_ui::app::view::{resolve_selection, workspace_items};
 use opentemplates_ui::core::domain::palette::{PaletteAction, ShortcutContext};
+use opentemplates_ui::core::domain::theme::{CODE_FONTS, FontOption, UI_FONTS};
 use opentemplates_ui::core::model::{AppSettings, Workspace, WorkspaceMode};
 #[cfg(test)]
 use opentemplates_ui::core::model::Bootstrap;
@@ -43,6 +44,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     let app = AppWindow::new()?;
     app.window().set_maximized(true);
+    apply_font_options(&app);
     let bridge = runtime.as_ref().map(|runtime| UiBridge::new(runtime, &app));
     let app_state = runtime.as_ref().map(|runtime| Arc::clone(runtime.state()));
     let palette_state = Rc::new(RefCell::new(PaletteState::default()));
@@ -2334,6 +2336,20 @@ fn main() -> Result<(), slint::PlatformError> {
     result
 }
 
+fn apply_font_options(app: &AppWindow) {
+    let items = |options: &[FontOption]| {
+        options
+            .iter()
+            .map(|option| opentemplates_ui::FontChoiceItem {
+                id: option.id.into(),
+                label: option.label.into(),
+            })
+            .collect::<Vec<_>>()
+    };
+    app.set_settings_ui_font_options(ModelRc::from(Rc::new(VecModel::from(items(UI_FONTS)))));
+    app.set_settings_code_font_options(ModelRc::from(Rc::new(VecModel::from(items(CODE_FONTS)))));
+}
+
 fn current_settings(state: &AppState) -> AppSettings {
     state
         .settings
@@ -2356,6 +2372,9 @@ fn settings_form_from_window(app: &AppWindow) -> SettingsForm {
         terminal_size: app.get_settings_terminal_size().to_string(),
         code_size: app.get_settings_code_size().to_string(),
         notifications: app.get_settings_notifications(),
+        response_style: app.get_settings_response_style().to_string(),
+        response_style_custom: app.get_settings_response_style_custom().to_string(),
+        reasoning_variant: app.get_settings_reasoning_variant().to_string(),
     }
 }
 

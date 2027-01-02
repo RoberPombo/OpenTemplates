@@ -311,6 +311,8 @@ pub async fn send_chat_message(
         ChatContext::NoServer { workspace_id } => return Ok(unavailable(&workspace_id)),
     };
     let client = client_for(&ready)?;
+    apply_reasoning_variant(&client, state, session_id).await?;
+    apply_response_style(&client, state, session_id).await?;
     client.send_message(session_id, text).await?;
     load_with_active(
         state,
@@ -320,6 +322,59 @@ pub async fn send_chat_message(
         Some(session_id.to_string()),
     )
     .await
+}
+
+const RESPONSE_STYLE_KEY: &str = "opentemplates.response-style";
+
+async fn apply_reasoning_variant(
+    client: &ChatClient,
+    state: &AppState,
+    session_id: &str,
+) -> Result<(), String> {
+    let settings = state
+        .settings
+        .lock()
+        .map_err(|_| "estado bloqueado".to_string())?
+        .clone();
+    let variant = crate::core::domain::chat::reasoning_variant::selected(
+        settings.reasoning_variant.as_deref(),
+    );
+    client.set_session_variant(session_id, variant).await
+}
+
+/// Sincroniza la instrucción de estilo de respuesta con la sesión actual.
+/// Si está desactivado, elimina la entrada previa sin bloquear el envío.
+async fn apply_response_style(
+    client: &ChatClient,
+    state: &AppState,
+    session_id: &str,
+) -> Result<(), String> {
+    let settings = state
+        .settings
+        .lock()
+        .map_err(|_| "estado bloqueado".to_string())?
+        .clone();
+    let instruction = crate::core::domain::chat::response_style::instruction_for(
+        settings.response_style.as_deref(),
+        settings.response_style_custom.as_deref(),
+    );
+    match instruction {
+        Some(text) => {
+            client
+                .put_instruction_entry(
+                    session_id,
+                    RESPONSE_STYLE_KEY,
+                    serde_json::Value::String(text),
+                )
+                .await
+        }
+        None => {
+            let _ = client
+                .delete_instruction_entry(session_id, RESPONSE_STYLE_KEY)
+                .await;
+            Ok(())
+        }
+    }
 }
 
 pub fn parse_permission_decision(raw: &str) -> Result<PermissionDecision, String> {

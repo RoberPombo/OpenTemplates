@@ -13,9 +13,9 @@ use serde_json::{Map, Value};
 
 use crate::core::domain::chat::{
     AgentForm, ChatEvent, ChatMessage, FormAnswer, FormConditionValue, FormField, FormFieldKind,
-    FormOption, FormWhen, FormWhenOp, PermissionDecision, PermissionRequest, PermissionSource,
-    RawMessage, RawSessionSummary, SessionSummary, sort_sessions_by_recent, to_chat_messages,
-    to_session_summaries,
+    FormOption, FormWhen, FormWhenOp, ModelRef, PermissionDecision, PermissionRequest,
+    PermissionSource, RawMessage, RawSessionSummary, SessionSummary, parse_model_ref,
+    sort_sessions_by_recent, to_chat_messages, to_session_summaries,
 };
 use crate::core::model::ServerInfo;
 
@@ -261,6 +261,93 @@ impl ChatClient {
             )
             .await?;
         Ok(data_value(value))
+    }
+
+    /// Adjunta o reemplaza una entrada de instrucciones de la sesión.
+    pub async fn put_instruction_entry(
+        &self,
+        session_id: &str,
+        key: &str,
+        value: Value,
+    ) -> Result<(), String> {
+        let path = format!(
+            "/api/experimental/session/{}/instructions/entries/{}",
+            encode_segment(session_id),
+            encode_segment(key)
+        );
+        self.request_empty(
+            reqwest::Method::PUT,
+            &path,
+            &[],
+            Some(serde_json::json!({ "value": value })),
+        )
+        .await
+    }
+
+    pub async fn delete_instruction_entry(&self, session_id: &str, key: &str) -> Result<(), String> {
+        let path = format!(
+            "/api/experimental/session/{}/instructions/entries/{}",
+            encode_segment(session_id),
+            encode_segment(key)
+        );
+        self.request_empty(reqwest::Method::DELETE, &path, &[], None)
+            .await
+    }
+
+    async fn session_model_ref(&self, session_id: &str) -> Result<Option<ModelRef>, String> {
+        let value = self
+            .request_value(
+                reqwest::Method::GET,
+                &format!("/api/session/{}", encode_segment(session_id)),
+                &[],
+                None,
+            )
+            .await?;
+        let data = value.get("data").unwrap_or(&value);
+        Ok(data.get("model").and_then(model_ref_from_value))
+    }
+
+    async fn default_model_ref(&self) -> Result<Option<ModelRef>, String> {
+        let value = self
+            .request_value(reqwest::Method::GET, "/api/config", &[], None)
+            .await?;
+        let documents = value.as_array().cloned().unwrap_or_else(|| vec![value]);
+        for document in &documents {
+            let info = document.get("info").unwrap_or(document);
+            if let Some(model) = info.get("model").and_then(model_ref_from_value) {
+                return Ok(Some(model));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Fija la variante de razonamiento del modelo activo de la sesión.
+    pub async fn set_session_variant(
+        &self,
+        session_id: &str,
+        variant: Option<&str>,
+    ) -> Result<(), String> {
+        let model = match self.session_model_ref(session_id).await? {
+            Some(model) => model,
+            None => self
+                .default_model_ref()
+                .await?
+                .ok_or_else(|| "No se pudo resolver el modelo de la sesión".to_string())?,
+        };
+        let mut body = serde_json::json!({
+            "providerID": model.provider_id,
+            "id": model.id,
+        });
+        if let Some(variant) = variant {
+            body["variant"] = Value::String(variant.to_string());
+        }
+        self.request_empty(
+            reqwest::Method::POST,
+            &format!("/api/session/{}/model", encode_segment(session_id)),
+            &[],
+            Some(serde_json::json!({ "model": body })),
+        )
+        .await
     }
 
     pub async fn send_message(&self, session_id: &str, text: &str) -> Result<(), String> {
@@ -572,6 +659,29 @@ fn parse_sessions(value: Value) -> Result<Vec<SessionSummary>, String> {
         .filter_map(parse_raw_session)
         .collect::<Vec<_>>();
     Ok(sort_sessions_by_recent(&to_session_summaries(&raw)))
+}
+
+fn model_ref_from_value(value: &Value) -> Option<ModelRef> {
+    if let Some(text) = value.as_str() {
+        return parse_model_ref(Some(text));
+    }
+    let object = value.as_object()?;
+    let provider = object
+        .get("providerID")
+        .or_else(|| object.get("providerId"))?
+        .as_str()?;
+    let id = object
+        .get("id")
+        .or_else(|| object.get("model"))
+        .or_else(|| object.get("modelID"))?
+        .as_str()?;
+    if provider.is_empty() || id.is_empty() {
+        return None;
+    }
+    Some(ModelRef {
+        provider_id: provider.to_string(),
+        id: id.to_string(),
+    })
 }
 
 fn parse_created_session(value: Value) -> Result<SessionSummary, String> {
