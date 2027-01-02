@@ -9,8 +9,9 @@ use slint::Model as _;
 use crate::core::domain::palette::{
     HandlerState, PaletteAction, PaletteActionState, PaletteActionWorkspace, PaletteCommand,
     PaletteContext, PaletteWorkspace, ShortcutContext, ShortcutEvent, ShortcutOverrides,
-    build_palette_commands, effective_keybindings, filter_palette_commands, first_enabled_index,
-    format_shortcut, last_enabled_index, move_palette_selection, parse_shortcut_overrides,
+    build_palette_commands, effective_keybindings, effective_shortcut, filter_palette_commands,
+    first_enabled_index, format_shortcut, last_enabled_index, move_palette_selection,
+    parse_shortcut_overrides,
     resolve_palette_action, resolve_shortcut_in, validate_shortcut,
 };
 use crate::core::model::AppSettings;
@@ -395,6 +396,13 @@ pub fn shortcut_labels(overrides: &ShortcutOverrides, platform: &str) -> Vec<(St
             Some((binding.label, format_shortcut(&shortcut, platform)))
         })
         .collect()
+}
+
+/// Etiqueta formateada del atajo efectivo de una acción, vacía si no tiene.
+pub fn shortcut_label(id: &str, overrides: &ShortcutOverrides, platform: &str) -> String {
+    effective_shortcut(id, overrides)
+        .map(|shortcut| format_shortcut(&shortcut, platform))
+        .unwrap_or_default()
 }
 
 /// Comprueba que el atajo capturado desde la UI sea válido para el dominio.

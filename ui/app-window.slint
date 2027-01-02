@@ -639,8 +639,88 @@ component TextArea inherits Rectangle {
 
 component RailButton inherits Rectangle {
     in property <string> glyph;
+    in property <string> tooltip-title;
+    in property <string> tooltip-shortcut;
+    in property <string> tooltip-description;
     in property <bool> active: false;
     callback clicked();
+
+    property <bool> hovered: ta.has-hover;
+
+    changed hovered => {
+        if root.hovered && root.tooltip-title != "" {
+            tooltip_timer.start();
+        } else {
+            tooltip_timer.stop();
+            tooltip_popup.close();
+        }
+    }
+
+    tooltip_timer := Timer {
+        interval: 350ms;
+        running: false;
+        triggered() => {
+            tooltip_timer.stop();
+            if root.hovered && root.tooltip-title != "" {
+                tooltip_popup.show();
+            }
+        }
+    }
+
+    tooltip_popup := PopupWindow {
+        x: -264px;
+        y: -8px;
+        width: 256px;
+        height: 68px;
+        close-policy: no-auto-close;
+
+        Rectangle {
+            background: Theme.panel;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: Theme.border;
+
+            VerticalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                padding-top: 9px;
+                padding-bottom: 9px;
+                spacing: 3px;
+
+                HorizontalLayout {
+                    height: 16px;
+                    spacing: 8px;
+
+                    Text {
+                        text: root.tooltip-title;
+                        color: Theme.text-strong;
+                        font-family: Typography.ui-font;
+                        font-size: Typography.size(12px);
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+
+                    Text {
+                        text: root.tooltip-shortcut;
+                        color: Theme.accent;
+                        font-family: Typography.code-font;
+                        font-size: Typography.size(11px);
+                        vertical-alignment: center;
+                    }
+                }
+
+                Text {
+                    text: root.tooltip-description;
+                    color: Theme.text-muted;
+                    font-family: Typography.ui-font;
+                    font-size: Typography.size(11px);
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
 
     height: 34px;
     border-radius: 8px;
@@ -729,6 +809,9 @@ export component AppWindow inherits Window {
     in-out property <string> settings-code-font: "system";
     in property <[FontChoiceItem]> settings-ui-font-options;
     in property <[FontChoiceItem]> settings-code-font-options;
+    in property <string> shortcut-panel-diff;
+    in property <string> shortcut-panel-terminal;
+    in property <string> shortcut-panel-preview;
     in-out property <string> settings-ui-scale: "100";
     in-out property <string> settings-chat-scale: "100";
     in-out property <string> settings-ui-weight: "normal";
@@ -6033,6 +6116,8 @@ export component AppWindow inherits Window {
 
                             RailButton {
                                 glyph: "▤";
+                                tooltip-title: "Resumen";
+                                tooltip-description: "Actividad del workspace y recursos";
                                 active: root.dock-open && root.dock-tab == "resumen";
                                 clicked => {
                                     if root.dock-open && root.dock-tab == "resumen" { root.dock-open = false; }
@@ -6041,6 +6126,8 @@ export component AppWindow inherits Window {
                             }
                             RailButton {
                                 glyph: "◫";
+                                tooltip-title: "Contexto";
+                                tooltip-description: "Detalle y log del workspace";
                                 active: root.dock-open && root.dock-tab == "contexto";
                                 clicked => {
                                     if root.dock-open && root.dock-tab == "contexto" { root.dock-open = false; }
@@ -6049,6 +6136,9 @@ export component AppWindow inherits Window {
                             }
                             RailButton {
                                 glyph: "⑂";
+                                tooltip-title: "Cambios";
+                                tooltip-shortcut: root.shortcut-panel-diff;
+                                tooltip-description: "Git, diff y pull request";
                                 active: root.dock-open && root.dock-tab == "cambios";
                                 clicked => {
                                     if root.dock-open && root.dock-tab == "cambios" { root.dock-open = false; }
@@ -6057,6 +6147,8 @@ export component AppWindow inherits Window {
                             }
                             RailButton {
                                 glyph: "▣";
+                                tooltip-title: "Ficheros";
+                                tooltip-description: "Importar y exportar archivos de sesión";
                                 active: root.dock-open && root.dock-tab == "archivos";
                                 clicked => {
                                     if root.dock-open && root.dock-tab == "archivos" { root.dock-open = false; }
@@ -6065,6 +6157,8 @@ export component AppWindow inherits Window {
                             }
                             RailButton {
                                 glyph: "☰";
+                                tooltip-title: "Logs";
+                                tooltip-description: "Salida del workspace";
                                 active: root.dock-open && root.dock-tab == "logs";
                                 clicked => {
                                     if root.dock-open && root.dock-tab == "logs" { root.dock-open = false; }
@@ -6073,6 +6167,8 @@ export component AppWindow inherits Window {
                             }
                             RailButton {
                                 glyph: "▧";
+                                tooltip-title: "Media";
+                                tooltip-description: "Imágenes locales o remotas";
                                 active: root.dock-open && root.dock-tab == "media";
                                 clicked => {
                                     if root.dock-open && root.dock-tab == "media" { root.dock-open = false; }
@@ -6081,6 +6177,9 @@ export component AppWindow inherits Window {
                             }
                             RailButton {
                                 glyph: ">_";
+                                tooltip-title: "Terminal";
+                                tooltip-shortcut: root.shortcut-panel-terminal;
+                                tooltip-description: "Terminal integrada";
                                 active: root.dock-open && root.dock-tab == "terminal";
                                 clicked => {
                                     if root.dock-open && root.dock-tab == "terminal" { root.dock-open = false; }
@@ -6089,6 +6188,9 @@ export component AppWindow inherits Window {
                             }
                             RailButton {
                                 glyph: "◉";
+                                tooltip-title: "Vista previa";
+                                tooltip-shortcut: root.shortcut-panel-preview;
+                                tooltip-description: "Aplicación en marcha";
                                 active: root.dock-open && root.dock-tab == "preview";
                                 clicked => {
                                     if root.dock-open && root.dock-tab == "preview" { root.dock-open = false; }

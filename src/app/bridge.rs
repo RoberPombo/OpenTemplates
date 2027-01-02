@@ -2701,6 +2701,16 @@ fn apply_shortcuts_to_window(app: &AppWindow, settings: &crate::core::model::App
             })
             .collect();
     app.set_settings_shortcuts(ModelRc::from(Rc::new(VecModel::from(items))));
+    let platform = super::palette::platform_name();
+    app.set_shortcut_panel_diff(
+        super::palette::shortcut_label("panel.diff", &overrides, platform).into(),
+    );
+    app.set_shortcut_panel_terminal(
+        super::palette::shortcut_label("panel.terminal", &overrides, platform).into(),
+    );
+    app.set_shortcut_panel_preview(
+        super::palette::shortcut_label("panel.preview", &overrides, platform).into(),
+    );
 }
 
 fn apply_changes_snapshot(app: &AppWindow, snapshot: &ChangesSnapshot) {
