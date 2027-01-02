@@ -1,24 +1,28 @@
 name: Release
 
 on:
-  workflow_dispatch:
   push:
     tags:
-      - "v*"
+      - "v*.*.*"
 
 permissions:
   contents: read
+
+concurrency:
+  group: release-binaries-${{ github.ref_name }}
+  cancel-in-progress: false
 
 jobs:
   build:
     name: Empaquetado (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
           - platform: linux
-            runner: ubuntu-latest
+            runner: ubuntu-24.04
             artifact: opentemplates-linux-deb
             paths: target/dist/*.deb
           - platform: macos
@@ -32,22 +36,26 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - name: Instalar Rust estable
-        uses: dtolnay/rust-toolchain@stable
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable
+        with:
+          toolchain: stable
 
-      - name: Caché de Cargo y target
-        uses: Swatinem/rust-cache@v2
+      - name: Cache Rust dependencies
+        uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
-      - name: Dependencias del sistema (Linux)
+      - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential pkg-config libfontconfig1-dev libfreetype6-dev
 
-      - name: Instalar NSIS (Windows)
+      - name: Install NSIS (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -57,7 +65,7 @@ jobs:
             Add-Content -Path $env:GITHUB_PATH -Value $nsis
           }
 
-      - name: Rellenar caché de Cargo (solo la primera vez)
+      - name: Fetch dependencies
         run: cargo fetch --locked
 
       - name: Construir .deb (Linux)
@@ -74,29 +82,35 @@ jobs:
         run: ./packaging/build-windows.ps1
 
       - name: Subir artefactos
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact }}
           path: ${{ matrix.paths }}
           if-no-files-found: error
 
   release:
-    name: Adjuntar artefactos a la release
-    if: startsWith(github.ref, 'refs/tags/v')
+    name: Adjuntar artefactos y publicar la release
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
       - name: Descargar artefactos
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
 
-      - name: Publicar release con artefactos
-        uses: softprops/action-gh-release@v2
-        with:
-          files: dist/*
-          generate_release_notes: true
-          fail_on_unmatched_files: true
+      - name: Adjuntar artefactos al draft y publicar
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --draft --title "$TAG" --generate-notes
+          fi
+          gh release upload "$TAG" dist/* --clobber
+          gh release edit "$TAG" --draft=false

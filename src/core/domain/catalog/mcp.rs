@@ -19,19 +19,12 @@ pub const DEFAULT_MCP_CATALOG_SOURCE_ID: &str = "default";
 const MAX_SOURCE_NAME: usize = 120;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Default)]
 pub struct McpCatalogDraft {
     pub name: String,
     pub url: String,
 }
 
-impl Default for McpCatalogDraft {
-    fn default() -> Self {
-        Self {
-            name: String::new(),
-            url: String::new(),
-        }
-    }
-}
 
 /// Nombre de servidor seguro para opencode y para la config fusionada.
 pub fn normalize_mcp_server_name(raw: &str) -> Option<String> {

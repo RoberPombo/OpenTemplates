@@ -25,6 +25,9 @@ pub struct SettingsForm {
     pub terminal_size: String,
     pub code_size: String,
     pub notifications: bool,
+    pub response_style: String,
+    pub response_style_custom: String,
+    pub reasoning_variant: String,
 }
 
 impl SettingsForm {
@@ -45,6 +48,15 @@ impl SettingsForm {
             terminal_size: typography.terminal_size.to_string(),
             code_size: typography.code_size.to_string(),
             notifications: settings.notifications,
+            response_style: crate::core::domain::chat::response_style::normalize_preset(
+                settings.response_style.as_deref(),
+            )
+            .to_string(),
+            response_style_custom: settings.response_style_custom.clone().unwrap_or_default(),
+            reasoning_variant: crate::core::domain::chat::reasoning_variant::normalize(
+                settings.reasoning_variant.as_deref(),
+            )
+            .to_string(),
         }
     }
 }
@@ -113,6 +125,17 @@ pub fn apply_form(base: &AppSettings, form: &SettingsForm) -> Result<AppSettings
     let mut settings = preview_settings(base, form);
     settings.context_idle_minutes = parse_idle_minutes(&form.idle_minutes)?;
     settings.notifications = form.notifications;
+    let style = crate::core::domain::chat::response_style::normalize_preset(Some(
+        form.response_style.as_str(),
+    ));
+    settings.response_style = (style != crate::core::domain::chat::response_style::STYLE_NONE)
+        .then(|| style.to_string());
+    let custom = form.response_style_custom.trim();
+    settings.response_style_custom = (!custom.is_empty()).then(|| custom.to_string());
+    let variant = crate::core::domain::chat::reasoning_variant::selected(Some(
+        form.reasoning_variant.as_str(),
+    ));
+    settings.reasoning_variant = variant.map(str::to_string);
     let root = form.worktrees_root.trim();
     settings.worktrees_root = if root.is_empty() {
         None

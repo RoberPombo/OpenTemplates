@@ -36,7 +36,7 @@ pub fn create_workspace(
     };
 
     let repo = match input.repo_id.as_deref().filter(|id| !id.is_empty()) {
-        Some(id) => Some(repo_of(&state, id)?),
+        Some(id) => Some(repo_of(state, id)?),
         None => None,
     };
     if mode != WorkspaceMode::Adhoc && repo.is_none() {
@@ -257,7 +257,7 @@ pub fn create_workspace(
         warnings.extend(conflicts(&workspaces, &workspace));
     }
 
-    let (hash, materialized) = match materialize_workspace(&state, &workspace, &workspace_dir) {
+    let (hash, materialized) = match materialize_workspace(state, &workspace, &workspace_dir) {
         Ok(materialized) => materialized,
         Err(err) => {
             rollback_worktree(&repo, &worktree_path);
@@ -351,7 +351,7 @@ pub fn update_workspace(
         profiles::write_lock(&workspace_dir, &lock)?;
     }
 
-    let (workspace, materialized) = materialize_and_remember(&state, &workspace, &workspace_dir)?;
+    let (workspace, materialized) = materialize_and_remember(state, &workspace, &workspace_dir)?;
     let mut outcome = outcome(workspace, materialized);
     warnings.append(&mut outcome.warnings);
     outcome.warnings = warnings;
@@ -384,7 +384,7 @@ pub fn set_workspace_disabled(
     };
 
     let workspace_dir = ensure_workspace_dir(&state.data_dir, &id);
-    let (workspace, materialized) = materialize_and_remember(&state, &workspace, &workspace_dir)?;
+    let (workspace, materialized) = materialize_and_remember(state, &workspace, &workspace_dir)?;
     let outcome = outcome(workspace, materialized);
     state.save_workspaces()?;
     Ok(outcome)
@@ -458,7 +458,7 @@ pub fn reapply_profile(state: &AppState, id: String) -> Result<ConfigOutcome, St
         workspace.clone()
     };
 
-    let (refreshed, materialized) = materialize_and_remember(&state, &refreshed, &workspace_dir)?;
+    let (refreshed, materialized) = materialize_and_remember(state, &refreshed, &workspace_dir)?;
     let mut outcome = outcome(refreshed, materialized);
     warnings.append(&mut outcome.warnings);
     outcome.warnings = warnings;
@@ -566,7 +566,7 @@ pub async fn update_workspace_profile(
         )
     })
     .await?;
-    let refreshed = remember_context(&state, &id, &hash)?;
+    let refreshed = remember_context(state, &id, &hash)?;
     let mut outcome = outcome(refreshed, materialized);
     warnings.append(&mut outcome.warnings);
     outcome.warnings = warnings;
@@ -611,7 +611,7 @@ pub fn save_worktree_md(
     lock.agents_md = Some(content).filter(|text| !text.trim().is_empty());
     profiles::write_lock(&workspace_dir, &lock)?;
 
-    let (workspace, materialized) = materialize_and_remember(&state, &workspace, &workspace_dir)?;
+    let (workspace, materialized) = materialize_and_remember(state, &workspace, &workspace_dir)?;
     let mut outcome = outcome(workspace, materialized);
     outcome.warnings.push(
         "Las instrucciones del worktree cambian su contexto; reinicia el workspace para aplicarlas."

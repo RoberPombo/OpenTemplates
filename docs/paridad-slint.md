@@ -57,9 +57,9 @@ datos/updater de la app antigua.
 | Iconos propios (PNG 32/128/256/512, `.ico`, `.icns`) | Hecho (P1) | `packaging/icons/`, copiados de `../OpenConfApp` sin tocar el original |
 | Fichero `.desktop` | Hecho (P1) | `packaging/opentemplates.desktop`, validado con `desktop-file-validate` |
 | Paquete `.deb` Linux reproducible | Hecho (P2) | `packaging/build-deb.sh` genera `target/dist/opentemplates_0.3.0_<arch>.deb` offline con binario, `.desktop`, iconos, copyright MIT y `Depends` calculado por `ldd` + `dpkg-query`; verificado en local con `--info`/`--contents` |
-| CI Linux | Hecho (P2) | `.github/workflows/ci.yml`: tests y build release offline con `--locked`, empaquetado `.deb` y subida como artefacto; sin releases ni firma |
+| CI | Hecho (P2 + portado de Tauri) | `.github/workflows/ci.yml` en PRs a `main`/`develop`: tests, clippy y build release offline con `--locked`, sin empaquetar ni publicar artefactos; sin releases ni firma. Además `codeql.yml` (Rust y JavaScript), `security-audit.yml` (`cargo audit` semanal), `dependabot.yml` y `sync-develop.yml` |
 | Scripts macOS/Windows | Hecho (P6) | `packaging/build-macos.sh` (`.app` + `.dmg`), `packaging/build-windows.ps1` + NSIS (`.exe`) y dependencias por target en `Cargo.toml`/terminal; solo verificado en Linux que compila el núcleo, no ejecutados en macOS/Windows reales |
-| Workflow de release multiplataforma | Hecho (P7) | `.github/workflows/release.yml` (`workflow_dispatch` y tags `v*`, permisos `contents: read` salvo el job de release con `contents: write`): matriz Linux/macOS/Windows que ejecuta `build-deb.sh`/`build-macos.sh`/`build-windows.ps1` (NSIS vía Chocolatey), sube solo `.deb`, `.dmg` y `.exe` NSIS con `actions/upload-artifact@v4` y, en tags `v*`, los adjunta a la GitHub Release con `softprops/action-gh-release@v2`; sin firmar/notarizar y sin tocar `../OpenConfApp` |
+| Release automática multiplataforma | Hecho (P7 + portado de Tauri) | `release-please.yml` corre al empujar a `main` y, al mergear el PR de release, crea tag `vX.Y.Z` y draft de release; el tag `v*.*.*` dispara `release.yml` (permisos `contents: read` salvo el job de release con `contents: write`): matriz Linux/macOS/Windows con `build-deb.sh`/`build-macos.sh`/`build-windows.ps1` (NSIS vía Chocolatey) sube solo `.deb`, `.dmg` y `.exe` NSIS con `actions/upload-artifact@v4`, y un job final los adjunta al draft con `gh release upload` y publica con `gh release edit --draft=false`; sin firmar/notarizar y sin tocar `../OpenConfApp` |
 | Updater | Hecho | `core/updater.rs` consulta `releases/latest` de GitHub al arrancar y desde «Acerca de» → **Buscar actualizaciones**; si hay versión nueva abre un modal con notas, **Más tarde** y **Actualizar ahora**, que descarga el instalador de la plataforma (`.deb`/`.dmg`/`_setup.exe`) a la carpeta temporal y lo lanza con `xdg-open`/`open`/el propio `.exe`; los fallos del chequeo automático son silenciosos y no se verifica firma del binario |
 | Verificación manual | Checklist lista, ejecución pendiente (P5) | [`docs/verificacion-manual.md`](verificacion-manual.md) cubre arranque/migración, workspaces, repos, perfiles, ajustes, contextos, archivos de sesión, git/PR, chat/streaming, features/coordinador/delegaciones/race, terminal, preview/media, atajos/paleta/handlers, overlays/notificaciones y `.deb` instalado; **no se ha ejecutado la pasada real completa** |
 | Paridad y empaquetado documentados | Hecho (P5/P7) | Este documento, [`docs/empaquetado-slint.md`](empaquetado-slint.md) y [`docs/migracion-slint.md`](migracion-slint.md) actualizados con P1–P7 y lo pendiente |
@@ -73,7 +73,9 @@ datos/updater de la app antigua.
    `.desktop`, `.deb` y CI de Linux; P6 añadió scripts y compatibilidad para
    macOS (`.dmg`) y Windows (instalador NSIS `.exe`); P7 añadió el workflow de
    release multiplataforma que adjunta `.deb`, `.dmg` y `.exe` a la GitHub
-   Release en tags `v*`. AppImage queda descartado por decisión de la fase 4b.
+   Release, y el pipeline se completó con release-please al mergear en `main`,
+   `sync-develop`, CodeQL, `cargo audit` semanal y Dependabot. AppImage queda
+   descartado por decisión de la fase 4b.
    El updater queda resuelto sin Tauri: comprueba `releases/latest` al
    arrancar y bajo demanda, descarga el instalador de la plataforma y lo lanza
    (sin firma ni verificación de integridad). Siguen pendientes la

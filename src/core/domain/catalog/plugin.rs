@@ -17,19 +17,12 @@ pub const DEFAULT_PLUGIN_CATALOG_SOURCE_ID: &str = "default";
 const MAX_SOURCE_NAME: usize = 120;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Default)]
 pub struct PluginCatalogDraft {
     pub name: String,
     pub url: String,
 }
 
-impl Default for PluginCatalogDraft {
-    fn default() -> Self {
-        Self {
-            name: String::new(),
-            url: String::new(),
-        }
-    }
-}
 
 /// Id de entrada seguro dentro del catálogo (no es el nombre del servidor).
 pub fn normalize_plugin_catalog_id(raw: &str) -> Option<String> {

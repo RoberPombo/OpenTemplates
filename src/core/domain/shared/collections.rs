@@ -20,9 +20,7 @@ pub fn toggle_map_value<K: Eq + Hash + Clone, V: Clone>(
     value: V,
 ) -> HashMap<K, V> {
     let mut next = previous.clone();
-    if next.contains_key(&key) {
-        next.remove(&key);
-    } else {
+    if next.remove(&key).is_none() {
         next.insert(key, value);
     }
     next

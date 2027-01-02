@@ -42,7 +42,7 @@ pub fn bootstrap(state: &AppState) -> Bootstrap {
         .unwrap_or_default();
     for workspace in &mut workspaces {
         workspace.missing = !Path::new(&workspace.project_path).is_dir();
-        workspace.profile_pending = profile_pending_for(&state, workspace);
+        workspace.profile_pending = profile_pending_for(state, workspace);
     }
     let repos = state
         .repos

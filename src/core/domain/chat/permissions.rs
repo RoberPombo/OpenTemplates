@@ -196,7 +196,7 @@ mod tests {
         let first = request("per_1", "bash", vec!["ls"]);
         let second = request("per_2", "read", vec!["README.md"]);
         assert_eq!(
-            upsert_permission_request(&[first.clone()], second.clone()),
+            upsert_permission_request(std::slice::from_ref(&first), second.clone()),
             vec![first, second]
         );
     }

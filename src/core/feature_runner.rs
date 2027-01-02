@@ -330,9 +330,9 @@ pub fn feature_profile_status(
     state: &AppState,
     feature_id: String,
 ) -> Result<Vec<FeatureProfileStatus>, String> {
-    let feature = feature_of(&state, &feature_id)?;
+    let feature = feature_of(state, &feature_id)?;
     let mut statuses = vec![worktree_profile_status(
-        &state,
+        state,
         &feature,
         None,
         feature
@@ -343,7 +343,7 @@ pub fn feature_profile_status(
     )?];
     for target in &feature.targets {
         statuses.push(worktree_profile_status(
-            &state,
+            state,
             &feature,
             Some(&target.id),
             target.name.clone(),
@@ -361,7 +361,7 @@ pub async fn update_feature_target_profile(
     feature_id: String,
     target_id: Option<String>,
 ) -> Result<FeatureProfileStatus, String> {
-    let feature = feature_of(&state, &feature_id)?;
+    let feature = feature_of(state, &feature_id)?;
     let state_dir = target_state_dir(&state.data_dir, &feature.id, target_id.as_deref());
     let target = target_id
         .as_deref()
@@ -374,12 +374,12 @@ pub async fn update_feature_target_profile(
                 .as_ref()
                 .and_then(|root| root.repo_id.as_deref())
         });
-    let repo_profile_id = repo_profile_id(&state, repo_id)
+    let repo_profile_id = repo_profile_id(state, repo_id)
         .ok_or_else(|| "El repo del worktree no tiene perfil asignado.".to_string())?;
-    let repo_manifest = manifest_of(&state, &repo_profile_id)?
+    let repo_manifest = manifest_of(state, &repo_profile_id)?
         .ok_or_else(|| "El perfil del repo ya no existe".to_string())?;
     let subprofile = subprofile_of(
-        &state,
+        state,
         target.and_then(|target| target.subprofile_id.as_deref()),
     );
     let profiles_root = state.profiles_root();
@@ -475,7 +475,7 @@ pub async fn update_feature_target_profile(
         }
     }
     let mut status = worktree_profile_status(
-        &state,
+        state,
         &feature,
         target_id.as_deref(),
         target
@@ -694,7 +694,7 @@ pub async fn start_feature_runner(
     feature_id: String,
     profile_id: Option<String>,
 ) -> Result<FeatureRunnerInfo, String> {
-    let feature = feature_of(&state, &feature_id)?;
+    let feature = feature_of(state, &feature_id)?;
     if feature.flow != "standard" {
         return Err("El flujo rápido no tiene coordinador.".into());
     }
@@ -709,7 +709,7 @@ pub async fn start_feature_runner(
     fs::create_dir_all(&state_dir)
         .map_err(|e| format!("No se pudo crear {}: {e}", state_dir.display()))?;
 
-    let chosen = coordinator_id(&state, &feature, profile_id.as_deref())?;
+    let chosen = coordinator_id(state, &feature, profile_id.as_deref())?;
     let repo_id = feature.root.as_ref().and_then(|root| root.repo_id.clone());
     let workspace = feature_workspace(
         &feature,
@@ -720,14 +720,14 @@ pub async fn start_feature_runner(
         feature.root.as_ref().map(|root| root.branch.clone()),
     );
     let previous_hash = read_runner_hash(&state.data_dir, &feature.id);
-    let mut seed_profiles = worktree_profile_ids(&state, &feature, None)?;
+    let mut seed_profiles = worktree_profile_ids(state, &feature, None)?;
     if let Some(id) = &chosen
         && !seed_profiles.contains(id)
     {
         seed_profiles.push(id.clone());
     }
     let info = start_runner(
-        &state,
+        state,
         &feature,
         workspace,
         &directory,
@@ -753,7 +753,7 @@ pub async fn start_feature_step_runner(
     step_id: String,
     profile_id: Option<String>,
 ) -> Result<FeatureRunnerInfo, String> {
-    let feature = feature_of(&state, &feature_id)?;
+    let feature = feature_of(state, &feature_id)?;
     let step = feature
         .steps
         .iter()
@@ -771,7 +771,7 @@ pub async fn start_feature_step_runner(
     fs::create_dir_all(&state_dir)
         .map_err(|e| format!("No se pudo crear {}: {e}", state_dir.display()))?;
 
-    let chosen = step_profile_id(&state, &feature, &step, profile_id.as_deref())?;
+    let chosen = step_profile_id(state, &feature, &step, profile_id.as_deref())?;
     let target = step.target_id.as_ref().and_then(|target_id| {
         feature
             .targets
@@ -785,7 +785,7 @@ pub async fn start_feature_step_runner(
         .and_then(|target| target.repo_id.clone())
         .or_else(|| feature.root.as_ref().and_then(|root| root.repo_id.clone()));
     let subprofile =
-        target.and_then(|target| subprofile_of(&state, target.subprofile_id.as_deref()));
+        target.and_then(|target| subprofile_of(state, target.subprofile_id.as_deref()));
     let workspace = feature_workspace(
         &feature,
         &directory,
@@ -795,14 +795,14 @@ pub async fn start_feature_step_runner(
         branch,
     );
     let target_id = step.target_id.as_deref();
-    let mut seed_profiles = worktree_profile_ids(&state, &feature, target_id)?;
+    let mut seed_profiles = worktree_profile_ids(state, &feature, target_id)?;
     if let Some(id) = &chosen
         && !seed_profiles.contains(id)
     {
         seed_profiles.push(id.clone());
     }
     start_runner(
-        &state,
+        state,
         &feature,
         workspace,
         &directory,
@@ -821,13 +821,13 @@ pub fn feature_runner_status(
     state: &AppState,
     feature_id: String,
 ) -> Result<Option<FeatureRunnerInfo>, String> {
-    let feature = feature_of(&state, &feature_id)?;
+    let feature = feature_of(state, &feature_id)?;
     let hash = read_runner_hash(&state.data_dir, &feature.id);
     if feature.flow != "standard" && hash.is_none() {
         return Ok(None);
     }
     let Some(mut server) =
-        runner::status_for_owner_hash(&state, &Owner::Feature(feature.id.clone()), hash.as_deref())
+        runner::status_for_owner_hash(state, &Owner::Feature(feature.id.clone()), hash.as_deref())
     else {
         return Ok(None);
     };
@@ -867,7 +867,7 @@ pub fn feature_instructions(
     state: &AppState,
     feature_id: String,
 ) -> Result<String, String> {
-    Ok(feature_of(&state, &feature_id)?.instructions)
+    Ok(feature_of(state, &feature_id)?.instructions)
 }
 
 pub fn save_feature_instructions(
@@ -875,7 +875,7 @@ pub fn save_feature_instructions(
     feature_id: String,
     content: String,
 ) -> Result<Feature, String> {
-    let mut feature = feature_of(&state, &feature_id)?;
+    let mut feature = feature_of(state, &feature_id)?;
     feature.instructions = content.trim().to_string();
     feature.updated_at = now_ms();
     let instructions =
@@ -913,7 +913,7 @@ pub fn save_feature_agents_layer(
     target_id: Option<String>,
     content: String,
 ) -> Result<Feature, String> {
-    let mut feature = feature_of(&state, &feature_id)?;
+    let mut feature = feature_of(state, &feature_id)?;
     let text = content.trim().to_string();
     match scope.as_str() {
         "global" => feature.global_instructions = text,

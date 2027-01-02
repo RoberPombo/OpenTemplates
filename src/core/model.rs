@@ -385,6 +385,15 @@ pub struct AppSettings {
     /// Activa avisos nativos del escritorio al terminar tareas o fallar.
     #[serde(default)]
     pub notifications: bool,
+    /// Estilo de respuesta (`none`, `concise`, `finalOnly`, `detailed`, ...).
+    #[serde(default)]
+    pub response_style: Option<String>,
+    /// Instrucciones libres para el estilo `custom`.
+    #[serde(default)]
+    pub response_style_custom: Option<String>,
+    /// Variante de razonamiento (`none`, `low`, `medium`, `high`, `xhigh`).
+    #[serde(default)]
+    pub reasoning_variant: Option<String>,
 }
 
 fn default_suspend_inactive() -> bool {
@@ -408,6 +417,9 @@ impl Default for AppSettings {
             typography: None,
             shortcuts: None,
             notifications: false,
+            response_style: None,
+            response_style_custom: None,
+            reasoning_variant: None,
         }
     }
 }

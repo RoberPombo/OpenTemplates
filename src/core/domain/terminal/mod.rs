@@ -242,7 +242,7 @@ pub fn patch_tab(tabs: &[TerminalTab], id: &str, patch: &TerminalTabPatch) -> Ve
                 next.state = state;
             }
             if let Some(exit_code) = &patch.exit_code {
-                next.exit_code = exit_code.clone();
+                next.exit_code = *exit_code;
             }
             if let Some(error) = &patch.error {
                 next.error = error.clone();
@@ -316,13 +316,11 @@ pub fn next_terminal_title(tabs: &[TerminalTab]) -> String {
     let mut max: u64 = 0;
     for tab in tabs {
         let trimmed = tab.title.trim();
-        if let Some(digits) = trimmed.strip_prefix("Terminal ") {
-            if !digits.is_empty() && digits.chars().all(|ch| ch.is_ascii_digit()) {
-                if let Ok(number) = digits.parse::<u64>() {
+        if let Some(digits) = trimmed.strip_prefix("Terminal ")
+            && !digits.is_empty() && digits.chars().all(|ch| ch.is_ascii_digit())
+                && let Ok(number) = digits.parse::<u64>() {
                     max = max.max(number);
                 }
-            }
-        }
     }
     format!("Terminal {}", max.saturating_add(1))
 }

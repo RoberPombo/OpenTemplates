@@ -150,7 +150,7 @@ struct ReadyChat {
 }
 
 enum ChatContext {
-    Ready(ReadyChat),
+    Ready(Box<ReadyChat>),
     NoServer { workspace_id: String },
 }
 
@@ -170,7 +170,7 @@ fn resolve_context(state: &AppState, workspace_id: &str) -> Result<ChatContext, 
         .into_iter()
         .find(|server| server.workspace_id == workspace_id);
     match server {
-        Some(server) => Ok(ChatContext::Ready(ReadyChat { workspace, server })),
+        Some(server) => Ok(ChatContext::Ready(Box::new(ReadyChat { workspace, server }))),
         None => Ok(ChatContext::NoServer {
             workspace_id: workspace_id.to_string(),
         }),
@@ -237,7 +237,7 @@ pub async fn refresh_chat(
     selected_session: Option<&str>,
 ) -> Result<ChatSnapshot, String> {
     let ready = match resolve_context(state, workspace_id)? {
-        ChatContext::Ready(ready) => ready,
+        ChatContext::Ready(ready) => *ready,
         ChatContext::NoServer { workspace_id } => return Ok(unavailable(&workspace_id)),
     };
     let client = client_for(&ready)?;
@@ -272,7 +272,7 @@ pub async fn create_chat_session(
     workspace_id: &str,
 ) -> Result<ChatSnapshot, String> {
     let ready = match resolve_context(state, workspace_id)? {
-        ChatContext::Ready(ready) => ready,
+        ChatContext::Ready(ready) => *ready,
         ChatContext::NoServer { workspace_id } => return Ok(unavailable(&workspace_id)),
     };
     let client = client_for(&ready)?;
@@ -307,10 +307,12 @@ pub async fn send_chat_message(
     text: &str,
 ) -> Result<ChatSnapshot, String> {
     let ready = match resolve_context(state, workspace_id)? {
-        ChatContext::Ready(ready) => ready,
+        ChatContext::Ready(ready) => *ready,
         ChatContext::NoServer { workspace_id } => return Ok(unavailable(&workspace_id)),
     };
     let client = client_for(&ready)?;
+    apply_reasoning_variant(&client, state, session_id).await?;
+    apply_response_style(&client, state, session_id).await?;
     client.send_message(session_id, text).await?;
     load_with_active(
         state,
@@ -320,6 +322,59 @@ pub async fn send_chat_message(
         Some(session_id.to_string()),
     )
     .await
+}
+
+const RESPONSE_STYLE_KEY: &str = "opentemplates.response-style";
+
+async fn apply_reasoning_variant(
+    client: &ChatClient,
+    state: &AppState,
+    session_id: &str,
+) -> Result<(), String> {
+    let settings = state
+        .settings
+        .lock()
+        .map_err(|_| "estado bloqueado".to_string())?
+        .clone();
+    let variant = crate::core::domain::chat::reasoning_variant::selected(
+        settings.reasoning_variant.as_deref(),
+    );
+    client.set_session_variant(session_id, variant).await
+}
+
+/// Sincroniza la instrucción de estilo de respuesta con la sesión actual.
+/// Si está desactivado, elimina la entrada previa sin bloquear el envío.
+async fn apply_response_style(
+    client: &ChatClient,
+    state: &AppState,
+    session_id: &str,
+) -> Result<(), String> {
+    let settings = state
+        .settings
+        .lock()
+        .map_err(|_| "estado bloqueado".to_string())?
+        .clone();
+    let instruction = crate::core::domain::chat::response_style::instruction_for(
+        settings.response_style.as_deref(),
+        settings.response_style_custom.as_deref(),
+    );
+    match instruction {
+        Some(text) => {
+            client
+                .put_instruction_entry(
+                    session_id,
+                    RESPONSE_STYLE_KEY,
+                    serde_json::Value::String(text),
+                )
+                .await
+        }
+        None => {
+            let _ = client
+                .delete_instruction_entry(session_id, RESPONSE_STYLE_KEY)
+                .await;
+            Ok(())
+        }
+    }
 }
 
 pub fn parse_permission_decision(raw: &str) -> Result<PermissionDecision, String> {
@@ -342,7 +397,7 @@ pub async fn reply_chat_permission(
 ) -> Result<ChatSnapshot, String> {
     let decision = parse_permission_decision(decision)?;
     let ready = match resolve_context(state, workspace_id)? {
-        ChatContext::Ready(ready) => ready,
+        ChatContext::Ready(ready) => *ready,
         ChatContext::NoServer { workspace_id } => return Ok(unavailable(&workspace_id)),
     };
     let client = client_for(&ready)?;
@@ -439,7 +494,7 @@ pub async fn reply_chat_form(
 ) -> Result<ChatSnapshot, String> {
     let overrides = parse_form_answer_json(answer_json)?;
     let ready = match resolve_context(state, workspace_id)? {
-        ChatContext::Ready(ready) => ready,
+        ChatContext::Ready(ready) => *ready,
         ChatContext::NoServer { workspace_id } => return Ok(unavailable(&workspace_id)),
     };
     let client = client_for(&ready)?;
@@ -468,7 +523,7 @@ pub async fn cancel_chat_form(
     form_id: &str,
 ) -> Result<ChatSnapshot, String> {
     let ready = match resolve_context(state, workspace_id)? {
-        ChatContext::Ready(ready) => ready,
+        ChatContext::Ready(ready) => *ready,
         ChatContext::NoServer { workspace_id } => return Ok(unavailable(&workspace_id)),
     };
     let client = client_for(&ready)?;
@@ -495,7 +550,7 @@ pub async fn interrupt_chat_session(
         return Err("Selecciona o crea una sesión antes de parar el turno.".into());
     }
     let ready = match resolve_context(state, workspace_id)? {
-        ChatContext::Ready(ready) => ready,
+        ChatContext::Ready(ready) => *ready,
         ChatContext::NoServer { .. } => return Err(NO_SERVER_STATUS.to_string()),
     };
     client_for(&ready)?.interrupt_session(session_id).await
@@ -511,7 +566,7 @@ pub async fn export_chat_session(
         return Err("Abre una sesión para poder exportarla.".into());
     }
     let ready = match resolve_context(state, workspace_id)? {
-        ChatContext::Ready(ready) => ready,
+        ChatContext::Ready(ready) => *ready,
         ChatContext::NoServer { .. } => return Err(NO_SERVER_STATUS.to_string()),
     };
     client_for(&ready)?.export_session(session_id).await
@@ -707,18 +762,31 @@ fn role_author(role: ChatRole) -> (&'static str, &'static str) {
     }
 }
 
-fn push_block(
-    out: &mut Vec<ChatBlockData>,
-    message: &ChatMessage,
-    streaming: bool,
-    kind: &str,
+struct BlockFields {
+    kind: &'static str,
     prefix: String,
     text: String,
     markdown: String,
     language: String,
     level: i32,
     detail: String,
+}
+
+fn push_block(
+    out: &mut Vec<ChatBlockData>,
+    message: &ChatMessage,
+    streaming: bool,
+    fields: BlockFields,
 ) {
+    let BlockFields {
+        kind,
+        prefix,
+        text,
+        markdown,
+        language,
+        level,
+        detail,
+    } = fields;
     let (role, author) = role_author(message.role);
     let first = out
         .iter()
@@ -751,13 +819,15 @@ fn message_blocks(message: &ChatMessage, streaming: bool, out: &mut Vec<ChatBloc
             out,
             message,
             streaming,
-            "paragraph",
-            String::new(),
-            String::new(),
-            String::new(),
-            String::new(),
-            0,
-            detail,
+            BlockFields {
+                kind: "paragraph",
+                prefix: String::new(),
+                text: String::new(),
+                markdown: String::new(),
+                language: String::new(),
+                level: 0,
+                detail,
+            },
         );
         return;
     }
@@ -770,13 +840,15 @@ fn message_blocks(message: &ChatMessage, streaming: bool, out: &mut Vec<ChatBloc
                     out,
                     message,
                     streaming,
-                    "paragraph",
-                    String::new(),
-                    text,
-                    markdown,
-                    String::new(),
-                    0,
-                    detail.clone(),
+                    BlockFields {
+                        kind: "paragraph",
+                        prefix: String::new(),
+                        text,
+                        markdown,
+                        language: String::new(),
+                        level: 0,
+                        detail: detail.clone(),
+                    },
                 );
             }
             MarkdownBlock::Heading { level, spans } => {
@@ -786,13 +858,15 @@ fn message_blocks(message: &ChatMessage, streaming: bool, out: &mut Vec<ChatBloc
                     out,
                     message,
                     streaming,
-                    "heading",
-                    String::new(),
-                    text,
-                    markdown,
-                    String::new(),
-                    i32::from(level),
-                    detail.clone(),
+                    BlockFields {
+                        kind: "heading",
+                        prefix: String::new(),
+                        text,
+                        markdown,
+                        language: String::new(),
+                        level: i32::from(level),
+                        detail: detail.clone(),
+                    },
                 );
             }
             MarkdownBlock::List { ordered, items } => {
@@ -808,13 +882,15 @@ fn message_blocks(message: &ChatMessage, streaming: bool, out: &mut Vec<ChatBloc
                         out,
                         message,
                         streaming,
-                        "list-item",
-                        prefix,
-                        text,
-                        markdown,
-                        String::new(),
-                        0,
-                        detail.clone(),
+                        BlockFields {
+                            kind: "list-item",
+                            prefix,
+                            text,
+                            markdown,
+                            language: String::new(),
+                            level: 0,
+                            detail: detail.clone(),
+                        },
                     );
                 }
             }
@@ -824,13 +900,15 @@ fn message_blocks(message: &ChatMessage, streaming: bool, out: &mut Vec<ChatBloc
                     out,
                     message,
                     streaming,
-                    "code",
-                    String::new(),
-                    code,
-                    markdown,
-                    language,
-                    0,
-                    detail.clone(),
+                    BlockFields {
+                        kind: "code",
+                        prefix: String::new(),
+                        text: code,
+                        markdown,
+                        language,
+                        level: 0,
+                        detail: detail.clone(),
+                    },
                 );
             }
             MarkdownBlock::Quote(spans) => {
@@ -840,13 +918,15 @@ fn message_blocks(message: &ChatMessage, streaming: bool, out: &mut Vec<ChatBloc
                     out,
                     message,
                     streaming,
-                    "quote",
-                    "│".to_string(),
-                    text,
-                    markdown,
-                    String::new(),
-                    0,
-                    detail.clone(),
+                    BlockFields {
+                        kind: "quote",
+                        prefix: "│".to_string(),
+                        text,
+                        markdown,
+                        language: String::new(),
+                        level: 0,
+                        detail: detail.clone(),
+                    },
                 );
             }
             MarkdownBlock::Rule => {
@@ -854,13 +934,15 @@ fn message_blocks(message: &ChatMessage, streaming: bool, out: &mut Vec<ChatBloc
                     out,
                     message,
                     streaming,
-                    "rule",
-                    String::new(),
-                    String::new(),
-                    String::new(),
-                    String::new(),
-                    0,
-                    detail.clone(),
+                    BlockFields {
+                        kind: "rule",
+                        prefix: String::new(),
+                        text: String::new(),
+                        markdown: String::new(),
+                        language: String::new(),
+                        level: 0,
+                        detail: detail.clone(),
+                    },
                 );
             }
             MarkdownBlock::Table { head, rows } => {
@@ -876,13 +958,15 @@ fn message_blocks(message: &ChatMessage, streaming: bool, out: &mut Vec<ChatBloc
                     out,
                     message,
                     streaming,
-                    "table",
-                    String::new(),
-                    head_text.clone(),
-                    escape_markdown(&head_text),
-                    String::new(),
-                    0,
-                    detail.clone(),
+                    BlockFields {
+                        kind: "table",
+                        prefix: String::new(),
+                        text: head_text.clone(),
+                        markdown: escape_markdown(&head_text),
+                        language: String::new(),
+                        level: 0,
+                        detail: detail.clone(),
+                    },
                 );
                 for row in rows {
                     let mut cells = row;
@@ -894,13 +978,15 @@ fn message_blocks(message: &ChatMessage, streaming: bool, out: &mut Vec<ChatBloc
                         out,
                         message,
                         streaming,
-                        "table",
-                        String::new(),
-                        row_text.clone(),
-                        escape_markdown(&row_text),
-                        String::new(),
-                        0,
-                        String::new(),
+                        BlockFields {
+                            kind: "table",
+                            prefix: String::new(),
+                            text: row_text.clone(),
+                            markdown: escape_markdown(&row_text),
+                            language: String::new(),
+                            level: 0,
+                            detail: String::new(),
+                        },
                     );
                 }
             }
@@ -962,7 +1048,7 @@ pub async fn open_chat_event_stream(
     workspace_id: &str,
 ) -> Result<Option<EventStream>, String> {
     let ready = match resolve_context(state, workspace_id)? {
-        ChatContext::Ready(ready) => ready,
+        ChatContext::Ready(ready) => *ready,
         ChatContext::NoServer { .. } => return Ok(None),
     };
     let client = client_for(&ready)?;

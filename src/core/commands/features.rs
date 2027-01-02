@@ -55,7 +55,7 @@ pub(crate) fn ensure_target_subprofiles(
 /// Upsert de una feature. El dominio (tipos, flujo y pasos) vive en el frontend;
 /// aquí solo se valida lo mínimo y se persiste.
 pub fn save_feature(state: &AppState, feature: Feature) -> Result<Feature, String> {
-    save_feature_inner(&state, feature)
+    save_feature_inner(state, feature)
 }
 
 pub(crate) fn save_feature_inner(state: &AppState, feature: Feature) -> Result<Feature, String> {
@@ -96,7 +96,7 @@ pub fn feature_delete_preview(
     state: &AppState,
     id: String,
 ) -> Result<FeatureDeletePreview, String> {
-    let feature = feature_of(&state, &id)?;
+    let feature = feature_of(state, &id)?;
     crate::core::feature_delete::preview(&feature)
 }
 
@@ -107,7 +107,7 @@ pub async fn delete_feature(
     id: String,
     force_dirty: bool,
 ) -> Result<FeatureDeleteOutcome, String> {
-    let feature = feature_of(&state, &id)?;
+    let feature = feature_of(state, &id)?;
     runner::stop_owner(state, Owner::Feature(id.clone())).await?;
     let data_dir = state.data_dir.clone();
     let feature_for_delete = feature.clone();
@@ -118,7 +118,7 @@ pub async fn delete_feature(
     if !outcome.feature_deleted {
         return Ok(outcome);
     }
-    remove_feature_record(&state, &feature.id)?;
+    remove_feature_record(state, &feature.id)?;
     Ok(outcome)
 }
 
@@ -162,7 +162,7 @@ pub fn provision_feature(
     state: &AppState,
     id: String,
 ) -> Result<FeatureProvisionOutcome, String> {
-    let feature = feature_of(&state, &id)?;
+    let feature = feature_of(state, &id)?;
     crate::core::artifacts::validate_feature_directory(&feature, &state.data_dir)?;
 
     let (worktrees, warnings, errors, applied) = {
@@ -216,7 +216,7 @@ pub fn feature_artifacts(
     state: &AppState,
     id: String,
 ) -> Result<Vec<FeatureArtifact>, String> {
-    let feature = feature_of(&state, &id)?;
+    let feature = feature_of(state, &id)?;
     crate::core::artifacts::validate_feature_directory(&feature, &state.data_dir)?;
     Ok(crate::core::artifacts::list(&feature))
 }
@@ -227,5 +227,5 @@ pub fn write_feature_artifact(
     name: String,
     content: String,
 ) -> Result<FeatureArtifact, String> {
-    write_feature_artifact_inner(&state, &id, &name, &content)
+    write_feature_artifact_inner(state, &id, &name, &content)
 }

@@ -121,7 +121,6 @@ pub fn pr_state_label(state: &str) -> String {
 
 fn truncate(value: &str, limit: usize) -> String {
     let text = value
-        .trim()
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");

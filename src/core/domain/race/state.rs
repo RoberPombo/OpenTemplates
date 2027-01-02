@@ -549,9 +549,7 @@ pub fn resume_run(race: &Race, run_id: &str) -> Race {
             next.waiting_for = None;
             return Some(next);
         }
-        if run.waiting_for.is_none() {
-            return None;
-        }
+        run.waiting_for?;
         let mut next = run.clone();
         next.waiting_for = None;
         Some(next)

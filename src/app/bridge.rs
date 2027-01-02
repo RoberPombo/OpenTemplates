@@ -70,7 +70,7 @@ struct ChatStreamHandle {
 }
 
 enum DeleteWorkspaceOutcome {
-    Deleted(LifecycleSnapshot),
+    Deleted(Box<LifecycleSnapshot>),
     Dirty { name: String, branch: String },
 }
 
@@ -439,7 +439,7 @@ impl UiBridge {
                 )
                 .await?;
                 let snapshot = lifecycle::refresh_snapshot(&state)?;
-                Ok(DeleteWorkspaceOutcome::Deleted(snapshot))
+                Ok(DeleteWorkspaceOutcome::Deleted(Box::new(snapshot)))
             },
             move |app, outcome| match outcome {
                 DeleteWorkspaceOutcome::Deleted(snapshot) => {
@@ -696,7 +696,7 @@ impl UiBridge {
                     app.set_session_file_format(format.into());
                     app.set_session_file_result(message.clone().into());
                     push_toast(
-                        &app,
+                        app,
                         &toasts,
                         state_notifications_enabled(&notify_state),
                         ToastKind::Info,
@@ -2701,6 +2701,16 @@ fn apply_shortcuts_to_window(app: &AppWindow, settings: &crate::core::model::App
             })
             .collect();
     app.set_settings_shortcuts(ModelRc::from(Rc::new(VecModel::from(items))));
+    let platform = super::palette::platform_name();
+    app.set_shortcut_panel_diff(
+        super::palette::shortcut_label("panel.diff", &overrides, platform).into(),
+    );
+    app.set_shortcut_panel_terminal(
+        super::palette::shortcut_label("panel.terminal", &overrides, platform).into(),
+    );
+    app.set_shortcut_panel_preview(
+        super::palette::shortcut_label("panel.preview", &overrides, platform).into(),
+    );
 }
 
 fn apply_changes_snapshot(app: &AppWindow, snapshot: &ChangesSnapshot) {
@@ -3276,6 +3286,9 @@ fn apply_settings_form(app: &AppWindow, form: &SettingsForm) {
     app.set_settings_terminal_size(form.terminal_size.clone().into());
     app.set_settings_code_size(form.code_size.clone().into());
     app.set_settings_notifications(form.notifications);
+    app.set_settings_response_style(form.response_style.clone().into());
+    app.set_settings_response_style_custom(form.response_style_custom.clone().into());
+    app.set_settings_reasoning_variant(form.reasoning_variant.clone().into());
 }
 
 /// Id de la feature seleccionada o en edición en la ventana.

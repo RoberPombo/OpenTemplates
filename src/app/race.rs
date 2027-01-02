@@ -334,18 +334,30 @@ pub fn apply_action(
     Ok(RaceActionResult { snapshot, message })
 }
 
+pub struct WinnerMergeInput<'a> {
+    pub race_id: &'a str,
+    pub status: &'a str,
+    pub files: i64,
+    pub additions: i64,
+    pub deletions: i64,
+    pub message: Option<String>,
+}
+
 /// Registra el resultado de fusionar la ganadora (lo usa la UI si el usuario
 /// confirma que ya aplicó los cambios en el workspace).
 pub fn record_winner_merge(
     state: &AppState,
-    race_id: &str,
-    status: &str,
-    files: i64,
-    additions: i64,
-    deletions: i64,
-    message: Option<String>,
+    input: WinnerMergeInput<'_>,
     now: i64,
 ) -> Result<Race, String> {
+    let WinnerMergeInput {
+        race_id,
+        status,
+        files,
+        additions,
+        deletions,
+        message,
+    } = input;
     let race = load_race(state, race_id)?;
     let status = match status.trim() {
         "merged" => crate::core::domain::race::RaceMergeStatus::Merged,
@@ -725,19 +737,32 @@ mod tests {
         save_race(&state, &with_worktree).unwrap();
         let merged = record_winner_merge(
             &state,
-            &race_id,
-            "merged",
-            2,
-            5,
-            1,
-            Some("ok".into()),
+            WinnerMergeInput {
+                race_id: &race_id,
+                status: "merged",
+                files: 2,
+                additions: 5,
+                deletions: 1,
+                message: Some("ok".into()),
+            },
             6000,
         )
         .unwrap();
         assert!(merged.merge.is_some());
         assert!(race_item(&merged).detail.as_str().contains("fusionada"));
-        let error = record_winner_merge(&state, &race_id, "raro", 0, 0, 0, None, 7000)
-            .unwrap_err();
+        let error = record_winner_merge(
+            &state,
+            WinnerMergeInput {
+                race_id: &race_id,
+                status: "raro",
+                files: 0,
+                additions: 0,
+                deletions: 0,
+                message: None,
+            },
+            7000,
+        )
+        .unwrap_err();
         assert!(error.contains("Estado de fusión no válido"), "{error}");
 
         drop(state);
