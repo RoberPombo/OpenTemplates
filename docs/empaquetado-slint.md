@@ -74,8 +74,9 @@ este repositorio, y qué metadatos faltan antes de publicar artefactos.
     `contents: read`. No firma, no notariza y no toca `../OpenConfApp`.
   - `.github/workflows/sync-develop.yml` abre un PR `main -> develop` tras cada
     push a `main` para devolver los cambios de versión y `CHANGELOG.md`.
-  - `.github/workflows/codeql.yml` analiza Rust (`security-extended`,
-    `build-mode: none`) en push/PR a `main`/`develop` y semanalmente;
+  - `.github/workflows/codeql.yml` analiza Rust y JavaScript/TypeScript
+    (`security-extended`, `build-mode: none`) en push/PR a `main`/`develop` y
+    semanalmente;
     `.github/workflows/security-audit.yml` ejecuta `cargo audit` cada semana;
     `.github/dependabot.yml` actualiza dependencias Cargo y acciones de GitHub.
 - **Updater**: `core/updater.rs` consulta
@@ -318,7 +319,7 @@ ese job; el resto usa `contents: read`) descarga todos los artefactos con
 
 `.github/workflows/sync-develop.yml` abre un PR `main -> develop` tras los
 pushes a `main` para devolver la versión y el changelog a desarrollo. CodeQL
-(`.github/workflows/codeql.yml`, solo Rust) y la auditoría semanal de Cargo
+(`.github/workflows/codeql.yml`, Rust y JavaScript/TypeScript) y la auditoría semanal de Cargo
 (`.github/workflows/security-audit.yml`, `cargo audit`) cubren la seguridad, y
 `.github/dependabot.yml` mantiene actualizadas las dependencias Cargo y las
 acciones.
