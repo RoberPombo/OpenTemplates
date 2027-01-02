@@ -76,6 +76,11 @@ export struct ShortcutItem {
     shortcut: string,
 }
 
+export struct FontChoiceItem {
+    id: string,
+    label: string,
+}
+
 export struct ToastItem {
     id: int,
     kind: string,
@@ -463,6 +468,95 @@ component ModeButton inherits Rectangle {
     }
 }
 
+component SelectField inherits Rectangle {
+    in property <[FontChoiceItem]> options;
+    in-out property <string> value;
+    callback selected(string);
+
+    height: 34px;
+    border-radius: 8px;
+    background: Theme.input;
+    border-width: 1px;
+    border-color: select-ta.has-hover ? Theme.border-hover : Theme.border;
+
+    select-ta := TouchArea {
+        clicked => { popup.show(); }
+    }
+
+    for option in root.options : Text {
+        visible: option.id == root.value;
+        x: 10px;
+        width: parent.width - 34px;
+        height: parent.height;
+        text: option.label;
+        color: Theme.text;
+        font-family: Typography.ui-font;
+        font-size: Typography.size(12px);
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    Text {
+        x: parent.width - 26px;
+        width: 16px;
+        height: parent.height;
+        text: "▾";
+        color: Theme.text-muted;
+        font-family: Typography.ui-font;
+        font-size: Typography.size(11px);
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    popup := PopupWindow {
+        x: 0;
+        y: root.height + 4px;
+        width: root.width;
+        height: root.options.length * 32px + 10px;
+        close-policy: close-on-click-outside;
+
+        Rectangle {
+            background: Theme.panel;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: Theme.border;
+            clip: true;
+
+            VerticalLayout {
+                padding: 5px;
+                spacing: 2px;
+
+                for option[idx] in root.options : Rectangle {
+                    height: 30px;
+                    border-radius: 6px;
+                    background: option.id == root.value ? Theme.surface-active : (option-ta.has-hover ? Theme.surface-hover : transparent);
+
+                    Text {
+                        x: 8px;
+                        width: parent.width - 16px;
+                        height: parent.height;
+                        text: option.label;
+                        color: option.id == root.value ? Theme.accent : Theme.text-secondary;
+                        font-family: Typography.ui-font;
+                        font-size: Typography.size(12px);
+                        font-weight: option.id == root.value ? 600 : 400;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+
+                    option-ta := TouchArea {
+                        clicked => {
+                            root.value = option.id;
+                            root.selected(option.id);
+                            popup.close();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 component TextField inherits Rectangle {
     in-out property <string> text;
     in property <string> placeholder;
@@ -633,6 +727,8 @@ export component AppWindow inherits Window {
     in-out property <string> settings-accent: "verde";
     in-out property <string> settings-ui-font: "inter";
     in-out property <string> settings-code-font: "system";
+    in property <[FontChoiceItem]> settings-ui-font-options;
+    in property <[FontChoiceItem]> settings-code-font-options;
     in-out property <string> settings-ui-scale: "100";
     in-out property <string> settings-chat-scale: "100";
     in-out property <string> settings-ui-weight: "normal";
@@ -1639,11 +1735,11 @@ export component AppWindow inherits Window {
                                         font-size: Typography.size(12px);
                                         vertical-alignment: center;
                                     }
-                                    TextField {
+                                    SelectField {
                                         width: 180px;
-                                        text <=> root.settings-ui-font;
-                                        placeholder: "inter";
-                                        edited => { root.preview-appearance(); }
+                                        options: root.settings-ui-font-options;
+                                        value <=> root.settings-ui-font;
+                                        selected => { root.preview-appearance(); }
                                     }
                                     Text {
                                         font-family: Typography.ui-font;
@@ -1654,11 +1750,11 @@ export component AppWindow inherits Window {
                                         font-size: Typography.size(12px);
                                         vertical-alignment: center;
                                     }
-                                    TextField {
+                                    SelectField {
                                         horizontal-stretch: 1;
-                                        text <=> root.settings-code-font;
-                                        placeholder: "system";
-                                        edited => { root.preview-appearance(); }
+                                        options: root.settings-code-font-options;
+                                        value <=> root.settings-code-font;
+                                        selected => { root.preview-appearance(); }
                                     }
                                 }
                                 HorizontalLayout {
