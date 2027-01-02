@@ -48,7 +48,7 @@ pub fn normalize_preview_url(raw: &str) -> Result<String, String> {
     let candidate = if has_scheme {
         value.to_string()
     } else if let Some((port, rest)) = port_only {
-        if port < 1 || port > 65535 {
+        if !(1..=65535).contains(&port) {
             return Err("El puerto debe estar entre 1 y 65535.".into());
         }
         format!("http://localhost:{port}{rest}")

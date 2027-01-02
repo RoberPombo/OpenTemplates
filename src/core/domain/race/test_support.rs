@@ -47,10 +47,6 @@ pub fn make_race() -> Race {
     create_race(input()).expect("carrera de prueba válida")
 }
 
-pub fn make_race_with(configure: impl FnOnce(&mut CreateRaceInput)) -> Race {
-    create_race(input_with(configure)).expect("carrera de prueba válida")
-}
-
 pub fn with_session(race: &Race, index: usize, session_id: &str) -> Race {
     let run_id = race.runs[index].id.clone();
     let directory = format!("/worktrees/run-{}", index + 1);

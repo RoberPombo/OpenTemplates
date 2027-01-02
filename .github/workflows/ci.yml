@@ -1,48 +1,50 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
+    branches: [main, develop]
 
 permissions:
   contents: read
 
+concurrency:
+  group: pr-checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  linux:
-    name: Tests, build release y .deb (Linux)
-    runs-on: ubuntu-latest
+  checks:
+    name: Tests, clippy y build (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - name: Instalar Rust estable
-        uses: dtolnay/rust-toolchain@stable
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable
+        with:
+          toolchain: stable
+          components: clippy
 
-      - name: Caché de Cargo y target
-        uses: Swatinem/rust-cache@v2
+      - name: Cache Rust dependencies
+        uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
-      - name: Dependencias del sistema
+      - name: Install Linux dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            pkg-config libfontconfig1-dev libfreetype6-dev
+            build-essential pkg-config libfontconfig1-dev libfreetype6-dev
 
-      - name: Rellenar caché de Cargo (solo la primera vez)
+      - name: Fetch dependencies
         run: cargo fetch --locked
 
-      - name: Tests offline
+      - name: Rust tests
         run: cargo test --offline --locked
 
-      - name: Build release offline
+      - name: Rust clippy
+        run: cargo clippy --all-targets --offline --locked -- -D warnings
+
+      - name: Build release
         run: cargo build --release --offline --locked
-
-      - name: Construir .deb
-        run: packaging/build-deb.sh
-
-      - name: Subir .deb como artefacto
-        uses: actions/upload-artifact@v4
-        with:
-          name: opentemplates-linux-deb
-          path: target/dist/*.deb
-          if-no-files-found: error

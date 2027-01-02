@@ -538,14 +538,14 @@ mod tests {
         let mut second = second;
         second.id = "frm_2".into();
         assert_eq!(
-            upsert_agent_form(&[first.clone()], second.clone()),
+            upsert_agent_form(std::slice::from_ref(&first), second.clone()),
             vec![first.clone(), second]
         );
 
         let mut updated = form_with(vec![]);
         updated.title = "Actualizado".into();
         assert_eq!(
-            upsert_agent_form(&[first.clone()], updated.clone()),
+            upsert_agent_form(std::slice::from_ref(&first), updated.clone()),
             vec![updated]
         );
 

@@ -1,9 +1,9 @@
 //! Dominio del preview, portado de `OpenConfApp/src/domain/preview`.
 
 pub mod element;
-pub mod preview;
+pub mod state;
 
-pub use preview::{
+pub use state::{
     DEFAULT_PREVIEW_URL, PreviewStateView, describe_preview_probe, normalize_preview_url,
 };
 pub use element::{

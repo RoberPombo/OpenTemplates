@@ -128,6 +128,7 @@ pub struct Delegation {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+#[derive(Default)]
 pub struct CreateDelegationInput {
     pub id: String,
     pub parent_session_id: String,
@@ -144,23 +145,6 @@ pub struct CreateDelegationInput {
     pub now: Option<i64>,
 }
 
-impl Default for CreateDelegationInput {
-    fn default() -> Self {
-        Self {
-            id: String::new(),
-            parent_session_id: String::new(),
-            task: String::new(),
-            context: None,
-            acceptance: String::new(),
-            agent_id: None,
-            model: None,
-            parent_depth: 0,
-            budget_usd: None,
-            existing: None,
-            now: None,
-        }
-    }
-}
 
 fn now_ms() -> i64 {
     SystemTime::now()
@@ -180,7 +164,6 @@ pub fn delegation_title(task: &str) -> String {
 
 pub fn delegation_title_with_limit(task: &str, max_length: usize) -> String {
     let normalized = task
-        .trim()
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");
@@ -406,16 +389,14 @@ pub fn build_delegation_result_prompt(delegation: &Delegation) -> String {
                 .unwrap_or("sin sesión")
         ),
     ];
-    if let Some(summary) = &delegation.summary {
-        if !summary.is_empty() {
+    if let Some(summary) = &delegation.summary
+        && !summary.is_empty() {
             lines.push(format!("## Resumen\n{summary}"));
         }
-    }
-    if let Some(error) = &delegation.error {
-        if !error.is_empty() {
+    if let Some(error) = &delegation.error
+        && !error.is_empty() {
             lines.push(format!("## Error\n{error}"));
         }
-    }
     lines.push(
         "Revisa el resultado, continúa con el objetivo si falta algo o integra los cambios si ya están listos. Recuerda que compartís worktree.".to_string(),
     );

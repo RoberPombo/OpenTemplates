@@ -86,8 +86,8 @@ fn main() -> Result<(), slint::PlatformError> {
             if let Some(bridge) = &select_bridge {
                 bridge.stop_chat_stream();
             }
-            if let Some(id) = selected_workspace_id(&app) {
-                if let Some(bridge) = &select_bridge {
+            if let Some(id) = selected_workspace_id(&app)
+                && let Some(bridge) = &select_bridge {
                     bridge.load_log(id.clone());
                     let active = app
                         .get_workspaces()
@@ -112,7 +112,6 @@ fn main() -> Result<(), slint::PlatformError> {
                         }
                     }
                 }
-            }
         }
     });
 
@@ -2431,13 +2430,12 @@ fn select_workspace_by_id(
 ) -> bool {
     let workspaces = app.get_workspaces();
     for index in 0..workspaces.row_count() {
-        if let Some(item) = workspaces.row_data(index) {
-            if item.id.as_str() == workspace_id {
+        if let Some(item) = workspaces.row_data(index)
+            && item.id.as_str() == workspace_id {
                 remember_recent(recent, workspace_id);
                 app.invoke_select_workspace(index as i32);
                 return true;
             }
-        }
     }
     false
 }

@@ -200,7 +200,7 @@ pub fn write_text_file(
     overwrite: bool,
     token: String,
 ) -> Result<bool, String> {
-    write_session_file(&state, &path, &contents, overwrite, &token)
+    write_session_file(state, &path, &contents, overwrite, &token)
 }
 
 /// Lee un export de sesión. La ruta y el token deben ser los que emitió Rust
@@ -210,5 +210,5 @@ pub fn read_text_file(
     path: String,
     token: String,
 ) -> Result<String, String> {
-    read_session_file(&state, &path, &token)
+    read_session_file(state, &path, &token)
 }

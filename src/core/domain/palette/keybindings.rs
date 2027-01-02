@@ -388,12 +388,7 @@ pub fn shortcut_matches(
     }
 
     let has_modifier = mod_key || event.alt_key || event.shift_key;
-    if !has_modifier && normalize_key(&event.key) != "Escape" {
-        if context.in_composer || context.in_editable {
-            return false;
-        }
-    }
-    true
+    !(!has_modifier && normalize_key(&event.key) != "Escape" && (context.in_composer || context.in_editable))
 }
 
 /// Primer atajo que casa con el evento, o `None`.
@@ -409,11 +404,10 @@ pub fn resolve_shortcut_in(
     bindings: &[Keybinding],
 ) -> Option<String> {
     for binding in bindings {
-        if let Some(shortcut) = &binding.shortcut {
-            if shortcut_matches(event, shortcut, context) {
+        if let Some(shortcut) = &binding.shortcut
+            && shortcut_matches(event, shortcut, context) {
                 return Some(binding.id.clone());
             }
-        }
     }
     None
 }
@@ -480,11 +474,10 @@ fn parse_shortcut_value(value: &Value) -> Option<Shortcut> {
         return None;
     }
     for flag in ["mod", "shift", "alt"] {
-        if let Some(flag_value) = record.get(flag) {
-            if !flag_value.is_boolean() {
+        if let Some(flag_value) = record.get(flag)
+            && !flag_value.is_boolean() {
                 return None;
             }
-        }
     }
     let shortcut = Shortcut {
         key: normalize_key(key),

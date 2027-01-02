@@ -132,7 +132,7 @@ mod tests {
     use crate::core::context;
     use crate::core::context_gc::{ContextGcError, ContextGcSkip};
     use crate::core::model::{Workspace, WorkspaceMode};
-    use crate::core::server::{self, ServerHandle};
+    use crate::core::server::ServerHandle;
     use crate::core::store;
     use std::fs;
     use std::path::{Path, PathBuf};

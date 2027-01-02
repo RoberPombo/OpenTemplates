@@ -91,7 +91,7 @@ pub fn change_status_code(status: FileChangeStatus) -> &'static str {
 }
 
 pub fn file_display_name(file: &str) -> String {
-    match file.split('/').filter(|part| !part.is_empty()).last() {
+    match file.split('/').rfind(|part| !part.is_empty()) {
         Some(name) => name.to_string(),
         None => file.to_string(),
     }

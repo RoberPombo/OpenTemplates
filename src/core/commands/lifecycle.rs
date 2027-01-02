@@ -110,11 +110,11 @@ pub async fn start_profile(
     for warning in &warnings {
         eprintln!("[opentemplates] {}", warning);
     }
-    remember_context(&state, &workspace_id, &hash)?;
+    remember_context(state, &workspace_id, &hash)?;
     state.save_workspaces()?;
     context::attach(&state.data_dir, &hash, &root, &workspace_id)?;
     let mut info = runner::ensure_server(
-        &state,
+        state,
         &applied,
         &hash,
         &context_dir,
@@ -213,7 +213,7 @@ pub async fn start_workspace(state: &AppState, id: String) -> Result<ServerInfo,
     for warning in &materialized.warnings {
         eprintln!("[opentemplates] {}", warning);
     }
-    let workspace = remember_context(&state, &id, &hash)?;
+    let workspace = remember_context(state, &id, &hash)?;
     let root = project_root(&workspace);
     context::attach(&state.data_dir, &hash, &root, &id)?;
 
@@ -246,7 +246,7 @@ pub async fn start_workspace(state: &AppState, id: String) -> Result<ServerInfo,
 
     let context_dir = context::context_dir(&state.data_dir, &hash);
     let info = runner::ensure_server(
-        &state,
+        state,
         &workspace,
         &hash,
         &context_dir,
@@ -347,7 +347,7 @@ pub fn workspace_status(state: &AppState) -> Result<Vec<ServerInfo>, String> {
 pub fn context_runtime_status(
     state: &AppState,
 ) -> Result<Vec<ContextRuntimeInfo>, String> {
-    context_lifecycle::runtime_status(&state)
+    context_lifecycle::runtime_status(state)
 }
 
 /// Alta, renovación o baja de un lease de actividad de la UI.
@@ -358,7 +358,7 @@ pub async fn context_lease_set(
     reason: String,
     active: bool,
 ) -> Result<(), String> {
-    context_lifecycle::set_lease(&state, &context_hash, &lease_id, &reason, active).await
+    context_lifecycle::set_lease(state, &context_hash, &lease_id, &reason, active).await
 }
 
 /// Referencias vivas que protegen un contexto: ids de workspaces y features,
@@ -401,8 +401,8 @@ pub(crate) fn live_context_hashes(state: &AppState) -> Result<HashSet<String>, S
 
 /// Vista previa de contextos sin uso. No borra, no para ni escribe nada.
 pub fn context_candidates(state: &AppState) -> Result<Vec<ContextCandidate>, String> {
-    let refs = context_live_refs(&state)?;
-    let live = live_context_hashes(&state)?;
+    let refs = context_live_refs(state)?;
+    let live = live_context_hashes(state)?;
     Ok(context_gc::collect_candidates(
         &state.data_dir,
         &refs,
@@ -424,7 +424,7 @@ pub async fn delete_contexts(
             continue;
         }
 
-        let refs = context_live_refs(&state)?;
+        let refs = context_live_refs(state)?;
         let decision = {
             let mut servers = state.servers.lock().map_err(|_| "estado bloqueado")?;
             let presence = match servers.get_mut(&hash) {
@@ -465,7 +465,7 @@ pub async fn delete_contexts(
 
         // Revalidar justo antes de borrar: entre la vista previa y este punto
         // pudo arrancar un workspace o una feature.
-        let refs = context_live_refs(&state)?;
+        let refs = context_live_refs(state)?;
         if let Err(reason) = context_gc::validate_for_delete(&state.data_dir, &hash, &refs) {
             outcome.skipped.push(ContextGcSkip { hash, reason });
             continue;
@@ -516,7 +516,7 @@ pub fn worktree_status(state: &AppState, id: String) -> Result<WorktreeStatus, S
 /// nada y no se toca una carpeta existente con contenido. Solo `worktree`;
 /// `adhoc` y `principal` se rechazan.
 pub fn repair_workspace(state: &AppState, id: String) -> Result<ConfigOutcome, String> {
-    repair_workspace_inner(&state, &id)
+    repair_workspace_inner(state, &id)
 }
 
 pub(crate) fn repair_workspace_inner(state: &AppState, id: &str) -> Result<ConfigOutcome, String> {

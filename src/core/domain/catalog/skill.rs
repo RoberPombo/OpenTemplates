@@ -13,21 +13,13 @@ use crate::core::skill_catalog::{CatalogInstallResult, CatalogSkill, SkillCatalo
 const MAX_NAME_LENGTH: usize = 120;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Default)]
 pub struct SkillCatalogDraft {
     pub name: String,
     pub repo: String,
     pub subpath: String,
 }
 
-impl Default for SkillCatalogDraft {
-    fn default() -> Self {
-        Self {
-            name: String::new(),
-            repo: String::new(),
-            subpath: String::new(),
-        }
-    }
-}
 
 /// Acepta `owner/repo`, `https://…` y `git@host:owner/repo`.
 pub fn normalize_catalog_repo(raw: &str) -> Option<String> {

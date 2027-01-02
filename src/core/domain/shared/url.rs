@@ -22,11 +22,10 @@ pub fn safe_external_url(raw: Option<&str>) -> Option<String> {
     if EXECUTABLE_SCHEMES.iter().any(|prefix| lower.starts_with(prefix)) {
         return None;
     }
-    if let Some(scheme) = scheme_of(&compact) {
-        if !matches!(scheme.as_str(), "http" | "https" | "mailto") {
+    if let Some(scheme) = scheme_of(&compact)
+        && !matches!(scheme.as_str(), "http" | "https" | "mailto") {
             return None;
         }
-    }
     Some(value.to_string())
 }
 

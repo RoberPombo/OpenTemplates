@@ -108,7 +108,7 @@ pub fn save_profile(
     state: &AppState,
     manifest: ProfileManifest,
 ) -> Result<ProfileManifest, String> {
-    persist_profile(&state, manifest)
+    persist_profile(state, manifest)
 }
 
 /// Crea un perfil copiando el contenido del perfil de origen (assets propios,
@@ -131,7 +131,7 @@ pub fn duplicate_profile(
     }
     let dest_id = manifest.id.clone();
     profiles::copy_profile_dir(&root, &source_id, &dest_id)?;
-    match persist_profile(&state, manifest) {
+    match persist_profile(state, manifest) {
         Ok(saved) => Ok(saved),
         Err(error) => {
             let _ = profiles::remove_profile_dir(&root, &dest_id);
@@ -191,7 +191,7 @@ pub fn save_machine_agents_md(content: String) -> Result<(), String> {
 
 /// AGENTS.md real del repo asignado al perfil.
 pub fn repo_agents_md(state: &AppState, repo_id: String) -> String {
-    let Ok(repo) = repo_of(&state, &repo_id) else {
+    let Ok(repo) = repo_of(state, &repo_id) else {
         return String::new();
     };
     fs::read_to_string(Path::new(&repo.path).join("AGENTS.md")).unwrap_or_default()
@@ -202,7 +202,7 @@ pub fn save_repo_agents_md(
     repo_id: String,
     content: String,
 ) -> Result<(), String> {
-    let repo = repo_of(&state, &repo_id)?;
+    let repo = repo_of(state, &repo_id)?;
     let path = Path::new(&repo.path).join("AGENTS.md");
     fs::write(&path, content)
         .map_err(|error| format!("No se pudo escribir {}: {error}", path.display()))
@@ -257,7 +257,7 @@ pub fn save_subprofile(
     state: &AppState,
     subprofile: Subprofile,
 ) -> Result<Subprofile, String> {
-    persist_subprofile(&state, subprofile)
+    persist_subprofile(state, subprofile)
 }
 
 pub fn delete_subprofile(state: &AppState, id: String) -> Result<(), String> {

@@ -72,7 +72,7 @@ pub fn start_feature<G: FeatureStore>(
 #[derive(Debug)]
 pub enum RepairWorkspaceResult {
     NotRepaired,
-    Repaired { outcome: ConfigOutcome },
+    Repaired { outcome: Box<ConfigOutcome> },
 }
 
 fn repair_options() -> ConfirmOptions {
@@ -112,7 +112,9 @@ pub fn repair_workspace<G: WorkspaceGateway, C: ConfirmDialog>(
         return Ok(RepairWorkspaceResult::NotRepaired);
     }
     let outcome = gateway.repair(&workspace.id)?;
-    Ok(RepairWorkspaceResult::Repaired { outcome })
+    Ok(RepairWorkspaceResult::Repaired {
+        outcome: Box::new(outcome),
+    })
 }
 
 /// Borrado completo de una feature: preview para confirmar y limpieza real.
@@ -287,10 +289,7 @@ fn resolve_step_model(
     {
         return Some(model.clone());
     }
-    match fallback {
-        Some(fallback) => Some(clean_model(fallback).unwrap_or_else(|| fallback.trim().to_string())),
-        None => None,
-    }
+    fallback.map(|fallback| clean_model(fallback).unwrap_or_else(|| fallback.trim().to_string()))
 }
 
 #[derive(Debug, Clone)]
@@ -301,6 +300,14 @@ pub struct StepLaunch {
     pub session_id: String,
 }
 
+pub struct LaunchStepInput<'a> {
+    pub feature: Feature,
+    pub step_id: &'a str,
+    pub profile_id: Option<&'a str>,
+    pub default_profile_id: Option<&'a str>,
+    pub now: u64,
+}
+
 /// Lanzar o reabrir la sesión de un paso. La app crea la sesión, la guarda en
 /// el paso antes de enviar el encargo y reutiliza `session_id` al reabrir,
 /// nunca la duplica.
@@ -308,17 +315,20 @@ pub fn launch_step<F, P, C>(
     features: &mut F,
     profiles: &mut P,
     chat: &mut C,
-    feature: Feature,
-    step_id: &str,
-    profile_id: Option<&str>,
-    default_profile_id: Option<&str>,
-    now: u64,
+    input: LaunchStepInput<'_>,
 ) -> Result<StepLaunch, String>
 where
     F: FeatureStore + FeatureStepRunner,
     P: ProfileGateway,
     C: ChatGateway,
 {
+    let LaunchStepInput {
+        feature,
+        step_id,
+        profile_id,
+        default_profile_id,
+        now,
+    } = input;
     let step = feature_steps::can_launch_step(&feature, step_id)?.clone();
     let profile_list = profiles.list()?;
     let profile_refs: Vec<feature_steps::StepProfileRef> = profile_list
@@ -803,8 +813,10 @@ mod tests {
 
     #[test]
     fn create_workspace_delegates_valid_name() {
-        let mut workspace = Workspace::default();
-        workspace.name = "Nuevo".into();
+        let workspace = Workspace {
+            name: "Nuevo".into(),
+            ..Workspace::default()
+        };
         let mut gateway = FakeWorkspaceGateway::new(workspace);
         let result = create_workspace(
             &mut gateway,
@@ -1234,8 +1246,10 @@ mod tests {
         runner.profile_id = Some("implementador".into());
         runner.directory = "/data/features/feat-1/web".into();
         runner.server.model = Some("provider/model".into());
-        let mut gateway = FakePlanningGateway::default();
-        gateway.step_runner = Some(runner.clone());
+        let mut gateway = FakePlanningGateway {
+            step_runner: Some(runner.clone()),
+            ..Default::default()
+        };
         let mut profiles = fake_profiles(vec![make_profile()]);
         let mut chat = FakeChat {
             create_id: Some("ses-step".into()),
@@ -1246,11 +1260,13 @@ mod tests {
             &mut gateway,
             &mut profiles,
             &mut chat,
-            started.clone(),
-            &implement.id,
-            None,
-            None,
-            3000,
+            LaunchStepInput {
+                feature: started.clone(),
+                step_id: &implement.id,
+                profile_id: None,
+                default_profile_id: None,
+                now: 3000,
+            },
         )
         .unwrap();
 
@@ -1300,8 +1316,10 @@ mod tests {
         let mut runner = test_runner(&started.id);
         runner.profile_id = Some("implementador".into());
         runner.server.model = Some("provider/fallback".into());
-        let mut gateway = FakePlanningGateway::default();
-        gateway.step_runner = Some(runner);
+        let mut gateway = FakePlanningGateway {
+            step_runner: Some(runner),
+            ..Default::default()
+        };
         let mut profiles = fake_profiles(vec![ProfileManifest {
             model_policy: Some(ModelPolicy {
                 agents: BTreeMap::from([("implementer".into(), "anthropic/claude".into())]),
@@ -1319,11 +1337,13 @@ mod tests {
             &mut gateway,
             &mut profiles,
             &mut chat,
-            started,
-            &implement.id,
-            None,
-            None,
-            3000,
+            LaunchStepInput {
+                feature: started,
+                step_id: &implement.id,
+                profile_id: None,
+                default_profile_id: None,
+                now: 3000,
+            },
         )
         .unwrap();
 
@@ -1347,8 +1367,10 @@ mod tests {
         let mut runner = test_runner(&started.id);
         runner.profile_id = Some("implementador".into());
         runner.server.model = Some("provider/fallback".into());
-        let mut gateway = FakePlanningGateway::default();
-        gateway.step_runner = Some(runner);
+        let mut gateway = FakePlanningGateway {
+            step_runner: Some(runner),
+            ..Default::default()
+        };
         let mut profiles = fake_profiles(vec![ProfileManifest {
             model_policy: Some(ModelPolicy {
                 agents: BTreeMap::from([("implementer".into(), "anthropic/claude".into())]),
@@ -1366,11 +1388,13 @@ mod tests {
             &mut gateway,
             &mut profiles,
             &mut chat,
-            started,
-            &implement.id,
-            None,
-            None,
-            3000,
+            LaunchStepInput {
+                feature: started,
+                step_id: &implement.id,
+                profile_id: None,
+                default_profile_id: None,
+                now: 3000,
+            },
         )
         .unwrap();
 
@@ -1408,8 +1432,10 @@ mod tests {
         };
         let mut runner = test_runner(&started.id);
         runner.profile_id = Some("implementador".into());
-        let mut gateway = FakePlanningGateway::default();
-        gateway.step_runner = Some(runner);
+        let mut gateway = FakePlanningGateway {
+            step_runner: Some(runner),
+            ..Default::default()
+        };
         let mut profiles = fake_profiles(vec![ProfileManifest {
             model_policy: Some(ModelPolicy {
                 agents: BTreeMap::new(),
@@ -1424,11 +1450,13 @@ mod tests {
             &mut gateway,
             &mut profiles,
             &mut chat,
-            with_session.clone(),
-            &implement.id,
-            None,
-            None,
-            3000,
+            LaunchStepInput {
+                feature: with_session.clone(),
+                step_id: &implement.id,
+                profile_id: None,
+                default_profile_id: None,
+                now: 3000,
+            },
         )
         .unwrap();
 
@@ -1470,8 +1498,10 @@ mod tests {
                 .collect(),
             ..started.clone()
         };
-        let mut gateway = FakePlanningGateway::default();
-        gateway.step_runner = Some(test_runner(&started.id));
+        let mut gateway = FakePlanningGateway {
+            step_runner: Some(test_runner(&started.id)),
+            ..Default::default()
+        };
         let mut profiles = fake_profiles(vec![make_profile()]);
         let mut chat = FakeChat::default();
 
@@ -1479,11 +1509,13 @@ mod tests {
             &mut gateway,
             &mut profiles,
             &mut chat,
-            with_session,
-            &implement.id,
-            None,
-            None,
-            3000,
+            LaunchStepInput {
+                feature: with_session,
+                step_id: &implement.id,
+                profile_id: None,
+                default_profile_id: None,
+                now: 3000,
+            },
         )
         .unwrap();
 
@@ -1508,11 +1540,13 @@ mod tests {
             &mut gateway,
             &mut profiles,
             &mut chat,
-            started,
-            &recon.id,
-            None,
-            None,
-            3000,
+            LaunchStepInput {
+                feature: started,
+                step_id: &recon.id,
+                profile_id: None,
+                default_profile_id: None,
+                now: 3000,
+            },
         )
         .unwrap_err();
         assert!(error.contains("dependencias pendientes"));
@@ -1531,11 +1565,13 @@ mod tests {
             &mut gateway,
             &mut profiles,
             &mut chat,
-            started,
-            &implement.id,
-            None,
-            None,
-            3000,
+            LaunchStepInput {
+                feature: started,
+                step_id: &implement.id,
+                profile_id: None,
+                default_profile_id: None,
+                now: 3000,
+            },
         )
         .unwrap_err();
         assert_eq!(error, "Crea un perfil antes de lanzar la sesión del paso.");
@@ -1561,11 +1597,13 @@ mod tests {
             &mut gateway,
             &mut profiles,
             &mut chat,
-            started.clone(),
-            &implement.id,
-            None,
-            None,
-            3000,
+            LaunchStepInput {
+                feature: started.clone(),
+                step_id: &implement.id,
+                profile_id: None,
+                default_profile_id: None,
+                now: 3000,
+            },
         )
         .unwrap_err();
         assert_eq!(error, "disco lleno");
@@ -1589,11 +1627,13 @@ mod tests {
             &mut gateway,
             &mut profiles,
             &mut chat,
-            started.clone(),
-            &implement.id,
-            None,
-            None,
-            3000,
+            LaunchStepInput {
+                feature: started.clone(),
+                step_id: &implement.id,
+                profile_id: None,
+                default_profile_id: None,
+                now: 3000,
+            },
         )
         .unwrap_err();
         assert_eq!(error, "envío roto");
@@ -1609,11 +1649,13 @@ mod tests {
             &mut gateway,
             &mut profiles,
             &mut chat,
-            started,
-            &implement.id,
-            None,
-            None,
-            3000,
+            LaunchStepInput {
+                feature: started,
+                step_id: &implement.id,
+                profile_id: None,
+                default_profile_id: None,
+                now: 3000,
+            },
         )
         .unwrap_err();
         assert_eq!(error, "runner roto");

@@ -1,0 +1,32 @@
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "08:00"
+    open-pull-requests-limit: 10
+    # Never open a PR for a version published less than 7 days ago, so a
+    # compromised or immediately yanked release does not reach the repo.
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore(deps)"
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "08:00"
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "ci"
+    groups:
+      # Todos los pasos de github/codeql-action deben usar la misma versión:
+      # si se actualizan por separado, CodeQL falla con "configuration error".
+      codeql-action:
+        patterns:
+          - "github/codeql-action*"
